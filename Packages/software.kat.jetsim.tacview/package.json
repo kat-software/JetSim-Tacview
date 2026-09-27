@@ -1,0 +1,27 @@
+{
+  "name": "software.kat.jetsim.tacview",
+  "version": "1.0.0",
+  "type": "tool",
+  "displayName": "JetSim - Tacview",
+  "description": "Tacview recorder and exporter for VRChat worlds.",
+  "author": {
+    "name": "KatSoftware",
+    "email": "contact@kat.software",
+    "url": "https://github.com/kat-software"
+  },
+  "unity": "2019.4",
+  "unityRelease": "31f1",
+  "dependencies": {
+    "software.kat.jetsim.common": "1.1.0",
+    "com.livedimensions.vrrefassist": "2.1.0"
+  },
+  "vpmDependencies": {
+    "software.kat.jetsim.common": "1.1.0",
+    "com.livedimensions.vrrefassist": "2.1.0"
+  },
+  "keywords": [
+    "katsoftware",
+    "jetsim",
+    "tacview"
+  ]
+}
