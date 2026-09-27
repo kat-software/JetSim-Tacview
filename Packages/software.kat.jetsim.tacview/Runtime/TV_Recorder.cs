@@ -29,7 +29,7 @@ namespace KatSoftware.Tacview.Runtime
         
 
         [Header("Settings")]
-        public float timeBetweenSamples;
+        [SerializeField] private float framesPerSecond = 4f;
 
         [Header("Output")]
         public string outputData;
@@ -42,8 +42,9 @@ namespace KatSoftware.Tacview.Runtime
             byte[] bytes = Convert.FromBase64String(inputData);
             outputData = System.Text.Encoding.UTF8.GetString(bytes);
         }
-        
 
+
+        private float _secondsPerFrame;
         private float _recordingTimer;
         private bool _isRecording;
         private const char _NEWLINE = '\n';
@@ -68,6 +69,8 @@ namespace KatSoftware.Tacview.Runtime
         
         public void _Initialize()
         {
+            _secondsPerFrame = 1f / framesPerSecond;
+            
             foreach (TV_VehicleRecorder descriptor in vehicleDescriptors)
             {
                 descriptor.SetObjectId(NewObjectId);
@@ -80,8 +83,8 @@ namespace KatSoftware.Tacview.Runtime
             if (!_isRecording) return;
             
             _recordingTimer += Time.deltaTime;
-            if (_recordingTimer < timeBetweenSamples) return;
-            _recordingTimer = 0;
+            if (_recordingTimer < _secondsPerFrame) return;
+            _recordingTimer -= _secondsPerFrame;
 
             outputData += CaptureTime();
 
