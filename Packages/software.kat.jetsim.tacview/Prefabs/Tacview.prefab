@@ -882,7 +882,7 @@ MonoBehaviour:
   vehicleRigids:
   - {fileID: 0}
   - {fileID: 0}
-  timeBetweenSamples: 0.21
+  framesPerSecond: 4
   outputData: 'FileType=text/acmi/tacview
 
     FileVersion=2.2
