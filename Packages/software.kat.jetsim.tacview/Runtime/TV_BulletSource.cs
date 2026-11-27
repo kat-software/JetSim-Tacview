@@ -2,7 +2,7 @@
 using UdonSharp;
 using UnityEngine;
 
-namespace KatSoftware.Tacview.Runtime
+namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
     /// Stores the bullets one gun fires during a recording. TV_Recorder starts and stops it, and reads the arrays when it exports.

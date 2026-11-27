@@ -1,5 +1,5 @@
 
-namespace KatSoftware.Tacview.Enums
+namespace KatSoftware.JetSim.Tacview.Runtime
 {
     public enum ObjectColor
     {

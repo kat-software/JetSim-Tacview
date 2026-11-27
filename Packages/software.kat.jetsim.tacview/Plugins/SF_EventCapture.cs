@@ -3,9 +3,9 @@ using UdonSharp;
 using UnityEngine;
 
 using VRRefAssist;
-using KatSoftware.Tacview.Runtime;
+using KatSoftware.JetSim.Tacview.Runtime;
 
-namespace KatSoftware.Tacview.Plugins
+namespace KatSoftware.JetSim.Tacview.Plugins
 {
     /// <summary>
     /// Records the bullets of a SaccFlight vehicle's guns.

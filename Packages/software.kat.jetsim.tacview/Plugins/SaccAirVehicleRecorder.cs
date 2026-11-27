@@ -4,9 +4,9 @@ using UnityEngine;
 
 using VRRefAssist;
 using SaccFlightAndVehicles;
-using KatSoftware.Tacview.Runtime;
+using KatSoftware.JetSim.Tacview.Runtime;
 
-namespace KatSoftware.Tacview.Plugins
+namespace KatSoftware.JetSim.Tacview.Plugins
 {
     [AddComponentMenu("/")]
     [DisallowMultipleComponent]

@@ -2,9 +2,8 @@
 using UdonSharp;
 using UnityEngine;
 using VRC.SDKBase;
-using KatSoftware.Tacview.Enums;
 
-namespace KatSoftware.Tacview.Runtime
+namespace KatSoftware.JetSim.Tacview.Runtime
 {
     public abstract class TV_VehicleRecorder : UdonSharpBehaviour
     {

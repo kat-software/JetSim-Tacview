@@ -2,9 +2,9 @@
 using UdonSharp;
 using UnityEngine;
 
-using KatSoftware.Tacview.Runtime;
+using KatSoftware.JetSim.Tacview.Runtime;
 
-namespace KatSoftware.Tacview.Plugins
+namespace KatSoftware.JetSim.Tacview.Plugins
 {
     /// <summary>
     /// Goes on a gun particle system that sends collision messages, like SaccFlight's GunParticle_pilot.

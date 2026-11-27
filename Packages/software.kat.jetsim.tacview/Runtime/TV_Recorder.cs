@@ -7,7 +7,7 @@ using UnityEngine;
 using UdonSharp;
 using VRRefAssist;
 
-namespace KatSoftware.Tacview.Runtime
+namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
     /// Records vehicles and bullets into plain arrays, then writes the recording to the log in chunks when it stops.

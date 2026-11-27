@@ -1,7 +1,7 @@
 
 using System.Globalization;
 
-namespace KatSoftware.Tacview.Runtime
+namespace KatSoftware.JetSim.Tacview.Runtime
 {
     public static class TV_Utils
     {
