@@ -15,6 +15,7 @@ public sealed class Recording
     public required Frame[] Frames { get; init; }
     public required Bullet[] Bullets { get; init; }
     public required Hit[] Hits { get; init; }
+    public required VehicleEvent[] Events { get; init; }
 
     public sealed record Vehicle(string Name, string ObjectType, string Color, string Callsign, string Pilot);
 
@@ -29,6 +30,18 @@ public sealed class Recording
     /// <summary>A bullet hit something here. Radius is how far off the point can be.</summary>
     public sealed record Hit(float Time, Vector3 Position, float Radius);
 
+    public enum EventKind
+    {
+        Pilot = 0,
+        Destroyed = 1,
+        TakeOff = 2,
+        Landing = 3,
+    }
+
+    /// <param name="Other">The killer's vehicle index for Destroyed, otherwise -1.</param>
+    /// <param name="Text">The new pilot for Pilot, the killer's pilot for Destroyed.</param>
+    public sealed record VehicleEvent(float Time, EventKind Kind, int Vehicle, int Other, string Text);
+
     /// <summary>Parses the token stream TV_Recorder writes. See the EXPORT region there for the layout.</summary>
     public static Recording Parse(string payload)
     {
@@ -36,7 +49,7 @@ public sealed class Recording
 
         tokens.Expect("JSTV");
         int version = tokens.Int();
-        if (version != 2) throw new FormatException($"Unsupported export version {version}. This converter reads version 2.");
+        if (version is < 2 or > 3) throw new FormatException($"Unsupported export version {version}. This converter reads versions 2 and 3.");
 
         tokens.Expect("REF");
         double latitude = tokens.Double();
@@ -87,6 +100,16 @@ public sealed class Recording
             hits[i] = new Hit(time, position, tokens.Float());
         }
 
+        // Version 3 added vehicle events.
+        var events = Array.Empty<VehicleEvent>();
+        if (version >= 3)
+        {
+            tokens.Expect("EVENTS");
+            events = new VehicleEvent[tokens.Int()];
+            for (int i = 0; i < events.Length; i++)
+                events[i] = new VehicleEvent(tokens.Float(), (EventKind)tokens.Int(), tokens.Int(), tokens.Int(), tokens.Text());
+        }
+
         tokens.Expect("END");
 
         return new Recording
@@ -100,6 +123,7 @@ public sealed class Recording
             Frames = frames,
             Bullets = bullets,
             Hits = hits,
+            Events = events,
         };
     }
 

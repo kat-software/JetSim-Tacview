@@ -63,7 +63,7 @@ static int Convert(string[] args)
             Recording recording = Recording.Parse(logRecording.Payload);
             string path = Path.Combine(outputFolder, AcmiWriter.FileName(recording));
             AcmiWriter.WriteZip(recording, path);
-            Console.WriteLine($"Wrote {path} ({recording.Vehicles.Length} vehicles, {recording.Frames.Length} frames, {recording.Bullets.Length} bullets, {recording.Hits.Length} hits)");
+            Console.WriteLine($"Wrote {path} ({recording.Vehicles.Length} vehicles, {recording.Frames.Length} frames, {recording.Bullets.Length} bullets, {recording.Hits.Length} hits, {recording.Events.Length} events)");
         }
         catch (FormatException e)
         {

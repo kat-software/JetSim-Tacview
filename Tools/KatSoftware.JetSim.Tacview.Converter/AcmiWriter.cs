@@ -60,12 +60,15 @@ public static class AcmiWriter
                     line.Append(",Type=").Append(vehicle.ObjectType);
                     line.Append(",Color=").Append(vehicle.Color);
                     line.Append(",CallSign=").Append(Escape(vehicle.Callsign));
-                    line.Append(",Pilot=").Append(Escape(vehicle.Pilot));
+                    if (vehicle.Pilot != "") line.Append(",Pilot=").Append(Escape(vehicle.Pilot));
                 }
 
                 lines.Add(new TimedLine(frame.Time, 0, line.ToString()));
             }
         }
+
+        foreach (Recording.VehicleEvent vehicleEvent in recording.Events)
+            AddEventLines(lines, recording, vehicleEvent);
 
         float[] frameTimes = recording.Frames.Select(frame => frame.Time).ToArray();
         foreach (BulletPath bullet in BulletPath.Resolve(recording))
@@ -85,6 +88,49 @@ public static class AcmiWriter
 
         return acmi.ToString();
     }
+
+    /// <summary>
+    /// Pilot changes become a new Pilot property. The rest become Tacview events on object 0.
+    /// ACMI has no killer field, so a kill also gets a Message naming both aircraft.
+    /// </summary>
+    private static void AddEventLines(List<TimedLine> lines, Recording recording, Recording.VehicleEvent vehicleEvent)
+    {
+        if (vehicleEvent.Vehicle < 0 || vehicleEvent.Vehicle >= recording.Vehicles.Length) return;
+
+        string id = Id((ulong)vehicleEvent.Vehicle + 1);
+        string name = DisplayName(recording.Vehicles[vehicleEvent.Vehicle]);
+
+        switch (vehicleEvent.Kind)
+        {
+            case Recording.EventKind.Pilot:
+                // The spec doesn't say whether an empty value is allowed, so a pilot leaving keeps the last name.
+                if (vehicleEvent.Text != "") lines.Add(new TimedLine(vehicleEvent.Time, 0, id + ",Pilot=" + Escape(vehicleEvent.Text)));
+                break;
+
+            case Recording.EventKind.Destroyed:
+                lines.Add(new TimedLine(vehicleEvent.Time, 0, "0,Event=Destroyed|" + id + "|"));
+                bool knownKiller = vehicleEvent.Other >= 0 && vehicleEvent.Other < recording.Vehicles.Length;
+                if (knownKiller || vehicleEvent.Text != "")
+                {
+                    string killerIds = knownKiller ? "|" + Id((ulong)vehicleEvent.Other + 1) : "";
+                    string killer = knownKiller ? DisplayName(recording.Vehicles[vehicleEvent.Other]) : "";
+                    if (vehicleEvent.Text != "") killer = killer == "" ? vehicleEvent.Text : killer + " (" + vehicleEvent.Text + ")";
+                    lines.Add(new TimedLine(vehicleEvent.Time, 0, "0,Event=Message|" + id + killerIds + "|" + Escape(name + " was shot down by " + killer)));
+                }
+                break;
+
+            case Recording.EventKind.TakeOff:
+                lines.Add(new TimedLine(vehicleEvent.Time, 0, "0,Event=TakenOff|" + id + "|" + Escape(name + " has taken off")));
+                break;
+
+            case Recording.EventKind.Landing:
+                lines.Add(new TimedLine(vehicleEvent.Time, 0, "0,Event=Landed|" + id + "|" + Escape(name + " has landed")));
+                break;
+        }
+    }
+
+    /// <summary>How an aircraft is named in event texts: its callsign, or its type.</summary>
+    private static string DisplayName(Recording.Vehicle vehicle) => vehicle.Callsign != "" ? vehicle.Callsign : vehicle.Name;
 
     /// <param name="Order">Sorts lines at the same time: positions before removals.</param>
     public readonly record struct TimedLine(double Time, int Order, string Text);

@@ -162,7 +162,41 @@ public class ConverterTests
         Frames = [],
         Bullets = bullets,
         Hits = hits,
+        Events = [],
     };
+
+    [Fact]
+    public void Events_BecomeTacviewEventsAndPilotChanges()
+    {
+        // Version 3: two parked jets, then a pilot climbs in, takes off, shoots the other down and lands.
+        string payload = "JSTV 3 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 "
+            + "OBJ 2 SF-1 Air+FixedWing Red Bravo%201-1 %00 SF-1 Air+FixedWing Blue Alpha%201-1 Kat "
+            + "FRAMES 2 0 0 0 0 0 0 0 1 0 10 0 0 0 0 0 1 0 1 0 0 0 0 0 0 1 0 10 0 0 0 0 0 1 0 "
+            + "SPAWNS 0 HITS 0 "
+            + "EVENTS 5 0.5 0 0 -1 Mav,%20erick 1 2 0 -1 %00 2 1 1 0 Mav,%20erick 3 3 0 -1 %00 4 0 1 -1 %00 END";
+
+        Recording recording = Recording.Parse(payload);
+        string[] lines = AcmiWriter.Write(recording).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+        Assert.Equal(5, recording.Events.Length);
+        Assert.DoesNotContain(lines, l => l.StartsWith("1,T=") && l.Contains(",Pilot=")); // Nobody was in it at the start.
+        Assert.Contains("1,Pilot=Mav\\, erick", lines);
+        Assert.Contains("0,Event=TakenOff|1|Bravo 1-1 has taken off", lines);
+        Assert.Contains("0,Event=Destroyed|2|", lines);
+        Assert.Contains("0,Event=Message|2|1|Alpha 1-1 was shot down by Bravo 1-1 (Mav\\, erick)", lines);
+        Assert.Contains("0,Event=Landed|1|Bravo 1-1 has landed", lines);
+
+        // The empty pilot leaving writes nothing.
+        Assert.Single(lines, l => l.Contains("Pilot=Mav"));
+    }
+
+    [Fact]
+    public void Version2_StillParses()
+    {
+        Recording recording = Recording.Parse(LogReader.Read(SampleLog).Complete[0].Payload);
+
+        Assert.Empty(recording.Events);
+    }
 
     // Quaternions and the eulerAngles Unity 2022.3 gave for them.
     [Theory]
