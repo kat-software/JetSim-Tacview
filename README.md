@@ -67,6 +67,17 @@ Without arguments it reads the newest log in `%USERPROFILE%\AppData\LocalLow\VRC
 
 If the world uses a floating origin, drag its anchor into **Origin Anchor** on the `TV_Recorder`, so recordings don't jump when the origin moves.
 
+### Bullets
+
+Each vehicle's `SF_EventCapture` records only when its bullets spawn and where they hit. The converter works out the flight in between. Set it up per vehicle:
+
+* **Gun Particles**: `GunParticle_pilot` and `GunParticle_other`.
+* **Hit Particles**: the `hit` death sub-emitter under `GunParticle_other`. It shows where other players' bullets hit vehicles.
+* **Record Every Nth Bullet**: 4 by default, like tracers in an ammo belt.
+* Add `SF_BulletHitRelay` to `GunParticle_pilot` and point it at the capture. It records your own bullets hitting vehicles.
+
+Hits on terrain and buildings come from a few raycasts along each new bullet's path, so they need no setup. Don't turn on collision messages for `GunParticle_other`: SaccFlight vehicles would take damage from them twice.
+
 ---
 
 [![GitHub forks](https://img.shields.io/github/forks/kat-software/JetSim-Tacview.svg?style=social&label=Fork)](https://github.com/kat-software/JetSim-Tacview/fork) [![GitHub stars](https://img.shields.io/github/stars/kat-software/JetSim-Tacview.svg?style=social&label=Stars)](https://github.com/kat-software/JetSim-Tacview/stargazers)
