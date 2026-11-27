@@ -1,6 +1,7 @@
 ﻿
 using UdonSharp;
 using UnityEngine;
+using VRC.SDK3.Data;
 
 using KatSoftware.Tacview.Runtime;
 
@@ -22,36 +23,48 @@ namespace KatSoftware.Tacview.Plugins
             _timer = 0f;
             
             DetectShootingEvents();
-            
+
+            if (!recorder.IsRecording)
+            {
+                if (_trackedBullets.Count > 0) _trackedBullets.Clear();
+                return;
+            }
+
+            // Assumes the particle system simulates in world space.
             int particles = gunParticle.GetParticles(_particleBuffer);
 
             for (int i = 0; i < particles; i++)
             {
-                var particle = _particleBuffer[i];
-                float deltaLife = particle.startLifetime - particle.remainingLifetime;
-                if (deltaLife < 0.1f)
-                {
-                    //it's probably new so give it a new ID
-                    particle.randomSeed = (uint)recorder.NewObjectId;
-                }
-                else if (particle.remainingLifetime < 0.1f)
-                {
-                    uint seed = particle.randomSeed;
-                    if (seed == 0) continue;
-                    
-                    string id = seed.ToString("X");
-                    recorder.AddEntry("-" + id);
-                    particle.randomSeed = 0;
-                }
-                else
-                {
-                    string id = particle.randomSeed.ToString("X");
-                    var pos = particle.position;
-                    TV_Recorder.GetLongLat(pos, out double latitude, out double longitude );
-                    recorder.AddEntry($"{id},T={longitude:0.########}|{latitude:0.########}|{pos.y:0.##},Type=Bullet");
-                }
+                // Unity gives every particle its own seed, and it stays the same for the particle's whole life.
+                uint seed = _particleBuffer[i].randomSeed;
+                DataToken key = new DataToken(seed);
+
+                bool isNew = !_trackedBullets.Remove(key);
+                _seenBullets.SetValue(key, true);
+
+                string entry = GetBulletId(seed) + "," + recorder.CaptureSimpleTransform(_particleBuffer[i].position);
+                if (isNew) entry += ",Type=Projectile+Bullet";
+                recorder.AddEntry(entry);
             }
+
+            // Whatever is left wasn't seen this time, so it timed out or hit something.
+            DataList removedBullets = _trackedBullets.GetKeys();
+            int removedCount = removedBullets.Count;
+            for (int i = 0; i < removedCount; i++)
+                recorder.AddEntry("-" + GetBulletId(removedBullets[i].UInt));
+
+            _trackedBullets.Clear();
+            DataDictionary swap = _trackedBullets;
+            _trackedBullets = _seenBullets;
+            _seenBullets = swap;
         }
+
+        private DataDictionary _trackedBullets = new DataDictionary(); // Seeds of the bullets that were alive last time.
+        private DataDictionary _seenBullets = new DataDictionary();
+
+        /// <summary>Bullet ids start above 32 bits so they can't collide with the recorder's counted ids.</summary>
+        private string GetBulletId(uint seed) => (_BULLET_ID_OFFSET + seed).ToString("X");
+        private const ulong _BULLET_ID_OFFSET = 0x100000000UL;
 
         private bool _isShooting;
         private bool _wasShootingLastFrame;
