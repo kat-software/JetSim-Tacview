@@ -1,0 +1,72 @@
+
+using KatSoftware.JetSim.Tacview.Converter;
+
+// Usage: JetSimTacview [log file] [--out <folder>]
+// Without a log file it reads the newest VRChat log. Files go to the current folder unless --out says otherwise.
+
+string? logPath = null;
+string outputFolder = Directory.GetCurrentDirectory();
+
+for (int i = 0; i < args.Length; i++)
+{
+    if (args[i] == "--out" && i + 1 < args.Length) outputFolder = args[++i];
+    else if (args[i] is "-h" or "--help")
+    {
+        Console.WriteLine("Usage: JetSimTacview [log file] [--out <folder>]");
+        Console.WriteLine("Converts JetSim Tacview recordings in a VRChat or Unity Editor log into .zip.acmi files.");
+        Console.WriteLine("Without a log file it reads the newest log in %USERPROFILE%\\AppData\\LocalLow\\VRChat\\VRChat.");
+        return 0;
+    }
+    else logPath = args[i];
+}
+
+logPath ??= NewestVRChatLog();
+if (logPath == null || !File.Exists(logPath))
+{
+    Console.Error.WriteLine(logPath == null ? "Couldn't find a VRChat log. Pass the log path as an argument." : $"Log not found: {logPath}");
+    return 1;
+}
+
+Console.WriteLine($"Reading {logPath}");
+LogReader.ReadResult result = LogReader.Read(LogReader.ReadLines(logPath));
+
+foreach (string incomplete in result.Incomplete)
+    Console.Error.WriteLine($"Skipped recording {incomplete}. The export may still be running, or the game closed before it finished.");
+
+if (result.Complete.Count == 0)
+{
+    Console.Error.WriteLine("No complete recordings in this log.");
+    return result.Incomplete.Count > 0 ? 1 : 2;
+}
+
+Directory.CreateDirectory(outputFolder);
+int failures = 0;
+
+foreach (LogReader.LogRecording logRecording in result.Complete)
+{
+    try
+    {
+        Recording recording = Recording.Parse(logRecording.Payload);
+        string path = Path.Combine(outputFolder, AcmiWriter.FileName(recording));
+        AcmiWriter.WriteZip(recording, path);
+        Console.WriteLine($"Wrote {path} ({recording.Vehicles.Length} vehicles, {recording.Frames.Length} frames, {recording.Events.Length} bullet events)");
+    }
+    catch (FormatException e)
+    {
+        failures++;
+        Console.Error.WriteLine($"Couldn't read recording {logRecording.Id}: {e.Message}");
+    }
+}
+
+return failures == 0 ? 0 : 1;
+
+static string? NewestVRChatLog()
+{
+    string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "LocalLow", "VRChat", "VRChat");
+    if (!Directory.Exists(folder)) return null;
+
+    return new DirectoryInfo(folder)
+        .GetFiles("output_log_*.txt")
+        .OrderByDescending(f => f.LastWriteTimeUtc)
+        .FirstOrDefault()?.FullName;
+}

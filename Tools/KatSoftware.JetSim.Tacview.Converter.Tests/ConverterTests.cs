@@ -1,0 +1,175 @@
+
+using System.Globalization;
+using System.IO.Compression;
+using System.Numerics;
+using Xunit;
+
+namespace KatSoftware.JetSim.Tacview.Converter.Tests;
+
+public class ConverterTests
+{
+    /// <summary>A real export from TV_Recorder in the Unity Editor: two parked SF-1s and ten bullets.</summary>
+    private static string[] SampleLog => File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "SampleLog.txt"));
+
+    [Fact]
+    public void SampleLog_RoundTripsToAcmi()
+    {
+        LogReader.ReadResult result = LogReader.Read(SampleLog);
+
+        Assert.Empty(result.Incomplete);
+        LogReader.LogRecording logRecording = Assert.Single(result.Complete);
+        Assert.Equal("20261127T220019Z", logRecording.Id);
+
+        Recording recording = Recording.Parse(logRecording.Payload);
+        Assert.Equal(2, recording.Vehicles.Length);
+        Assert.Equal(91, recording.Frames.Length);
+        Assert.Equal(162, recording.Events.Length);
+        Assert.Equal("Bravo 1-1", recording.Vehicles[0].Callsign);
+        Assert.Equal(new DateTime(2026, 11, 27, 22, 0, 19, DateTimeKind.Utc), recording.StartUtc);
+
+        string acmi = AcmiWriter.Write(recording);
+        string[] lines = acmi.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+        Assert.Equal("FileType=text/acmi/tacview", lines[0]);
+        Assert.Equal("FileVersion=2.2", lines[1]);
+        Assert.Contains("0,ReferenceTime=2026-11-27T22:00:19Z", lines);
+        Assert.Contains(lines, l => l.StartsWith("1,T=") && l.Contains(",CallSign=Bravo 1-1,"));
+
+        // Time frames only ever go forward, even with the bullet events merged in.
+        double[] times = lines.Where(l => l.StartsWith('#')).Select(l => double.Parse(l[1..], CultureInfo.InvariantCulture)).ToArray();
+        Assert.Equal(times.OrderBy(t => t), times);
+
+        // Every bullet that appears gets its type once and is removed at most once.
+        string[] bulletTypes = lines.Where(l => l.Contains("Type=Projectile+Bullet")).ToArray();
+        string[] removals = lines.Where(l => l.StartsWith('-')).ToArray();
+        Assert.Equal(bulletTypes.Length, bulletTypes.Select(l => l.Split(',')[0]).Distinct().Count());
+        Assert.Equal(removals.Length, removals.Distinct().Count());
+        Assert.NotEmpty(removals);
+    }
+
+    [Fact]
+    public void WriteZip_HasDataAcmiEntry()
+    {
+        Recording recording = Recording.Parse(LogReader.Read(SampleLog).Complete[0].Payload);
+        string folder = Directory.CreateTempSubdirectory("JetSimTacview").FullName;
+        string path = Path.Combine(folder, AcmiWriter.FileName(recording));
+
+        AcmiWriter.WriteZip(recording, path);
+
+        using (ZipArchive zip = ZipFile.OpenRead(path))
+        {
+            ZipArchiveEntry entry = Assert.Single(zip.Entries);
+            Assert.Equal("data.acmi", entry.FullName);
+            using var reader = new StreamReader(entry.Open());
+            Assert.StartsWith("FileType=text/acmi/tacview\n", reader.ReadToEnd());
+        }
+
+        Assert.EndsWith(".zip.acmi", path);
+        Directory.Delete(folder, recursive: true);
+    }
+
+    [Fact]
+    public void Reader_SkipsRecordingsWithMissingChunks()
+    {
+        string[] lines = SampleLog.Where((_, i) => i != 2).ToArray();
+
+        LogReader.ReadResult result = LogReader.Read(lines);
+
+        Assert.Empty(result.Complete);
+        Assert.Single(result.Incomplete);
+    }
+
+    [Fact]
+    public void Reader_IgnoresVRChatLinePrefix()
+    {
+        string[] lines = SampleLog.Select(l => "2026.11.27 22:00:42 Debug      -  " + l + "\r").ToArray();
+
+        Assert.Single(LogReader.Read(lines).Complete);
+    }
+
+    [Fact]
+    public void Text_UnescapesWhatTheRecorderEscaped()
+    {
+        // TV_Utils.EscapeToken turns "50% off, now" into "50%25%20off,%20now".
+        string payload = "JSTV 1 REF 0 0 0 2026-01-01T00:00:00Z OBJ 1 50%25%20off,%20now %00 Red A B FRAMES 0 EVENTS 0 END";
+
+        Recording recording = Recording.Parse(payload);
+
+        Assert.Equal("50% off, now", recording.Vehicles[0].Name);
+        Assert.Equal("", recording.Vehicles[0].ObjectType);
+        Assert.Equal("50% off\\, now", AcmiWriter.Escape(recording.Vehicles[0].Name));
+    }
+
+    // Quaternions and the eulerAngles Unity 2022.3 gave for them.
+    [Theory]
+    [InlineData(0f, 0f, 0f, 1f, 0f, 0f, 0f)]
+    [InlineData(-0.08715574f, 0f, 0f, 0.9961947f, 350f, 0f, 0f)]
+    [InlineData(0f, 0f, 0.258819044f, 0.9659258f, 0f, 0f, 30.0000019f)]
+    [InlineData(0f, 0.707106769f, 0f, 0.707106769f, 0f, 90f, 0f)]
+    [InlineData(0.461653471f, 0.637246847f, -0.51870656f, 0.334269017f, 75.86462f, 192.51059f, 81.60869f)]
+    [InlineData(0.285586774f, 0.8494063f, -0.206318825f, 0.3929143f, 35.0939827f, 137.796661f, 23.25334f)]
+    [InlineData(0.06069716f, -0.7846261f, -0.615262151f, -0.04615255f, 283.8072f, 180.543625f, 350.726837f)]
+    [InlineData(-0.272950232f, 0.734222233f, 0.555139f, 0.279707849f, 284.5603f, 154.6376f, 338.9596f)]
+    [InlineData(-0.154773951f, 0.7041765f, 0.6688105f, 0.181309223f, 273.58316f, 129.3644f, 23.12653f)]
+    [InlineData(0.223731428f, 0.3297939f, -0.330270618f, 0.8556293f, 36.92039f, 31.4039288f, 328.5096f)]
+    [InlineData(0.01778321f, -0.457588166f, 0.807106137f, -0.372661382f, 46.5013275f, 32.4914246f, 243.840088f)]
+    [InlineData(0.428782552f, 0.662423968f, 0.135880008f, 0.5990632f, 19.49444f, 105.084206f, 50.8339653f)]
+    public void UnityEuler_MatchesUnity(float qx, float qy, float qz, float qw, float ex, float ey, float ez)
+    {
+        Vector3 euler = FlatWorldProjection.UnityEuler(new Quaternion(qx, qy, qz, qw));
+
+        AssertAngle(ex, euler.X);
+        AssertAngle(ey, euler.Y);
+        AssertAngle(ez, euler.Z);
+    }
+
+    [Fact]
+    public void Attitude_UsesTacviewSigns()
+    {
+        // Unity's identity faces +Z, which is south in the flat world.
+        Assert.Equal((0d, 0d, 180d), Round(FlatWorldProjection.Attitude(Quaternion.Identity)));
+
+        // Euler(-10, 0, 0) is nose up in Unity. Tacview wants pitch positive nose up.
+        Quaternion noseUp = new(-0.08715574f, 0f, 0f, 0.9961947f);
+        Assert.Equal(10d, Round(FlatWorldProjection.Attitude(noseUp)).Pitch);
+
+        // Euler(0, 0, -30) puts the right wing down in Unity. Tacview wants roll positive to the right.
+        Quaternion rollRight = new(0f, 0f, -0.258819044f, 0.9659258f);
+        Assert.Equal(30d, Round(FlatWorldProjection.Attitude(rollRight)).Roll);
+
+        // Euler(0, 180, 0) faces -Z, which is north.
+        Assert.Equal(0d, Round(FlatWorldProjection.Attitude(new Quaternion(0f, 1f, 0f, 0f))).Heading);
+
+        // Euler(0, 270, 0) faces -X, which is east.
+        Quaternion east = new(0f, -0.707106769f, 0f, 0.707106769f);
+        Assert.Equal(90d, Round(FlatWorldProjection.Attitude(east)).Heading);
+    }
+
+    [Fact]
+    public void Project_PutsNorthAtMinusZAndEastAtMinusX()
+    {
+        var projection = new FlatWorldProjection(referenceLatitude: 45d, seaLevel: -10d);
+
+        FlatWorldProjection.Projected north = projection.Project(new Vector3(0f, 990f, -1000f));
+        Assert.True(north.Latitude > 0d);
+        Assert.Equal(0d, north.Longitude);
+        Assert.Equal(1000d, north.Altitude, 3);
+        Assert.Equal(1000d, north.North, 3);
+
+        FlatWorldProjection.Projected east = projection.Project(new Vector3(-1000f, 0f, 0f));
+        Assert.True(east.Longitude > 0d);
+        Assert.Equal(1000d, east.East, 3);
+
+        // 1 km of longitude at 45 degrees is about 0.0127 degrees.
+        Assert.Equal(0.0127d, east.Longitude, 4);
+    }
+
+    private static void AssertAngle(float expected, float actual)
+    {
+        double difference = Math.Abs((actual - expected + 540d) % 360d - 180d);
+        Assert.True(difference < 0.05d, $"Expected {expected} but got {actual}");
+    }
+
+    private static (double Roll, double Pitch, double Heading) Round((double Roll, double Pitch, double Heading) a) =>
+        (Math.Round(a.Roll, 3) + 0d, Math.Round(a.Pitch, 3) + 0d, Math.Round(a.Heading, 3) % 360d);
+}
