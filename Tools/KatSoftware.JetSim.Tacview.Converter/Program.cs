@@ -49,7 +49,7 @@ foreach (LogReader.LogRecording logRecording in result.Complete)
         Recording recording = Recording.Parse(logRecording.Payload);
         string path = Path.Combine(outputFolder, AcmiWriter.FileName(recording));
         AcmiWriter.WriteZip(recording, path);
-        Console.WriteLine($"Wrote {path} ({recording.Vehicles.Length} vehicles, {recording.Frames.Length} frames, {recording.Events.Length} bullet events)");
+        Console.WriteLine($"Wrote {path} ({recording.Vehicles.Length} vehicles, {recording.Frames.Length} frames, {recording.Bullets.Length} bullets, {recording.Hits.Length} hits)");
     }
     catch (FormatException e)
     {

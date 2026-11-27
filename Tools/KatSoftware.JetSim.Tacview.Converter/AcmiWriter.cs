@@ -40,69 +40,169 @@ public static class AcmiWriter
         acmi.Append("0,ReferenceLongitude=").Append(Format(recording.ReferenceLongitude, "0.##########")).Append('\n');
         acmi.Append("0,ReferenceLatitude=").Append(Format(recording.ReferenceLatitude, "0.##########")).Append('\n');
 
-        string? lastTimeStamp = null;
-        void TimeFrame(float time)
-        {
-            string stamp = "#" + Format(time, "0.##");
-            if (stamp == lastTimeStamp) return;
-            lastTimeStamp = stamp;
-            acmi.Append(stamp).Append('\n');
-        }
-
-        var liveBullets = new HashSet<uint>();
-        int eventIndex = 0;
+        // Vehicles and bullets are written at different times, so collect the lines first and sort them.
+        var lines = new List<TimedLine>();
 
         for (int f = 0; f < recording.Frames.Length; f++)
         {
             Recording.Frame frame = recording.Frames[f];
-
-            // Events between the last frame and this one go first, so the time stamps keep going up.
-            while (eventIndex < recording.Events.Length && recording.Events[eventIndex].Time < frame.Time)
-                WriteEvent(recording.Events[eventIndex++]);
-
-            TimeFrame(frame.Time);
-
             for (int v = 0; v < frame.States.Length; v++)
             {
                 Recording.VehicleState state = frame.States[v];
-                acmi.Append(Id((ulong)v + 1)).Append(",T=").Append(projection.VehicleTransform(state.Position, state.Rotation));
-                acmi.Append(",TAS=").Append(Format(state.TrueAirSpeed, "0.#"));
+                var line = new StringBuilder();
+                line.Append(Id((ulong)v + 1)).Append(",T=").Append(projection.VehicleTransform(state.Position, state.Rotation));
+                line.Append(",TAS=").Append(Format(state.TrueAirSpeed, "0.#"));
 
                 if (f == 0)
                 {
                     Recording.Vehicle vehicle = recording.Vehicles[v];
-                    acmi.Append(",Name=").Append(Escape(vehicle.Name));
-                    acmi.Append(",Type=").Append(vehicle.ObjectType);
-                    acmi.Append(",Color=").Append(vehicle.Color);
-                    acmi.Append(",CallSign=").Append(Escape(vehicle.Callsign));
-                    acmi.Append(",Pilot=").Append(Escape(vehicle.Pilot));
+                    line.Append(",Name=").Append(Escape(vehicle.Name));
+                    line.Append(",Type=").Append(vehicle.ObjectType);
+                    line.Append(",Color=").Append(vehicle.Color);
+                    line.Append(",CallSign=").Append(Escape(vehicle.Callsign));
+                    line.Append(",Pilot=").Append(Escape(vehicle.Pilot));
                 }
 
-                acmi.Append('\n');
+                lines.Add(new TimedLine(frame.Time, 0, line.ToString()));
             }
         }
 
-        while (eventIndex < recording.Events.Length)
-            WriteEvent(recording.Events[eventIndex++]);
+        float[] frameTimes = recording.Frames.Select(frame => frame.Time).ToArray();
+        foreach (BulletPath bullet in BulletPath.Resolve(recording))
+            bullet.AddLines(lines, frameTimes, projection);
+
+        string? lastTimeStamp = null;
+        foreach (TimedLine line in lines.OrderBy(l => l.Time).ThenBy(l => l.Order))
+        {
+            string stamp = "#" + Format(line.Time, "0.##");
+            if (stamp != lastTimeStamp)
+            {
+                lastTimeStamp = stamp;
+                acmi.Append(stamp).Append('\n');
+            }
+            acmi.Append(line.Text).Append('\n');
+        }
 
         return acmi.ToString();
+    }
 
-        void WriteEvent(Recording.RecordedEvent recordedEvent)
+    /// <param name="Order">Sorts lines at the same time: positions before removals.</param>
+    public readonly record struct TimedLine(double Time, int Order, string Text);
+
+    /// <summary>A bullet's flight, ended at the hit that matches it.</summary>
+    public sealed class BulletPath
+    {
+        public required Recording.Bullet Bullet { get; init; }
+        public required Vector3 Gravity { get; init; }
+        public double DeathTime { get; set; }
+        public Vector3? HitPosition { get; set; }
+
+        public string Id => AcmiWriter.Id(_BULLET_ID_OFFSET + Bullet.Id);
+
+        /// <summary>Straight line plus gravity from the sampled position and velocity.</summary>
+        public Vector3 PositionAt(double time)
         {
-            TimeFrame(recordedEvent.Time);
-            string id = Id(_BULLET_ID_OFFSET + recordedEvent.Id);
+            float dt = (float)(time - Bullet.SampleTime);
+            return Bullet.Position + Bullet.Velocity * dt + Gravity * (0.5f * dt * dt);
+        }
 
-            switch (recordedEvent.Kind)
+        /// <summary>
+        /// Builds the paths and ends each bullet at the closest hit within that hit's radius.
+        /// The same bullet can be found twice when it spawns right at the edge of a check, so repeats are dropped.
+        /// </summary>
+        public static List<BulletPath> Resolve(Recording recording)
+        {
+            var paths = new List<BulletPath>();
+            var lastSpawnById = new Dictionary<uint, float>();
+
+            foreach (Recording.Bullet bullet in recording.Bullets.OrderBy(b => b.SpawnTime))
             {
-                case Recording.EventKind.Bullet:
-                    acmi.Append(id).Append(",T=").Append(projection.SimpleTransform(recordedEvent.Position));
-                    if (liveBullets.Add(recordedEvent.Id)) acmi.Append(",Type=Projectile+Bullet");
-                    acmi.Append('\n');
-                    break;
-                case Recording.EventKind.Removed:
-                    if (liveBullets.Remove(recordedEvent.Id)) acmi.Append('-').Append(id).Append('\n');
-                    break;
+                if (lastSpawnById.TryGetValue(bullet.Id, out float lastSpawn) && bullet.SpawnTime - lastSpawn < 1f) continue;
+                lastSpawnById[bullet.Id] = bullet.SpawnTime;
+
+                paths.Add(new BulletPath
+                {
+                    Bullet = bullet,
+                    Gravity = recording.Gravity * bullet.GravityScale,
+                    DeathTime = bullet.DeathTime,
+                });
             }
+
+            if (paths.Count == 0) return paths;
+
+            // Only bullets that spawned within the longest lifetime before a hit can have caused it.
+            double longestLife = paths.Max(p => p.Bullet.DeathTime - p.Bullet.SpawnTime);
+            double[] spawnTimes = paths.Select(p => (double)p.Bullet.SpawnTime).ToArray();
+
+            Recording.Hit? previous = null;
+            foreach (Recording.Hit hit in recording.Hits.OrderBy(h => h.Time))
+            {
+                // A hit particle can be seen by two checks in a row. Only the first one may end a bullet.
+                bool repeat = previous != null && hit.Time - previous.Time < 0.1f && Vector3.Distance(hit.Position, previous.Position) < 1f;
+                previous = hit;
+                if (repeat) continue;
+
+                int first = LowerBound(spawnTimes, hit.Time - longestLife);
+                BulletPath? closest = null;
+                float closestDistance = hit.Radius;
+
+                for (int i = first; i < paths.Count && spawnTimes[i] <= hit.Time; i++)
+                {
+                    BulletPath path = paths[i];
+                    if (path.DeathTime < hit.Time) continue;
+
+                    float distance = Vector3.Distance(path.PositionAt(hit.Time), hit.Position);
+                    if (distance > closestDistance) continue;
+
+                    closest = path;
+                    closestDistance = distance;
+                }
+
+                if (closest == null) continue;
+                closest.DeathTime = hit.Time;
+                closest.HitPosition = hit.Position;
+            }
+
+            return paths;
+        }
+
+        /// <summary>Writes the bullet at its spawn, at every recording frame it lives through, and where it dies.</summary>
+        internal void AddLines(List<TimedLine> lines, float[] frameTimes, FlatWorldProjection projection)
+        {
+            double spawn = Bullet.SpawnTime;
+            lines.Add(new TimedLine(spawn, 0, Id + ",T=" + projection.SimpleTransform(PositionAt(spawn)) + ",Type=Projectile+Bullet"));
+
+            for (int i = LowerBound(frameTimes, spawn); i < frameTimes.Length && frameTimes[i] < DeathTime; i++)
+                if (frameTimes[i] > spawn)
+                    lines.Add(new TimedLine(frameTimes[i], 0, Id + ",T=" + projection.SimpleTransform(PositionAt(frameTimes[i]))));
+
+            Vector3 end = HitPosition ?? PositionAt(DeathTime);
+            lines.Add(new TimedLine(DeathTime, 0, Id + ",T=" + projection.SimpleTransform(end)));
+            lines.Add(new TimedLine(DeathTime, 1, "-" + Id));
+        }
+
+        private static int LowerBound(float[] sorted, double value)
+        {
+            int low = 0, high = sorted.Length;
+            while (low < high)
+            {
+                int mid = (low + high) / 2;
+                if (sorted[mid] < value) low = mid + 1;
+                else high = mid;
+            }
+            return low;
+        }
+
+        private static int LowerBound(double[] sorted, double value)
+        {
+            int low = 0, high = sorted.Length;
+            while (low < high)
+            {
+                int mid = (low + high) / 2;
+                if (sorted[mid] < value) low = mid + 1;
+                else high = mid;
+            }
+            return low;
         }
     }
 

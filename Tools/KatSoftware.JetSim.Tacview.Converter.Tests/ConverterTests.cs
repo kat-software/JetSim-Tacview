@@ -8,7 +8,10 @@ namespace KatSoftware.JetSim.Tacview.Converter.Tests;
 
 public class ConverterTests
 {
-    /// <summary>A real export from TV_Recorder in the Unity Editor: two parked SF-1s and ten bullets.</summary>
+    /// <summary>
+    /// A real export from TV_Recorder in the Unity Editor: two parked SF-1s, one firing two bursts from both guns,
+    /// with a 720 m floating origin shift between the bursts. The bullets hit something about 150 m ahead.
+    /// </summary>
     private static string[] SampleLog => File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "SampleLog.txt"));
 
     [Fact]
@@ -18,33 +21,41 @@ public class ConverterTests
 
         Assert.Empty(result.Incomplete);
         LogReader.LogRecording logRecording = Assert.Single(result.Complete);
-        Assert.Equal("20261127T220019Z", logRecording.Id);
+        Assert.Equal("20261127T224659Z", logRecording.Id);
 
         Recording recording = Recording.Parse(logRecording.Payload);
         Assert.Equal(2, recording.Vehicles.Length);
-        Assert.Equal(91, recording.Frames.Length);
-        Assert.Equal(162, recording.Events.Length);
+        Assert.Equal(111, recording.Frames.Length);
+        Assert.Equal(56, recording.Bullets.Length);
+        Assert.Equal(189, recording.Hits.Length);
+        Assert.Equal(-9.81f, recording.Gravity.Y, 2);
         Assert.Equal("Bravo 1-1", recording.Vehicles[0].Callsign);
-        Assert.Equal(new DateTime(2026, 11, 27, 22, 0, 19, DateTimeKind.Utc), recording.StartUtc);
+        Assert.Equal(new DateTime(2026, 11, 27, 22, 46, 59, DateTimeKind.Utc), recording.StartUtc);
+
+        // The second burst came after the origin moved, and still starts at the gun instead of 720 m away.
+        Assert.All(recording.Bullets, b => Assert.True(Vector3.Distance(b.Position, new Vector3(-2.8f, 1.8f, 982f)) < 5f));
 
         string acmi = AcmiWriter.Write(recording);
         string[] lines = acmi.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
         Assert.Equal("FileType=text/acmi/tacview", lines[0]);
         Assert.Equal("FileVersion=2.2", lines[1]);
-        Assert.Contains("0,ReferenceTime=2026-11-27T22:00:19Z", lines);
+        Assert.Contains("0,ReferenceTime=2026-11-27T22:46:59Z", lines);
         Assert.Contains(lines, l => l.StartsWith("1,T=") && l.Contains(",CallSign=Bravo 1-1,"));
 
-        // Time frames only ever go forward, even with the bullet events merged in.
+        // Time frames only ever go forward, even with the bullets merged in.
         double[] times = lines.Where(l => l.StartsWith('#')).Select(l => double.Parse(l[1..], CultureInfo.InvariantCulture)).ToArray();
         Assert.Equal(times.OrderBy(t => t), times);
 
-        // Every bullet that appears gets its type once and is removed at most once.
-        string[] bulletTypes = lines.Where(l => l.Contains("Type=Projectile+Bullet")).ToArray();
-        string[] removals = lines.Where(l => l.StartsWith('-')).ToArray();
-        Assert.Equal(bulletTypes.Length, bulletTypes.Select(l => l.Split(',')[0]).Distinct().Count());
-        Assert.Equal(removals.Length, removals.Distinct().Count());
-        Assert.NotEmpty(removals);
+        // Every bullet gets its type once and is removed once, after its last position.
+        string[] bulletIds = lines.Where(l => l.Contains("Type=Projectile+Bullet")).Select(l => l.Split(',')[0]).ToArray();
+        Assert.Equal(56, bulletIds.Distinct().Count());
+        foreach (string id in bulletIds)
+        {
+            int removal = Array.IndexOf(lines, "-" + id);
+            int lastPosition = Array.FindLastIndex(lines, l => l.StartsWith(id + ","));
+            Assert.True(removal > lastPosition, $"{id} is removed before its last position.");
+        }
     }
 
     [Fact]
@@ -91,7 +102,7 @@ public class ConverterTests
     public void Text_UnescapesWhatTheRecorderEscaped()
     {
         // TV_Utils.EscapeToken turns "50% off, now" into "50%25%20off,%20now".
-        string payload = "JSTV 1 REF 0 0 0 2026-01-01T00:00:00Z OBJ 1 50%25%20off,%20now %00 Red A B FRAMES 0 EVENTS 0 END";
+        string payload = "JSTV 2 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 OBJ 1 50%25%20off,%20now %00 Red A B FRAMES 0 SPAWNS 0 HITS 0 END";
 
         Recording recording = Recording.Parse(payload);
 
@@ -99,6 +110,58 @@ public class ConverterTests
         Assert.Equal("", recording.Vehicles[0].ObjectType);
         Assert.Equal("50% off\\, now", AcmiWriter.Escape(recording.Vehicles[0].Name));
     }
+
+    [Fact]
+    public void Bullet_FallsWithGravity()
+    {
+        var bullet = new Recording.Bullet(SampleTime: 1f, SpawnTime: 1f, DeathTime: 9f, Id: 4, Position: Vector3.Zero, Velocity: new Vector3(0f, 0f, -1000f), GravityScale: 1f);
+        var path = new AcmiWriter.BulletPath { Bullet = bullet, Gravity = new Vector3(0f, -9.81f, 0f), DeathTime = 9f };
+
+        Vector3 position = path.PositionAt(3f);
+
+        Assert.Equal(-2000f, position.Z, 2);
+        Assert.Equal(-0.5f * 9.81f * 4f, position.Y, 2);
+    }
+
+    [Fact]
+    public void Resolve_EndsTheClosestBulletAtAHit_AndDropsRepeats()
+    {
+        // Two bullets side by side, 20 m apart, and a repeated spawn of the first one.
+        Recording recording = TestRecording(
+            bullets:
+            [
+                new Recording.Bullet(0f, 0f, 8f, 1, new Vector3(0f, 100f, 0f), new Vector3(0f, 0f, -1000f), 0f),
+                new Recording.Bullet(0.2f, 0f, 8f, 1, new Vector3(0f, 100f, -200f), new Vector3(0f, 0f, -1000f), 0f),
+                new Recording.Bullet(0f, 0f, 8f, 2, new Vector3(20f, 100f, 0f), new Vector3(0f, 0f, -1000f), 0f),
+            ],
+            hits:
+            [
+                new Recording.Hit(1f, new Vector3(18f, 100f, -1000f), 10f),
+                new Recording.Hit(1.02f, new Vector3(18.2f, 100f, -1000f), 10f), // The same hit particle, seen again.
+                new Recording.Hit(2f, new Vector3(500f, 100f, -2000f), 10f), // Nothing is near this one.
+            ]);
+
+        List<AcmiWriter.BulletPath> paths = AcmiWriter.BulletPath.Resolve(recording);
+
+        Assert.Equal(2, paths.Count);
+        Assert.Equal(8d, paths.Single(p => p.Bullet.Id == 1).DeathTime);
+        AcmiWriter.BulletPath hit = paths.Single(p => p.Bullet.Id == 2);
+        Assert.Equal(1d, hit.DeathTime, 3);
+        Assert.Equal(new Vector3(18f, 100f, -1000f), hit.HitPosition);
+    }
+
+    private static Recording TestRecording(Recording.Bullet[] bullets, Recording.Hit[] hits) => new()
+    {
+        ReferenceLatitude = 0d,
+        ReferenceLongitude = 0d,
+        SeaLevel = 0d,
+        StartUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        Gravity = new Vector3(0f, -9.81f, 0f),
+        Vehicles = [],
+        Frames = [],
+        Bullets = bullets,
+        Hits = hits,
+    };
 
     // Quaternions and the eulerAngles Unity 2022.3 gave for them.
     [Theory]

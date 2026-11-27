@@ -10,9 +10,11 @@ public sealed class Recording
     public required double ReferenceLongitude { get; init; }
     public required double SeaLevel { get; init; }
     public required DateTime StartUtc { get; init; }
+    public required Vector3 Gravity { get; init; }
     public required Vehicle[] Vehicles { get; init; }
     public required Frame[] Frames { get; init; }
-    public required RecordedEvent[] Events { get; init; }
+    public required Bullet[] Bullets { get; init; }
+    public required Hit[] Hits { get; init; }
 
     public sealed record Vehicle(string Name, string ObjectType, string Color, string Callsign, string Pilot);
 
@@ -21,13 +23,11 @@ public sealed class Recording
 
     public sealed record Frame(float Time, VehicleState[] States);
 
-    public enum EventKind
-    {
-        Bullet = 0,
-        Removed = 1,
-    }
+    /// <summary>A bullet's position and velocity at SampleTime. It flies a straight line plus gravity from there.</summary>
+    public sealed record Bullet(float SampleTime, float SpawnTime, float DeathTime, uint Id, Vector3 Position, Vector3 Velocity, float GravityScale);
 
-    public sealed record RecordedEvent(float Time, EventKind Kind, uint Id, Vector3 Position);
+    /// <summary>A bullet hit something here. Radius is how far off the point can be.</summary>
+    public sealed record Hit(float Time, Vector3 Position, float Radius);
 
     /// <summary>Parses the token stream TV_Recorder writes. See the EXPORT region there for the layout.</summary>
     public static Recording Parse(string payload)
@@ -36,13 +36,14 @@ public sealed class Recording
 
         tokens.Expect("JSTV");
         int version = tokens.Int();
-        if (version != 1) throw new FormatException($"Unsupported export version {version}.");
+        if (version != 2) throw new FormatException($"Unsupported export version {version}. This converter reads version 2.");
 
         tokens.Expect("REF");
         double latitude = tokens.Double();
         double longitude = tokens.Double();
         double seaLevel = tokens.Double();
         DateTime start = DateTime.Parse(tokens.Next(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
+        var gravity = new Vector3(tokens.Float(), tokens.Float(), tokens.Float());
 
         tokens.Expect("OBJ");
         var vehicles = new Vehicle[tokens.Int()];
@@ -64,14 +65,26 @@ public sealed class Recording
             frames[f] = new Frame(time, states);
         }
 
-        tokens.Expect("EVENTS");
-        var events = new RecordedEvent[tokens.Int()];
-        for (int i = 0; i < events.Length; i++)
+        tokens.Expect("SPAWNS");
+        var bullets = new Bullet[tokens.Int()];
+        for (int i = 0; i < bullets.Length; i++)
+        {
+            float sampleTime = tokens.Float();
+            float spawnTime = tokens.Float();
+            float deathTime = tokens.Float();
+            uint id = uint.Parse(tokens.Next(), CultureInfo.InvariantCulture);
+            var position = new Vector3(tokens.Float(), tokens.Float(), tokens.Float());
+            var velocity = new Vector3(tokens.Float(), tokens.Float(), tokens.Float());
+            bullets[i] = new Bullet(sampleTime, spawnTime, deathTime, id, position, velocity, tokens.Float());
+        }
+
+        tokens.Expect("HITS");
+        var hits = new Hit[tokens.Int()];
+        for (int i = 0; i < hits.Length; i++)
         {
             float time = tokens.Float();
-            var kind = (EventKind)tokens.Int();
-            uint id = uint.Parse(tokens.Next(), CultureInfo.InvariantCulture);
-            events[i] = new RecordedEvent(time, kind, id, new Vector3(tokens.Float(), tokens.Float(), tokens.Float()));
+            var position = new Vector3(tokens.Float(), tokens.Float(), tokens.Float());
+            hits[i] = new Hit(time, position, tokens.Float());
         }
 
         tokens.Expect("END");
@@ -82,9 +95,11 @@ public sealed class Recording
             ReferenceLongitude = longitude,
             SeaLevel = seaLevel,
             StartUtc = start,
+            Gravity = gravity,
             Vehicles = vehicles,
             Frames = frames,
-            Events = events,
+            Bullets = bullets,
+            Hits = hits,
         };
     }
 
