@@ -2,6 +2,7 @@
 using UdonSharp;
 using UnityEngine;
 
+using VRRefAssist;
 using KatSoftware.Tacview.Runtime;
 
 namespace KatSoftware.Tacview.Plugins
@@ -10,7 +11,9 @@ namespace KatSoftware.Tacview.Plugins
     /// Records the bullets of a SaccFlight vehicle's guns.
     /// </summary>
     /// <remarks>
-    /// New bullets are found by their age, so nothing needs to remember which bullets were seen before.
+    /// Each gun gets a marker particle system as a Birth sub-emitter, added on build. It spawns one short-lived marker
+    /// per recorded bullet with the bullet's position and velocity, so a check only reads the few markers instead of every
+    /// live bullet. Unity reorders a particle system's array when particles die, so new bullets can't be found any cheaper.
     /// Each new bullet gets a few raycasts along its path, which find where it hits the ground or a building.
     /// Hits on things that move come from the gun's death sub-emitter and from SF_BulletHitRelay.
     /// </remarks>
@@ -24,8 +27,11 @@ namespace KatSoftware.Tacview.Plugins
         [SerializeField] private ParticleSystem[] gunParticles;
         [Tooltip("Sub-emitters that spawn where a bullet dies, like the hit system under GunParticle_other. They show where bullets hit moving vehicles.")]
         [SerializeField] private ParticleSystem[] hitParticles;
-        [Tooltip("Only every Nth bullet gets recorded, like tracers in an ammo belt. Higher is cheaper, and bursts still show up in Tacview.")]
+        [Tooltip("Roughly every Nth bullet gets recorded, like tracers in an ammo belt. Higher is cheaper, and bursts still show up in Tacview. It's applied as the marker sub-emitter's emit probability on build.")]
         [SerializeField, Range(1, 10)] private int recordEveryNthBullet = 4;
+
+        /// <summary>One marker system per gun, in the same order. Set up on build.</summary>
+        [SerializeField, HideInInspector] private ParticleSystem[] bulletMarkers;
 
         private const float _SPAWN_CHECK_INTERVAL = 0.2f;
         private const float _AGE_MARGIN = 0.05f; // Particles simulate on their own clock, so a few born right after a check could look too old. The converter drops the repeats.
@@ -44,6 +50,7 @@ namespace KatSoftware.Tacview.Plugins
         private Transform[] _hitSpaces;
         private int[] _gunMasks;
         private float[] _gunGravityScales;
+        private float[] _gunLifetimes;
 
         #endregion // PRIVATE FIELDS
 
@@ -57,12 +64,15 @@ namespace KatSoftware.Tacview.Plugins
             _gunSpaces = new Transform[gunCount];
             _gunMasks = new int[gunCount];
             _gunGravityScales = new float[gunCount];
+            _gunLifetimes = new float[gunCount];
             for (int g = 0; g < gunCount; g++)
             {
                 ParticleSystem gun = gunParticles[g];
+                ParticleSystem.MainModule main = gun.main;
                 _gunSpaces[g] = GetSimulationSpace(gun);
                 _gunMasks[g] = gun.collision.collidesWith;
-                _gunGravityScales[g] = gun.main.gravityModifierMultiplier;
+                _gunGravityScales[g] = main.gravityModifierMultiplier;
+                _gunLifetimes[g] = main.startLifetimeMultiplier;
             }
 
             _hitSpaces = new Transform[hitParticles.Length];
@@ -130,37 +140,35 @@ namespace KatSoftware.Tacview.Plugins
 
         private void FindNewBullets(int gunIndex, float now, float window)
         {
-            ParticleSystem gun = gunParticles[gunIndex];
-            if (gun.particleCount == 0) return;
+            // The markers are born with the bullet and live for 1 s, so only a handful are ever alive.
+            ParticleSystem markers = bulletMarkers[gunIndex];
+            if (markers.particleCount == 0) return;
 
             Transform space = _gunSpaces[gunIndex];
             float gravityScale = _gunGravityScales[gunIndex];
+            float lifetime = _gunLifetimes[gunIndex];
             Vector3 gravity = Physics.gravity * gravityScale;
-            int count = gun.GetParticles(_particleBuffer);
+            int count = markers.GetParticles(_particleBuffer);
 
             for (int i = 0; i < count; i++)
             {
-                ParticleSystem.Particle particle = _particleBuffer[i];
+                ParticleSystem.Particle marker = _particleBuffer[i];
 
-                // Unity gives every particle its own seed, so this keeps the same bullets every check.
-                uint seed = particle.randomSeed;
-                // Udon has no uint modulo, and casting to int throws for half the seeds. A double holds every uint exactly.
-                if ((double)seed % recordEveryNthBullet != 0d) continue;
-
-                float remaining = particle.remainingLifetime;
-                float age = particle.startLifetime - remaining;
+                // A marker lives longer than one check, so skip the ones the last check already saw.
+                float age = marker.startLifetime - marker.remainingLifetime;
                 if (age >= window + _AGE_MARGIN) continue;
 
-                Vector3 position = particle.position;
-                Vector3 velocity = particle.velocity;
+                Vector3 position = marker.position;
+                Vector3 velocity = marker.velocity;
                 if (space)
                 {
                     position = space.TransformPoint(position);
                     velocity = space.TransformDirection(velocity);
                 }
 
+                float remaining = lifetime - age;
                 float deathTime = now + FindImpactTime(position, velocity, gravity, remaining, _gunMasks[gunIndex]);
-                AddSpawn(seed, now, now - age, deathTime, RemoveOriginOffset(position), velocity, gravityScale);
+                AddSpawn(marker.randomSeed, now, now - age, deathTime, RemoveOriginOffset(position), velocity, gravityScale);
             }
         }
 
@@ -217,5 +225,103 @@ namespace KatSoftware.Tacview.Plugins
         }
 
         #endregion // INTERNAL
+
+#if UNITY_EDITOR && !COMPILER_UDONSHARP
+        #region BUILD
+
+        private const string _MARKER_NAME = "TacviewBulletMarkers";
+        // Much longer than a 0.2 s check. Unity steps particles by up to 0.33 s after a hitch, which would kill a short-lived marker before Udon sees it.
+        private const float _MARKER_LIFETIME = 1f;
+
+        /// <summary>Gives every gun a marker system as a Birth sub-emitter, so a check never has to read the gun's own particles.</summary>
+        /// <remarks>The markers don't render, collide or send messages, so the guns look and play the same.</remarks>
+        [RunOnBuild(1002)]
+        private void SetUpBulletMarkers()
+        {
+            bulletMarkers = new ParticleSystem[gunParticles.Length];
+            float probability = 1f / recordEveryNthBullet;
+
+            for (int g = 0; g < gunParticles.Length; g++)
+            {
+                ParticleSystem gun = gunParticles[g];
+                if (!gun) continue;
+
+                Transform existing = gun.transform.Find(_MARKER_NAME);
+                ParticleSystem markers = existing ? existing.GetComponent<ParticleSystem>() : null;
+                if (!markers)
+                {
+                    var markerObject = new GameObject(_MARKER_NAME);
+                    UnityEditor.Undo.RegisterCreatedObjectUndo(markerObject, "Add Tacview bullet markers");
+                    markerObject.transform.SetParent(gun.transform, false);
+                    markers = markerObject.AddComponent<ParticleSystem>();
+                }
+
+                ConfigureMarkers(markers, gun);
+                AddBirthSubEmitter(gun, markers, probability);
+                bulletMarkers[g] = markers;
+                UnityEditor.EditorUtility.SetDirty(gun);
+                UnityEditor.EditorUtility.SetDirty(markers);
+            }
+
+            UnityEditor.EditorUtility.SetDirty(this);
+        }
+
+        private static void ConfigureMarkers(ParticleSystem markers, ParticleSystem gun)
+        {
+            markers.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+            ParticleSystem.MainModule gunMain = gun.main;
+            ParticleSystem.MainModule main = markers.main;
+            main.playOnAwake = false;
+            main.loop = false;
+            main.maxParticles = 128;
+            main.startSpeed = 0f;
+            main.startLifetime = _MARKER_LIFETIME;
+            main.gravityModifier = gunMain.gravityModifier;
+            main.simulationSpace = gunMain.simulationSpace;
+            main.customSimulationSpace = gunMain.customSimulationSpace;
+
+            // One marker the moment its bullet is born, and nothing after.
+            ParticleSystem.EmissionModule emission = markers.emission;
+            emission.enabled = true;
+            emission.rateOverTime = 0f;
+            emission.rateOverDistance = 0f;
+            emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 1) });
+
+            ParticleSystem.ShapeModule shape = markers.shape;
+            shape.enabled = false;
+
+            // Start with the bullet's velocity. Gravity then moves the marker the same way as the bullet.
+            ParticleSystem.InheritVelocityModule inherit = markers.inheritVelocity;
+            inherit.enabled = true;
+            inherit.mode = ParticleSystemInheritVelocityMode.Initial;
+            inherit.curveMultiplier = 1f;
+
+            ParticleSystem.CollisionModule collision = markers.collision;
+            collision.enabled = false;
+
+            var renderer = markers.GetComponent<ParticleSystemRenderer>();
+            if (renderer) renderer.enabled = false;
+        }
+
+        private static void AddBirthSubEmitter(ParticleSystem gun, ParticleSystem markers, float probability)
+        {
+            ParticleSystem.SubEmittersModule subEmitters = gun.subEmitters;
+            subEmitters.enabled = true;
+
+            for (int i = 0; i < subEmitters.subEmittersCount; i++)
+            {
+                if (subEmitters.GetSubEmitterSystem(i) != markers) continue;
+                subEmitters.SetSubEmitterType(i, ParticleSystemSubEmitterType.Birth);
+                subEmitters.SetSubEmitterProperties(i, ParticleSystemSubEmitterProperties.InheritNothing);
+                subEmitters.SetSubEmitterEmitProbability(i, probability);
+                return;
+            }
+
+            subEmitters.AddSubEmitter(markers, ParticleSystemSubEmitterType.Birth, ParticleSystemSubEmitterProperties.InheritNothing, probability);
+        }
+
+        #endregion // BUILD
+#endif
     }
 }
