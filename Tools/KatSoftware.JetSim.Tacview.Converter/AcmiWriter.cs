@@ -134,12 +134,14 @@ public static class AcmiWriter
             double longestLife = paths.Max(p => p.Bullet.DeathTime - p.Bullet.SpawnTime);
             double[] spawnTimes = paths.Select(p => (double)p.Bullet.SpawnTime).ToArray();
 
-            Recording.Hit? previous = null;
+            // The death sub-emitter spawns several particles per bullet, and other hits can land in between them.
+            // Only the first hit at a spot within a short time may end a bullet.
+            var recentHits = new List<Recording.Hit>();
             foreach (Recording.Hit hit in recording.Hits.OrderBy(h => h.Time))
             {
-                // A hit particle can be seen by two checks in a row. Only the first one may end a bullet.
-                bool repeat = previous != null && hit.Time - previous.Time < 0.1f && Vector3.Distance(hit.Position, previous.Position) < 1f;
-                previous = hit;
+                recentHits.RemoveAll(h => hit.Time - h.Time > 0.1f);
+                bool repeat = recentHits.Any(h => Vector3.Distance(hit.Position, h.Position) < 1f);
+                recentHits.Add(hit);
                 if (repeat) continue;
 
                 int first = LowerBound(spawnTimes, hit.Time - longestLife);

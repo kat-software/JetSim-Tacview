@@ -126,18 +126,19 @@ public class ConverterTests
     [Fact]
     public void Resolve_EndsTheClosestBulletAtAHit_AndDropsRepeats()
     {
-        // Two bullets side by side, 20 m apart, and a repeated spawn of the first one.
+        // Two slow bullets side by side, 8 m apart, and a repeated spawn of the first one.
         Recording recording = TestRecording(
             bullets:
             [
-                new Recording.Bullet(0f, 0f, 8f, 1, new Vector3(0f, 100f, 0f), new Vector3(0f, 0f, -1000f), 0f),
-                new Recording.Bullet(0.2f, 0f, 8f, 1, new Vector3(0f, 100f, -200f), new Vector3(0f, 0f, -1000f), 0f),
-                new Recording.Bullet(0f, 0f, 8f, 2, new Vector3(20f, 100f, 0f), new Vector3(0f, 0f, -1000f), 0f),
+                new Recording.Bullet(0f, 0f, 8f, 1, new Vector3(12f, 100f, 0f), new Vector3(0f, 0f, -100f), 0f),
+                new Recording.Bullet(0.2f, 0f, 8f, 1, new Vector3(12f, 100f, -20f), new Vector3(0f, 0f, -100f), 0f),
+                new Recording.Bullet(0f, 0f, 8f, 2, new Vector3(20f, 100f, 0f), new Vector3(0f, 0f, -100f), 0f),
             ],
             hits:
             [
-                new Recording.Hit(1f, new Vector3(18f, 100f, -1000f), 10f),
-                new Recording.Hit(1.02f, new Vector3(18.2f, 100f, -1000f), 10f), // The same hit particle, seen again.
+                new Recording.Hit(1f, new Vector3(19f, 100f, -100f), 10f),
+                new Recording.Hit(1.01f, new Vector3(0f, 100f, -3000f), 10f), // Another hit far away, in between the repeats.
+                new Recording.Hit(1.02f, new Vector3(19.2f, 100f, -100f), 10f), // A second particle from the same death. Bullet 1 is within 10 m of it, and must not end.
                 new Recording.Hit(2f, new Vector3(500f, 100f, -2000f), 10f), // Nothing is near this one.
             ]);
 
@@ -147,7 +148,7 @@ public class ConverterTests
         Assert.Equal(8d, paths.Single(p => p.Bullet.Id == 1).DeathTime);
         AcmiWriter.BulletPath hit = paths.Single(p => p.Bullet.Id == 2);
         Assert.Equal(1d, hit.DeathTime, 3);
-        Assert.Equal(new Vector3(18f, 100f, -1000f), hit.HitPosition);
+        Assert.Equal(new Vector3(19f, 100f, -100f), hit.HitPosition);
     }
 
     private static Recording TestRecording(Recording.Bullet[] bullets, Recording.Hit[] hits) => new()
