@@ -15,32 +15,22 @@ namespace KatSoftware.Tacview.Runtime
         [SerializeField] private ObjectColor color = ObjectColor.Cyan;
 
         [SerializeField] private string callsign = "Alpha 1-1";
-        
-        
-        private string _objectId = "ERROR"; // 64 bit identifier as hex
-        public void SetObjectId(ulong vehicleId)
-        {
-            _objectId = vehicleId.ToString("X");
-        }
-        public string ObjectId => _objectId;
-        
-        
-        public string VehicleType => "Name=" + TV_Utils.EscapeText(vehicleType);
-        public string ObjectType => "Type=" + objectType;
-        public string Color => "Color=" + color.UdonEnumToString();
-        public string Callsign => "CallSign=" + TV_Utils.EscapeText(callsign);
+
+
+        public string VehicleType => vehicleType;
+        public string ObjectType => objectType;
+        public string ColorName => color.UdonEnumToString();
+        public string Callsign => callsign;
         public string PilotName
         {
             get
             {
                 VRCPlayerApi pilot = Networking.GetOwner(gameObject);
-                if (!Utilities.IsValid(pilot)) return "Pilot=Unknown";
-                return "Pilot=" + TV_Utils.EscapeText(pilot.displayName);
+                if (!Utilities.IsValid(pilot)) return "Unknown";
+                return pilot.displayName;
             }
         }
 
-        public string GetTrueAirSpeedString() => "TAS=" + TV_Utils.Format(GetTrueAirSpeed(), "0.#");
-
-        protected abstract float GetTrueAirSpeed();
+        public abstract float GetTrueAirSpeed();
     }
 }

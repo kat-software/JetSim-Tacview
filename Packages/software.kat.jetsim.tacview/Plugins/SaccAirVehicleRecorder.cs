@@ -21,6 +21,6 @@ namespace KatSoftware.Tacview.Plugins
                 airVehicle = GetComponentInChildren<SaccAirVehicle>();
         }
 
-        protected override float GetTrueAirSpeed() => airVehicle.AirSpeed;
+        public override float GetTrueAirSpeed() => airVehicle.AirSpeed;
     }
 }
