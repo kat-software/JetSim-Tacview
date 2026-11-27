@@ -1,0 +1,169 @@
+
+using UdonSharp;
+using UnityEngine;
+
+namespace KatSoftware.Tacview.Runtime
+{
+    /// <summary>
+    /// Stores the bullets one gun fires during a recording. TV_Recorder starts and stops it, and reads the arrays when it exports.
+    /// </summary>
+    /// <remarks>
+    /// Only spawns and hits are stored. Bullets fly a straight line plus gravity, so the converter works out the path in between.
+    /// The data stays in the source until export, so recording a bullet never calls into another behaviour.
+    /// </remarks>
+    public abstract class TV_BulletSource : UdonSharpBehaviour
+    {
+        #region PRIVATE FIELDS
+
+        private const int _INITIAL_CAPACITY = 256;
+
+        private bool _isRecording;
+        private float _recordingStartTime;
+        private Transform _originAnchor;
+
+        private int _spawnCount;
+        private float[] _spawnSampleTimes = new float[_INITIAL_CAPACITY]; // When the position and velocity were sampled.
+        private float[] _spawnTimes = new float[_INITIAL_CAPACITY];
+        private float[] _deathTimes = new float[_INITIAL_CAPACITY];
+        private uint[] _spawnIds = new uint[_INITIAL_CAPACITY];
+        private Vector3[] _spawnPositions = new Vector3[_INITIAL_CAPACITY];
+        private Vector3[] _spawnVelocities = new Vector3[_INITIAL_CAPACITY];
+        private float[] _spawnGravityScales = new float[_INITIAL_CAPACITY];
+
+        private int _hitCount;
+        private float[] _hitTimes = new float[_INITIAL_CAPACITY];
+        private Vector3[] _hitPositions = new Vector3[_INITIAL_CAPACITY];
+        private float[] _hitRadii = new float[_INITIAL_CAPACITY];
+
+        #endregion // PRIVATE FIELDS
+
+        ////////////////
+
+        #region RECORDER
+
+        /// <remarks>Public so TV_Recorder can call it. Don't call this.</remarks>
+        public void _StartRecording(float recordingStartTime, Transform originAnchor)
+        {
+            _recordingStartTime = recordingStartTime;
+            _originAnchor = originAnchor;
+            _spawnCount = 0;
+            _hitCount = 0;
+            _isRecording = true;
+            OnRecordingStarted();
+        }
+
+        /// <remarks>Public so TV_Recorder can call it. Don't call this.</remarks>
+        public void _StopRecording() => _isRecording = false;
+
+        public int SpawnCount => _spawnCount;
+        public float[] SpawnSampleTimes => _spawnSampleTimes;
+        public float[] SpawnTimes => _spawnTimes;
+        public float[] DeathTimes => _deathTimes;
+        public uint[] SpawnIds => _spawnIds;
+        public Vector3[] SpawnPositions => _spawnPositions;
+        public Vector3[] SpawnVelocities => _spawnVelocities;
+        public float[] SpawnGravityScales => _spawnGravityScales;
+
+        public int HitCount => _hitCount;
+        public float[] HitTimes => _hitTimes;
+        public Vector3[] HitPositions => _hitPositions;
+        public float[] HitRadii => _hitRadii;
+
+        #endregion // RECORDER
+
+        #region SUBCLASSES
+
+        protected bool IsRecording => _isRecording;
+
+        /// <summary>Seconds since the recording started.</summary>
+        protected float RecordingTime => Time.time - _recordingStartTime;
+
+        /// <summary>Starts the subclass's sampling loops. It should stop them once IsRecording turns false.</summary>
+        protected abstract void OnRecordingStarted();
+
+        /// <summary>Turns a world position into one that doesn't jump when the floating origin moves.</summary>
+        protected Vector3 RemoveOriginOffset(Vector3 worldPosition) => _originAnchor ? worldPosition - _originAnchor.position : worldPosition;
+
+        /// <param name="sampleTime">Recording time of the position and velocity.</param>
+        /// <param name="position">Position at sampleTime, with the origin offset removed.</param>
+        /// <param name="gravityScale">The particle system's gravity modifier.</param>
+        protected void AddSpawn(uint id, float sampleTime, float spawnTime, float deathTime, Vector3 position, Vector3 velocity, float gravityScale)
+        {
+            if (_spawnCount == _spawnTimes.Length) GrowSpawns();
+
+            _spawnIds[_spawnCount] = id;
+            _spawnSampleTimes[_spawnCount] = sampleTime;
+            _spawnTimes[_spawnCount] = spawnTime;
+            _deathTimes[_spawnCount] = deathTime;
+            _spawnPositions[_spawnCount] = position;
+            _spawnVelocities[_spawnCount] = velocity;
+            _spawnGravityScales[_spawnCount] = gravityScale;
+            _spawnCount++;
+        }
+
+        /// <summary>A bullet hit something here. The converter ends the closest bullet within radius meters.</summary>
+        /// <remarks>Public so hit relays on other objects can call it.</remarks>
+        public void _AddHit(float time, Vector3 position, float radius)
+        {
+            if (!_isRecording) return;
+            if (_hitCount == _hitTimes.Length) GrowHits();
+
+            _hitTimes[_hitCount] = time;
+            _hitPositions[_hitCount] = position;
+            _hitRadii[_hitCount] = radius;
+            _hitCount++;
+        }
+
+        /// <summary>A bullet hit something at this world position just now.</summary>
+        /// <remarks>Public so hit relays on other objects can call it.</remarks>
+        public void _AddWorldHit(Vector3 worldPosition, float radius)
+        {
+            if (!_isRecording) return;
+            _AddHit(RecordingTime, RemoveOriginOffset(worldPosition), radius);
+        }
+
+        #endregion // SUBCLASSES
+
+        #region INTERNAL
+
+        private void GrowSpawns()
+        {
+            int capacity = _spawnTimes.Length * 2;
+            _spawnSampleTimes = Grow(_spawnSampleTimes, capacity);
+            _spawnTimes = Grow(_spawnTimes, capacity);
+            _deathTimes = Grow(_deathTimes, capacity);
+            _spawnGravityScales = Grow(_spawnGravityScales, capacity);
+
+            uint[] ids = new uint[capacity];
+            _spawnIds.CopyTo(ids, 0);
+            _spawnIds = ids;
+
+            _spawnPositions = Grow(_spawnPositions, capacity);
+            _spawnVelocities = Grow(_spawnVelocities, capacity);
+        }
+
+        private void GrowHits()
+        {
+            int capacity = _hitTimes.Length * 2;
+            _hitTimes = Grow(_hitTimes, capacity);
+            _hitRadii = Grow(_hitRadii, capacity);
+            _hitPositions = Grow(_hitPositions, capacity);
+        }
+
+        private static float[] Grow(float[] array, int capacity)
+        {
+            float[] grown = new float[capacity];
+            array.CopyTo(grown, 0);
+            return grown;
+        }
+
+        private static Vector3[] Grow(Vector3[] array, int capacity)
+        {
+            Vector3[] grown = new Vector3[capacity];
+            array.CopyTo(grown, 0);
+            return grown;
+        }
+
+        #endregion // INTERNAL
+    }
+}
