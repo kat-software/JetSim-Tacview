@@ -53,4 +53,20 @@ The VCC *should* install the dependencies for you as long as all the listings we
 
 ---
 
+## Exporting a recording
+
+When a recording stops, the recorder writes it to the VRChat log as `[JetSimTacview]` lines, a few at a time over the next couple of seconds. Wait until it's done before leaving the world.
+
+The converter in [`Tools/`](Tools) turns those lines into a `.zip.acmi` file Tacview opens. It needs the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+
+```powershell
+dotnet run --project Tools/KatSoftware.JetSim.Tacview.Converter
+```
+
+Without arguments it reads the newest log in `%USERPROFILE%\AppData\LocalLow\VRChat\VRChat` and writes one file per recording into the current folder. Pass a log path to read another log (the Unity Editor's `Editor.log` works too), and `--out <folder>` to write somewhere else.
+
+If the world uses a floating origin, drag its anchor into **Origin Anchor** on the `TV_Recorder`, so recordings don't jump when the origin moves.
+
+---
+
 [![GitHub forks](https://img.shields.io/github/forks/kat-software/JetSim-Tacview.svg?style=social&label=Fork)](https://github.com/kat-software/JetSim-Tacview/fork) [![GitHub stars](https://img.shields.io/github/stars/kat-software/JetSim-Tacview.svg?style=social&label=Stars)](https://github.com/kat-software/JetSim-Tacview/stargazers)
