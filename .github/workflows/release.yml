@@ -52,6 +52,19 @@ jobs:
           echo "zipFile=${{ vars.PACKAGE_NAME }}-${{ steps.version.outputs.value }}".zip >> $GITHUB_ENV
           echo "unityPackage=${{ vars.PACKAGE_NAME }}-${{ steps.version.outputs.value }}.unitypackage" >> $GITHUB_ENV
           echo "version=${{ steps.version.outputs.value }}" >> $GITHUB_ENV
+          echo "converterExe=JetSimTacview-${{ steps.version.outputs.value }}.exe" >> $GITHUB_ENV
+
+      # The log to ACMI converter, as one Windows exe that doesn't need .NET installed
+      - name: Set Up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build Converter
+        run: |
+          dotnet publish Tools/KatSoftware.JetSim.Tacview.Converter -c Release -r win-x64 --self-contained \
+            -p:PublishSingleFile=true -p:PublishTrimmed=true -p:DebugType=none -o converter
+          mv converter/JetSimTacview.exe "${{ env.converterExe }}"
 
       # Zip the Package for release
       - name: Create Package Zip
@@ -83,5 +96,6 @@ jobs:
           files: |
             ${{ env.zipFile }}
             ${{ env.unityPackage }}
+            ${{ env.converterExe }}
             ${{ env.packagePath }}/package.json
           tag_name: ${{ env.version }}

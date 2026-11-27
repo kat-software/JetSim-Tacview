@@ -57,13 +57,15 @@ The VCC *should* install the dependencies for you as long as all the listings we
 
 When a recording stops, the recorder writes it to the VRChat log as `[JetSimTacview]` lines, a few at a time over the next couple of seconds. Wait until it's done before leaving the world.
 
-The converter in [`Tools/`](Tools) turns those lines into a `.zip.acmi` file Tacview opens. It needs the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+The converter turns those lines into a `.zip.acmi` file Tacview opens. Download `JetSimTacview-<version>.exe` from the [latest release](https://github.com/kat-software/JetSim-Tacview/releases/latest) and double-click it after you leave VRChat. It needs nothing else installed.
+
+Without arguments it reads the newest log in `%USERPROFILE%\AppData\LocalLow\VRChat\VRChat` and writes one file per recording into the folder it runs from. From a terminal, pass a log path to read another log (the Unity Editor's `Editor.log` works too), and `--out <folder>` to write somewhere else:
 
 ```powershell
-dotnet run --project Tools/KatSoftware.JetSim.Tacview.Converter
+.\JetSimTacview.exe "$env:LOCALAPPDATA\Unity\Editor\Editor.log" --out "$env:USERPROFILE\Documents\Tacview"
 ```
 
-Without arguments it reads the newest log in `%USERPROFILE%\AppData\LocalLow\VRChat\VRChat` and writes one file per recording into the current folder. Pass a log path to read another log (the Unity Editor's `Editor.log` works too), and `--out <folder>` to write somewhere else.
+To run it from source instead, install the [.NET 10 SDK](https://dotnet.microsoft.com/download) and run `dotnet run --project Tools/KatSoftware.JetSim.Tacview.Converter`.
 
 If the world uses a floating origin, drag its anchor into **Origin Anchor** on the `TV_Recorder`, so recordings don't jump when the origin moves.
 
