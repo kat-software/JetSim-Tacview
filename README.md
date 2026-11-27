@@ -53,6 +53,16 @@ The VCC *should* install the dependencies for you as long as all the listings we
 
 ---
 
+## Recording
+
+Call `StartNewRecording` and `StopRecording` on the `TV_Recorder`, for example from UI buttons. A recording also stops by itself after **Max Recording Minutes**.
+
+Each `SaccAirVehicleRecorder` adds itself to its SaccEntity's extensions on build. SaccFlight then tells it when a pilot climbs in, when the aircraft takes off, lands or is shot down, and who shot it down. These show up in Tacview as pilot names and as TakenOff, Landed and Destroyed events. A kill also gets a message naming both aircraft, since ACMI has no killer field.
+
+Vehicles in the scene are found on build. Call `RegisterVehicle` for one spawned later; it joins from the next recording on. For another vehicle system, subclass `TV_VehicleRecorder` and call `RecordPilot`, `RecordTakeOff`, `RecordLanding` and `RecordDestroyed` from its events.
+
+---
+
 ## Exporting a recording
 
 When a recording stops, the recorder writes it to the VRChat log as `[JetSimTacview]` lines, a few at a time over the next couple of seconds. Wait until it's done before leaving the world.
