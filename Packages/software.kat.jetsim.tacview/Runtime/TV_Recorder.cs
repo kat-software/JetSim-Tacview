@@ -16,7 +16,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     [Singleton]
     [AddComponentMenu("/")]
     [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
-    public class TV_Recorder : UdonSharpBehaviour
+    public partial class TV_Recorder : UdonSharpBehaviour
     {
         #region VRRefAssist
 
@@ -71,6 +71,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private string[] _vehicleColors;
         private string[] _vehicleCallsigns;
         private string[] _vehiclePilots;
+        private int _allocatedVehicles = -1; // How many vehicles the frame arrays were made for.
+
+        // Vehicle events: pilot changes, kills, take-offs and landings.
+        private const int _EVENT_PILOT = 0;
+        private const int _EVENT_DESTROYED = 1;
+        private const int _EVENT_TAKEOFF = 2;
+        private const int _EVENT_LANDING = 3;
+        private const int _INITIAL_EVENT_CAPACITY = 64;
+
+        private int _eventCount;
+        private float[] _eventTimes = new float[_INITIAL_EVENT_CAPACITY];
+        private int[] _eventKinds = new int[_INITIAL_EVENT_CAPACITY];
+        private int[] _eventVehicles = new int[_INITIAL_EVENT_CAPACITY];
+        private int[] _eventOthers = new int[_INITIAL_EVENT_CAPACITY]; // The killer's slot, or -1.
+        private string[] _eventTexts = new string[_INITIAL_EVENT_CAPACITY];
 
         #endregion // PRIVATE FIELDS
 
@@ -88,24 +103,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region UNITY
 
-        private void Start()
-        {
-            _secondsPerFrame = 1f / framesPerSecond;
-            _vehicleCount = vehicleDescriptors.Length;
-            _maxFrames = Mathf.CeilToInt(maxRecordingMinutes * 60f * framesPerSecond) + 1;
-
-            int slots = _maxFrames * _vehicleCount;
-            _frameTimes = new float[_maxFrames];
-            _positions = new Vector3[slots];
-            _rotations = new Quaternion[slots];
-            _speeds = new float[slots];
-
-            _vehicleNames = new string[_vehicleCount];
-            _vehicleObjectTypes = new string[_vehicleCount];
-            _vehicleColors = new string[_vehicleCount];
-            _vehicleCallsigns = new string[_vehicleCount];
-            _vehiclePilots = new string[_vehicleCount];
-        }
+        private void Start() => AllocateFrames();
 
         private void Update()
         {
@@ -123,15 +121,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region RECORDING
 
-        public bool IsRecording => _isRecording;
-
-        public void StartNewRecording()
+        private void StartNewRecording_Internal()
         {
-            if (_isExporting) return;
+            if (_isExporting || _isRecording) return;
+
+            // Start may not have run yet, and vehicles may have been registered since.
+            if (_allocatedVehicles != vehicleDescriptors.Length) AllocateFrames();
 
             _isRecording = true;
             _recordingTimer = 0f;
             _frameCount = 0;
+            _eventCount = 0;
             _recordingStartTime = Time.time;
             _recordingStartUtc = DateTime.UtcNow;
             _recordingId = _recordingStartUtc.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
@@ -145,6 +145,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _vehicleColors[i] = descriptor.ColorName;
                 _vehicleCallsigns[i] = descriptor.Callsign;
                 _vehiclePilots[i] = descriptor.PilotName;
+                descriptor._SetRecordingIndex(i);
             }
 
             foreach (TV_BulletSource source in bulletSources)
@@ -153,13 +154,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             CaptureFrame();
         }
 
-        public void StopRecording()
+        private void StopRecording_Internal()
         {
             if (!_isRecording) return;
 
             _isRecording = false;
             foreach (TV_BulletSource source in bulletSources)
                 source._StopRecording();
+            for (int i = 0; i < _vehicleCount; i++)
+                vehicleDescriptors[i]._SetRecordingIndex(-1);
 
             StartExport();
         }
@@ -168,7 +171,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_frameCount == _maxFrames)
             {
-                StopRecording();
+                StopRecording_Internal();
                 return;
             }
 
@@ -191,7 +194,115 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Where the starting world origin is right now. Subtracting it gives positions that don't jump when the origin moves.</summary>
         private Vector3 GetOriginOffset() => originAnchor ? originAnchor.position : Vector3.zero;
 
+        /// <summary>Makes the frame arrays for the registered vehicles. They're sized for the longest recording up front, so recording never allocates.</summary>
+        private void AllocateFrames()
+        {
+            _secondsPerFrame = 1f / framesPerSecond;
+            _vehicleCount = vehicleDescriptors.Length;
+            _allocatedVehicles = _vehicleCount;
+            _maxFrames = Mathf.CeilToInt(maxRecordingMinutes * 60f * framesPerSecond) + 1;
+
+            int slots = _maxFrames * _vehicleCount;
+            _frameTimes = new float[_maxFrames];
+            _positions = new Vector3[slots];
+            _rotations = new Quaternion[slots];
+            _speeds = new float[slots];
+
+            _vehicleNames = new string[_vehicleCount];
+            _vehicleObjectTypes = new string[_vehicleCount];
+            _vehicleColors = new string[_vehicleCount];
+            _vehicleCallsigns = new string[_vehicleCount];
+            _vehiclePilots = new string[_vehicleCount];
+        }
+
         #endregion // RECORDING
+
+        #region VEHICLES
+
+        private void RegisterVehicle_Internal(TV_VehicleRecorder vehicle)
+        {
+            if (!vehicle) return;
+            foreach (TV_VehicleRecorder registered in vehicleDescriptors)
+                if (registered == vehicle) return;
+
+            int count = vehicleDescriptors.Length;
+            var descriptors = new TV_VehicleRecorder[count + 1];
+            var rigids = new Rigidbody[count + 1];
+            vehicleDescriptors.CopyTo(descriptors, 0);
+            vehicleRigids.CopyTo(rigids, 0);
+            descriptors[count] = vehicle;
+            rigids[count] = vehicle.GetComponentInChildren<Rigidbody>();
+
+            // A recording in progress keeps using its first _vehicleCount slots, so the new one waits for the next recording.
+            vehicleDescriptors = descriptors;
+            vehicleRigids = rigids;
+        }
+
+        private void UnregisterVehicle_Internal(TV_VehicleRecorder vehicle)
+        {
+            if (_isRecording) return;
+
+            int index = -1;
+            for (int i = 0; i < vehicleDescriptors.Length; i++)
+                if (vehicleDescriptors[i] == vehicle) index = i;
+            if (index < 0) return;
+
+            int count = vehicleDescriptors.Length - 1;
+            var descriptors = new TV_VehicleRecorder[count];
+            var rigids = new Rigidbody[count];
+            for (int i = 0, j = 0; i <= count; i++)
+            {
+                if (i == index) continue;
+                descriptors[j] = vehicleDescriptors[i];
+                rigids[j] = vehicleRigids[i];
+                j++;
+            }
+
+            vehicleDescriptors = descriptors;
+            vehicleRigids = rigids;
+        }
+
+        private void AddVehicleEvent(int kind, TV_VehicleRecorder vehicle, TV_VehicleRecorder other, string text)
+        {
+            if (!_isRecording || !vehicle) return;
+
+            int index = vehicle.RecordingIndex;
+            if (index < 0) return;
+
+            if (_eventCount == _eventTimes.Length) GrowEvents();
+
+            _eventTimes[_eventCount] = Time.time - _recordingStartTime;
+            _eventKinds[_eventCount] = kind;
+            _eventVehicles[_eventCount] = index;
+            _eventOthers[_eventCount] = other ? other.RecordingIndex : -1;
+            _eventTexts[_eventCount] = text;
+            _eventCount++;
+        }
+
+        private void GrowEvents()
+        {
+            int capacity = _eventTimes.Length * 2;
+
+            var times = new float[capacity];
+            var kinds = new int[capacity];
+            var vehicles = new int[capacity];
+            var others = new int[capacity];
+            var texts = new string[capacity];
+
+            _eventTimes.CopyTo(times, 0);
+            _eventKinds.CopyTo(kinds, 0);
+            _eventVehicles.CopyTo(vehicles, 0);
+            _eventOthers.CopyTo(others, 0);
+            _eventTexts.CopyTo(texts, 0);
+
+            _eventTimes = times;
+            _eventKinds = kinds;
+            _eventVehicles = vehicles;
+            _eventOthers = others;
+            _eventTexts = texts;
+        }
+
+        #endregion // VEHICLES
 
         #region EXPORT
 
@@ -205,19 +316,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // FRAMES <frameCount>, then per frame: <time>, then per vehicle: <x> <y> <z> <qx> <qy> <qz> <qw> <tas>
         // SPAWNS <spawnCount>, then per bullet: <sampleTime> <spawnTime> <deathTime> <id> <x> <y> <z> <vx> <vy> <vz> <gravityScale>
         // HITS <hitCount>, then per hit: <time> <x> <y> <z> <radius>
+        // EVENTS <eventCount>, then per event: <time> <kind> <vehicle> <otherVehicle> <text>
+        //   kind 0 is a new pilot (text), 1 destroyed (otherVehicle is the killer or -1, text its pilot), 2 take-off, 3 landing
         // END
         //
         // Positions are Unity world positions with the floating origin offset removed. The converter does the projection,
         // works out each bullet's path from its sampled position and velocity, and ends a bullet at the closest hit.
 
         private const string _LOG_TAG = "[JetSimTacview] ";
-        private const int _FORMAT_VERSION = 2;
+        private const int _FORMAT_VERSION = 3;
         private const int _TOKENS_PER_CHUNK = 512; // About 4 KB per log line.
         private const int _RECORDS_PER_STEP = 64; // How many frames, bullets or hits get written to the log per Update.
 
         private const int _EXPORT_FRAMES = 0;
         private const int _EXPORT_SPAWNS = 1;
         private const int _EXPORT_HITS = 2;
+        private const int _EXPORT_EVENTS = 3;
 
         private bool _isExporting;
         private int _exportPhase;
@@ -240,8 +354,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Vector3[] _sourceVelocities;
         private float[] _sourceScales; // Gravity scales for spawns, radii for hits.
 
-        public bool IsExporting => _isExporting;
-
         private void StartExport()
         {
             _spawnTotal = 0;
@@ -258,6 +370,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 + 2 + _frameCount * (1 + _vehicleCount * 8) // FRAMES
                 + 2 + _spawnTotal * 11 // SPAWNS
                 + 2 + _hitTotal * 5 // HITS
+                + 2 + _eventCount * 5 // EVENTS
                 + 1; // END
 
             _chunkTotal = (tokenTotal + _TOKENS_PER_CHUNK - 1) / _TOKENS_PER_CHUNK;
@@ -320,6 +433,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
                     WriteFrame(_exportIndex);
                 }
+                else if (_exportPhase == _EXPORT_EVENTS)
+                {
+                    if (_exportIndex == _eventCount)
+                    {
+                        AddToken("END");
+                        FinishExport();
+                        return;
+                    }
+
+                    WriteEvent(_exportIndex);
+                }
                 else if (_exportIndex == _sourceCount)
                 {
                     // This source is done. Move to the next one, or to the next phase.
@@ -338,9 +462,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                         continue;
                     }
 
-                    AddToken("END");
-                    FinishExport();
-                    return;
+                    AddToken("EVENTS");
+                    AddToken(_eventCount.ToString());
+                    _exportPhase = _EXPORT_EVENTS;
+                    _exportIndex = 0;
+                    continue;
                 }
                 else if (_exportPhase == _EXPORT_SPAWNS) WriteSpawn(_exportIndex);
                 else WriteHit(_exportIndex);
@@ -429,6 +555,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             AddToken(TV_Utils.Format(p.y, "0.##"));
             AddToken(TV_Utils.Format(p.z, "0.##"));
             AddToken(TV_Utils.Format(_sourceScales[index], "0.#"));
+        }
+
+        private void WriteEvent(int index)
+        {
+            AddToken(TV_Utils.Format(_eventTimes[index], "0.###"));
+            AddToken(_eventKinds[index].ToString());
+            AddToken(_eventVehicles[index].ToString());
+            AddToken(_eventOthers[index].ToString());
+            AddToken(TV_Utils.EscapeToken(_eventTexts[index]));
         }
 
         private void AddToken(string token)
