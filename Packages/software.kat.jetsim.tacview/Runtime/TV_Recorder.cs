@@ -326,7 +326,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const string _LOG_TAG = "[JetSimTacview] ";
         private const int _FORMAT_VERSION = 3;
         private const int _TOKENS_PER_CHUNK = 512; // About 4 KB per log line.
-        private const int _RECORDS_PER_STEP = 64; // How many frames, bullets or hits get written to the log per Update.
+        // About one chunk per Update. Udon spends 3 to 5 us per token, so that's 1.5 to 2.5 ms a frame,
+        // and a 30 minute recording of 8 aircraft exports in about 12 seconds at 90 fps.
+        private const int _TOKENS_PER_STEP = _TOKENS_PER_CHUNK;
 
         private const int _EXPORT_FRAMES = 0;
         private const int _EXPORT_SPAWNS = 1;
@@ -342,6 +344,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _chunkIndex;
         private int _chunkTotal;
         private int _tokenCount;
+        private int _tokensWritten;
         private readonly string[] _tokens = new string[_TOKENS_PER_CHUNK];
 
         // The arrays of the bullet source being exported, fetched once per source.
@@ -416,9 +419,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Writes a slice of the recording each frame, so a long recording doesn't freeze the game.</summary>
         private void ExportStep()
         {
-            int written = 0;
+            int stepEnd = _tokensWritten + _TOKENS_PER_STEP;
 
-            while (written < _RECORDS_PER_STEP)
+            while (_tokensWritten < stepEnd)
             {
                 if (_exportPhase == _EXPORT_FRAMES)
                 {
@@ -472,7 +475,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 else WriteHit(_exportIndex);
 
                 _exportIndex++;
-                written++;
             }
         }
 
@@ -570,6 +572,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _tokens[_tokenCount] = token;
             _tokenCount++;
+            _tokensWritten++;
             if (_tokenCount == _TOKENS_PER_CHUNK) FlushChunk();
         }
 
