@@ -74,6 +74,8 @@ Each vehicle's `SF_EventCapture` records only when its bullets spawn and where t
 * **Gun Particles**: `GunParticle_pilot` and `GunParticle_other`.
 * **Hit Particles**: the `hit` death sub-emitter under `GunParticle_other`. It shows where other players' bullets hit vehicles.
 * **Record Every Nth Bullet**: 4 by default, like tracers in an ammo belt.
+
+On build, each gun gets a `TacviewBulletMarkers` child: a Birth sub-emitter that spawns one invisible marker per recorded bullet. The capture reads those few markers instead of every live bullet. The markers don't render or collide, so the guns look and play the same.
 * Add `SF_BulletHitRelay` to `GunParticle_pilot` and point it at the capture. It records your own bullets hitting vehicles.
 
 Hits on terrain and buildings come from a few raycasts along each new bullet's path, so they need no setup. Don't turn on collision messages for `GunParticle_other`: SaccFlight vehicles would take damage from them twice.
