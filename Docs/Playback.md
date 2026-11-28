@@ -13,6 +13,8 @@ This is the plan, not the build. Things to check before building on them are und
 | Who controls | Like ProTV's lock: unlocked, anyone can; locked, only the instance owner, the master and an allow list |
 | Older recordings | Saved in a compact format to persistence, or loaded from a VRCUrl |
 | Storage | Recordings may use up to a set budget, 50 KB by default; players trim recordings to save space |
+| Sharing | Players can save a copy of anyone's recording to their own storage |
+| Export | A button exports the recording on the table to the log for the converter |
 
 ## What we already have
 
@@ -139,8 +141,27 @@ Players trim a recording on the table before saving it, and can trim a saved one
 - Trimming a saved recording decodes it, trims it and encodes it into the same slot. Frames already dropped stay dropped, so the tolerances don't add up.
 - The encoder starts each vehicle's predictions over at the new start, so it writes the trimmed frames as they are and doesn't need the cut-off part.
 - Each vehicle's state at the new start (pilot, alive or destroyed, present or left) is written as events at time 0, so the trimmed recording still begins in the right state.
-- Only the player who saved a recording can trim it, since only they can write their player data.
+- Players can only trim recordings in their own storage, since only they can write their player data. To trim someone else's, save a copy first.
 - Trimming isn't synced. Others see the new recording once it's saved, through player data.
+
+### Saving someone else's recording
+
+Any player can copy a recording into their own storage:
+
+- Everyone can read everyone's player data, so a copy is the other player's slot bytes written into one of your own slots. Nothing is decoded or re-encoded, so a copy costs exactly what the original does.
+- The live session counts too. Every client recorded it, so saving it stores your own copy.
+- The copy has to fit in your own budget; if it doesn't, the save panel offers to trim it or to overwrite your older recordings, as for your own.
+- It works only while the other player is in the instance, because their player data leaves with them.
+- Each saved recording keeps the name of the player who recorded it, so a copy still says whose it was.
+
+### Exporting through the log
+
+A button on the table exports the recording on the table to the log, for the converter to turn into a `.acmi` file, the same as the live export:
+
+- **The live session:** the export that exists now, from the recorder's full-rate arrays.
+- **A saved or loaded recording:** the compact bytes, base64 encoded, in the same chunked log lines with a new header, such as `JSTVC 1`. At 23 KB per 10 minutes of 4 jets that's about 31 KB of text, a fraction of the text export, so it takes a few frames instead of seconds.
+- The converter decodes the compact format itself, a C# port of the Udon reader, and rebuilds the dropped frames with the same Hermite curve as the table. Its tests check that the C# and Udon readers give the same frames.
+- Tacview gets the compact recording's accuracy: within 2 m and about 0.5° of the original.
 
 ### VRCUrl
 
@@ -163,4 +184,7 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 5. `TV_PlaybackControls`: the synced clock and the lock.
 6. Synced start and stop of recordings, so every client has a copy.
 7. Tracers, then events.
-8. The compact format: the recorder drops frames as it captures, then the bit-packed writer and reader. Then persistence with the storage budget, then trimming, then VRCUrl loading.
+8. The compact format: the recorder drops frames as it captures, then the bit-packed writer and reader, and the converter's reader.
+9. The log export button, for the live session and for compact recordings.
+10. Persistence with the storage budget, copying other players' recordings, then trimming.
+11. VRCUrl loading.
