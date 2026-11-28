@@ -10,7 +10,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c333ccfdd0cbdbc4ca30cef2dd6e6b9b, type: 3}
-  m_Name: SF_EventCapture
+  m_Name: TV_ParticleBulletSource
   m_EditorClassIdentifier: 
   serializedUdonProgramAsset: {fileID: 11400000, guid: 50995bd15c04f1f42bb34054e5541217,
     type: 2}
@@ -21,7 +21,7 @@ MonoBehaviour:
   compiledVersion: 2
   behaviourSyncMode: 1
   hasInteractEvent: 0
-  scriptID: 1782810528486023432
+  scriptID: -1543781474355585822
   serializationData:
     SerializedFormat: 2
     SerializedBytes: 
@@ -854,7 +854,9 @@ MonoBehaviour:
       Data: 42|UnityEngine.TooltipAttribute, UnityEngine.CoreModule
     - Name: tooltip
       Entry: 1
-      Data: The vehicle's gun particle systems, usually GunParticle_pilot and GunParticle_other.
+      Data: The vehicle's gun particle systems. In SaccFlight that's GunParticle_pilot
+        and GunParticle_other, which the SaccFlight integration fills in on build
+        when this is empty.
     - Name: 
       Entry: 8
       Data: 
@@ -917,8 +919,8 @@ MonoBehaviour:
       Data: 46|UnityEngine.TooltipAttribute, UnityEngine.CoreModule
     - Name: tooltip
       Entry: 1
-      Data: Sub-emitters that spawn where a bullet dies, like the hit system under
-        GunParticle_other. They show where bullets hit moving vehicles.
+      Data: Sub-emitters that spawn where a bullet dies, like SaccFlight's hit system
+        under GunParticle_other. They show where bullets hit moving vehicles.
     - Name: 
       Entry: 8
       Data: 

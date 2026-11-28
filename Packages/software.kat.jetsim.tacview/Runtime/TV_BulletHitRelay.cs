@@ -2,9 +2,7 @@
 using UdonSharp;
 using UnityEngine;
 
-using KatSoftware.JetSim.Tacview.Runtime;
-
-namespace KatSoftware.JetSim.Tacview.Plugins
+namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
     /// Goes on a gun particle system that sends collision messages, like SaccFlight's GunParticle_pilot.
@@ -12,14 +10,15 @@ namespace KatSoftware.JetSim.Tacview.Plugins
     /// </summary>
     /// <remarks>
     /// Udon can't read ParticleCollisionEvents, so the hit is placed at the vehicle's rigidbody with a wide radius.
-    /// Hits on static things are skipped, because SF_EventCapture already finds those with raycasts.
-    /// Don't turn collision messages on for a gun that doesn't send them already. SaccFlight vehicles take damage from them.
+    /// Hits on static things are skipped, because TV_ParticleBulletSource already finds those with raycasts.
+    /// Don't turn collision messages on for a gun that doesn't send them already. Flight systems like SaccFlight
+    /// apply damage from them, so every hit would count twice.
     /// </remarks>
     [AddComponentMenu("/")]
     [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
-    public class SF_BulletHitRelay : UdonSharpBehaviour
+    public class TV_BulletHitRelay : UdonSharpBehaviour
     {
-        [Tooltip("The SF_EventCapture that records this gun.")]
+        [Tooltip("The bullet source that records this gun.")]
         [SerializeField] private TV_BulletSource source;
 
         private const float _VEHICLE_HIT_RADIUS = 40f;

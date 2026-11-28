@@ -1,4 +1,6 @@
-﻿
+
+// TV_Defines sets JETSIM_TACVIEW_SACCFLIGHT when SaccFlight is in the project, so the package compiles without it.
+#if JETSIM_TACVIEW_SACCFLIGHT
 using UdonSharp;
 using UnityEngine;
 using VRC.SDKBase;
@@ -101,7 +103,52 @@ namespace KatSoftware.JetSim.Tacview.Plugins
             UnityEditor.EditorUtility.SetDirty(entity);
         }
 
+        /// <summary>
+        /// Points a TV_ParticleBulletSource under this vehicle at SaccFlight's guns, if it doesn't have any yet.
+        /// GunParticle_pilot fires for the pilot and GunParticle_other for everyone else. The hit system under it is a death sub-emitter.
+        /// </summary>
+        [RunOnBuild(1001)] // Before the bullet source sets up its markers.
+        private void FillInGuns()
+        {
+            var source = GetComponentInChildren<TV_ParticleBulletSource>(true);
+            if (!source) return;
+
+            var guns = new System.Collections.Generic.List<ParticleSystem>();
+            var hits = new System.Collections.Generic.List<ParticleSystem>();
+            foreach (ParticleSystem system in GetComponentsInChildren<ParticleSystem>(true))
+            {
+                if (system.name != "GunParticle_pilot" && system.name != "GunParticle_other") continue;
+                guns.Add(system);
+
+                ParticleSystem.SubEmittersModule subEmitters = system.subEmitters;
+                for (int i = 0; i < subEmitters.subEmittersCount; i++)
+                    if (subEmitters.GetSubEmitterType(i) == ParticleSystemSubEmitterType.Death && subEmitters.GetSubEmitterSystem(i))
+                        hits.Add(subEmitters.GetSubEmitterSystem(i));
+            }
+
+            if (guns.Count > 0) source.SetGunsIfEmpty(guns.ToArray(), hits.ToArray());
+        }
+
         #endregion // BUILD
 #endif
     }
 }
+#else
+using UdonSharp;
+using UnityEngine;
+
+using KatSoftware.JetSim.Tacview.Runtime;
+
+namespace KatSoftware.JetSim.Tacview.Plugins
+{
+    /// <summary>
+    /// Stands in while SaccFlight isn't in the project. U# needs a class for every program asset, and the real one needs SaccFlight.
+    /// </summary>
+    [AddComponentMenu("/")]
+    [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
+    public class SaccAirVehicleRecorder : TV_VehicleRecorder
+    {
+        public override float GetTrueAirSpeed() => 0f;
+    }
+}
+#endif

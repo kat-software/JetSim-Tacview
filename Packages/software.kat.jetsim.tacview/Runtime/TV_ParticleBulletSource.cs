@@ -3,29 +3,28 @@ using UdonSharp;
 using UnityEngine;
 
 using VRRefAssist;
-using KatSoftware.JetSim.Tacview.Runtime;
 
-namespace KatSoftware.JetSim.Tacview.Plugins
+namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
-    /// Records the bullets of a SaccFlight vehicle's guns.
+    /// Records the bullets of guns that fire particles, in any flight system.
     /// </summary>
     /// <remarks>
     /// Each gun gets a marker particle system as a Birth sub-emitter, added on build. It spawns one short-lived marker
     /// per recorded bullet with the bullet's position and velocity, so a check only reads the few markers instead of every
     /// live bullet. Unity reorders a particle system's array when particles die, so new bullets can't be found any cheaper.
     /// Each new bullet gets a few raycasts along its path, which find where it hits the ground or a building.
-    /// Hits on things that move come from the gun's death sub-emitter and from SF_BulletHitRelay.
+    /// Hits on things that move come from death sub-emitters and from TV_BulletHitRelay.
     /// </remarks>
     [AddComponentMenu("")]
     [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
-    public class SF_EventCapture : TV_BulletSource
+    public class TV_ParticleBulletSource : TV_BulletSource
     {
         #region PRIVATE FIELDS
 
-        [Tooltip("The vehicle's gun particle systems, usually GunParticle_pilot and GunParticle_other.")]
+        [Tooltip("The vehicle's gun particle systems. In SaccFlight that's GunParticle_pilot and GunParticle_other, which the SaccFlight integration fills in on build when this is empty.")]
         [SerializeField] private ParticleSystem[] gunParticles;
-        [Tooltip("Sub-emitters that spawn where a bullet dies, like the hit system under GunParticle_other. They show where bullets hit moving vehicles.")]
+        [Tooltip("Sub-emitters that spawn where a bullet dies, like SaccFlight's hit system under GunParticle_other. They show where bullets hit moving vehicles.")]
         [SerializeField] private ParticleSystem[] hitParticles;
         [Tooltip("Roughly every Nth bullet gets recorded, like tracers in an ammo belt. Higher is cheaper, and bursts still show up in Tacview. It's applied as the marker sub-emitter's emit probability on build.")]
         [SerializeField, Range(1, 10)] private int recordEveryNthBullet = 4;
@@ -319,6 +318,17 @@ namespace KatSoftware.JetSim.Tacview.Plugins
             }
 
             subEmitters.AddSubEmitter(markers, ParticleSystemSubEmitterType.Birth, ParticleSystemSubEmitterProperties.InheritNothing, probability);
+        }
+
+        /// <summary>Lets a flight system integration fill in its guns on build. Does nothing if guns are already set.</summary>
+        public void SetGunsIfEmpty(ParticleSystem[] guns, ParticleSystem[] hits)
+        {
+            if (gunParticles != null && gunParticles.Length > 0) return;
+
+            UnityEditor.Undo.RecordObject(this, "Fill in Tacview guns");
+            gunParticles = guns;
+            hitParticles = hits;
+            UnityEditor.EditorUtility.SetDirty(this);
         }
 
         #endregion // BUILD

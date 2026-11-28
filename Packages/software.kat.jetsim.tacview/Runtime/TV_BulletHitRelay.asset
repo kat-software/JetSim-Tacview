@@ -10,7 +10,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c333ccfdd0cbdbc4ca30cef2dd6e6b9b, type: 3}
-  m_Name: SF_BulletHitRelay
+  m_Name: TV_BulletHitRelay
   m_EditorClassIdentifier: 
   serializedUdonProgramAsset: {fileID: 11400000, guid: 017376f588b95ec4bae2b97c1d66ed4c,
     type: 2}
@@ -21,7 +21,7 @@ MonoBehaviour:
   compiledVersion: 2
   behaviourSyncMode: 1
   hasInteractEvent: 0
-  scriptID: -8069089996823313724
+  scriptID: -4359216800952609563
   serializationData:
     SerializedFormat: 2
     SerializedBytes: 
@@ -62,7 +62,7 @@ MonoBehaviour:
       Data: 3|System.RuntimeType, mscorlib
     - Name: 
       Entry: 1
-      Data: KatSoftware.Tacview.Runtime.TV_BulletSource, KatSoftware.JetSim.Tacview.Runtime
+      Data: KatSoftware.JetSim.Tacview.Runtime.TV_BulletSource, KatSoftware.JetSim.Tacview.Runtime
     - Name: 
       Entry: 8
       Data: 
@@ -98,7 +98,7 @@ MonoBehaviour:
       Data: 6|UnityEngine.TooltipAttribute, UnityEngine.CoreModule
     - Name: tooltip
       Entry: 1
-      Data: The SF_EventCapture that records this gun.
+      Data: The bullet source that records this gun.
     - Name: 
       Entry: 8
       Data: 
