@@ -12,6 +12,7 @@ This is the plan, not the build. Things to check before building on them are und
 | Models | The world creator supplies the map and a simplified model per aircraft type |
 | Who controls | Like ProTV's lock: unlocked, anyone can; locked, only the instance owner, the master and an allow list |
 | Older recordings | Saved in a compact format to persistence, or loaded from a VRCUrl |
+| Storage | Recordings may use up to a set budget, 50 KB by default; players trim recordings to save space |
 
 ## What we already have
 
@@ -84,7 +85,7 @@ Modelled on ProTV's controls lock:
 
 The export text averages about 8 bytes per number, which is far too big for persistence. Udon has no deflate or other compressor, so the format compresses itself with three steps that are cheap to decode in Udon:
 
-1. **Quantize:** positions to whole metres, quaternion components to steps of 1/1024 (about 0.1°), speed to 1 m/s. On a 1:2000 table a metre is half a millimetre.
+1. **Quantize:** positions to whole metres, quaternion components to steps of 1/256 (about 0.45°, too small to see on the table), speed to 1 m/s. On a 1:2000 table a metre is half a millimetre.
 2. **Drop frames the player can rebuild:** keep a frame only when the Hermite curve through the kept frames would miss it by more than 2 m or 2°. Each vehicle keeps its own frames, with the gaps between them stored as small numbers.
 3. **Predict and bit-pack:** store each value's difference from a constant-velocity guess (`2 * previous - the one before`), so most differences are a few units. Each channel is written in blocks of 16 differences: a 5-bit width, then the 16 values at that width.
 
@@ -95,11 +96,12 @@ Measured on simulated dogfights, 10 minutes, 4 jets, 4 frames a second (2,500 sa
 | Fixed 14 bytes per sample (the earlier plan) | 140 KB | 140 KB |
 | The same, through deflate | 132 KB | 81 KB |
 | Steps 1 and 3, every frame | 48 KB | 32 KB |
-| Steps 1 to 3, 2 m and 2° | **26 KB** | **14 KB** |
-| Steps 1 to 3, 5 m and 3° | 20 KB | 11 KB |
+| Steps 1 to 3, 2 m and 2°, rotation in 1/1024 steps | 26 KB | 14 KB |
+| Steps 1 to 3, 2 m and 2°, rotation in 1/256 steps | **23 KB** | **13 KB** |
+| Steps 1 to 3, 5 m and 3°, rotation in 1/1024 steps | 20 KB | 11 KB |
 
 - Bit-packing matches what deflate or LZMA gets from the same differences (within 10%), so VRChat's own compression adds little on top. The format's size is known before saving, which matters because the limit counts VRChat's compressed size and Udon can't predict that.
-- Rotation steps of 1/256 (about 0.45°) save another 20% or so, if the table doesn't need finer rotations.
+- The coarser rotation steps save 12%. They saved 23% with every frame kept, but dropping frames already removes most of the smooth rotation they shrink.
 - These are simulated flights. The noise level decides how many frames step 2 can drop, so check the numbers against a real recording before settling the tolerances.
 - Bullets: keep every Nth one, quantized like the aircraft. Hits and events go in as they are.
 
@@ -117,7 +119,28 @@ From [VRChat's persistence docs](https://creators.vrchat.com/worlds/udon/persist
 - Only the local player can write their own data, so whoever recorded the session saves it. It has to be saved before they leave, since `OnPlayerLeft` is too late.
 - `GetPlayerDataStorageUsage` and `OnPlayerDataStorageWarning` show how close a player is to the limit.
 
-At about 26 KB per 10 minutes of 4 jets, 100 KB holds about 38 minutes of flying, or 3 sessions of 10 minutes with room for bullets.
+### Storage budget
+
+The 100 KB is shared with everything else the world saves, so the world creator sets how much of it recordings may use:
+
+- **`maxStorageBytes`** on the component that saves recordings, 50 KB (51,200 bytes) by default. A build check fails if it's above the 100 KB limit.
+- Recordings are saved only while the bytes of every saved slot together fit in the budget. The format's size is known before saving, so the check needs no round trip to VRChat.
+- When a recording doesn't fit, the save panel shows its size and the space left, and offers to trim it or to overwrite older recordings.
+- Overwriting a slot with an empty array frees its space, since keys can't be deleted.
+
+At about 23 KB per 10 minutes of 4 jets, 50 KB holds about 21 minutes of flying.
+
+### Trimming
+
+Players trim a recording on the table before saving it, and can trim a saved one later to free space:
+
+- The timeline gets start and end handles. Playback stays inside them, and the save panel shows the trimmed size as the handles move.
+- Saving a trimmed recording keeps the frames, bullets, hits and events between the handles, and moves their times so the recording starts at 0. The REF start time moves by the same amount, so the Tacview export still has the right time of day.
+- Trimming a saved recording decodes it, trims it and encodes it into the same slot. Frames already dropped stay dropped, so the tolerances don't add up.
+- The encoder starts each vehicle's predictions over at the new start, so it writes the trimmed frames as they are and doesn't need the cut-off part.
+- Each vehicle's state at the new start (pilot, alive or destroyed, present or left) is written as events at time 0, so the trimmed recording still begins in the right state.
+- Only the player who saved a recording can trim it, since only they can write their player data.
+- Trimming isn't synced. Others see the new recording once it's saved, through player data.
 
 ### VRCUrl
 
@@ -140,4 +163,4 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 5. `TV_PlaybackControls`: the synced clock and the lock.
 6. Synced start and stop of recordings, so every client has a copy.
 7. Tracers, then events.
-8. The compact format: the recorder drops frames as it captures, then the bit-packed writer and reader. Then persistence, then VRCUrl loading.
+8. The compact format: the recorder drops frames as it captures, then the bit-packed writer and reader. Then persistence with the storage budget, then trimming, then VRCUrl loading.
