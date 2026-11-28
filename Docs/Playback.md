@@ -126,7 +126,13 @@ Sending, saving and exporting a recording all use the compact format. The export
 2. **Drop frames the player can rebuild:** keep a frame only when the Hermite curve through the kept frames would miss it by more than 2 m or 2°. Each vehicle keeps its own frames, with the gaps between them stored as small numbers.
 3. **Predict and bit-pack:** store each value's difference from a constant-velocity guess (`2 * previous - the one before`), so most differences are a few units. Each channel is written in blocks of 16 differences: a 6-bit width from 0 to 32, then the 16 values at that width.
 
-The reference implementation is `Compact` in the converter; the Udon writer and reader follow it, and the tests check they agree.
+The reference implementation is `Compact` in the converter. `TV_CompactWriter` (a singleton next to the recorder) and `TV_CompactReader` follow it in Udon:
+
+- **API:** `StartEncode(trimStart, trimEnd, listener, doneEvent)` and `StartDecode(data, listener, doneEvent)` work over several frames at about 2 ms a frame, then send the listener its event; `Encoded` and `HasRecording` give the result. `Encode` and `Decode` do it in one go, for small recordings and tests. The reader's arrays are laid out like the recorder's read API, indexed `[frame * VehicleCount + vehicle]`.
+- **Cost, headless on Unity 6, the 10-minute dogfight of 4 jets:** 27.0 KB, the same as the C# writer. Encoding takes about 400 ms of Udon in all, spread over 2.1 s of frames; decoding about 140 ms, over 0.4 s. An hour of 16 jets would be about 10 s of encoding, so the slicing matters: in one go it would hit Udon's 10-second limit.
+- **Checked:** the Udon round trip stays within 2.37 m and 2.25° on the dogfight. The C# reader decodes the Udon writer's bytes to the same frames, 0 mm apart, with rotations within 0.06° (Unity's and .NET's slerps differ that much). The sliced and one-go versions give the same bytes and frames.
+- **Not checked yet:** bullets and hits through the Udon writer and reader, since the harness has no guns. The C# path is checked on the sample log's bullets and hits.
+- **Recording while encoding:** a new recording writes over the arrays the writer reads, so sharing has to wait for the writer, or stop recording first.
 
 ### Layout, version 1
 
@@ -174,7 +180,7 @@ The earlier estimates, on simulated dogfights, 10 minutes, 4 jets, 4 frames a se
 - These are simulated flights. The noise level decides how many frames step 2 can drop, so check the numbers against a real recording before settling the tolerances.
 - Bullets: the recorder already keeps every Nth one. They're quantized to 0.1 m and 0.1 m/s. Hits and events go in as they are.
 
-Choosing the frames to drop could cost too much to run over a whole recording in Udon: the greedy pass checks every frame inside each candidate gap. If it does, the recorder can run the greedy pass as it captures, checking whether the newest frame lets it drop the one before, and leave only the linear second pass to the writer. Measure the Udon writer before deciding.
+Choosing the frames to drop at encode time turned out cheap enough once it's sliced, so the recorder doesn't do it as it captures.
 
 ## Saved recordings
 
@@ -243,7 +249,7 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 
 1. **Persistence:** how long 100 KB of player data or player object data takes to reach the other players (at the measured 8 KB a second, about 12 s), and whether a late joiner gets it before they open the table. ClientSim doesn't sync, so this needs two real clients.
 2. **String loading:** which domains `VRCStringDownloader` allows, how often it can be called, and whether players have to paste URLs into a `VRCUrlInputField`.
-3. **Decoding in Udon:** what bit-unpacking and `Convert.FromBase64String` (for VRCUrl text) cost in Udon. Benchmark this in the batch project before settling the format.
+3. **Decoding in Udon:** bit-unpacking is measured (see "Compact format"). Still to measure: `Convert.FromBase64String`, for VRCUrl text.
 4. **Real noise:** run the encoder over a real recording to set the drop tolerances.
 5. **Sending:** that a late joiner gets the synced bytes, and that 280,496 bytes really fit in one serialization. The calculator already measured the rate, about 8 KB a second. Needs two real clients.
 
@@ -256,7 +262,7 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 5. Done: `TV_PlaybackControls`: the synced clock and the lock. Tested headless in ClientSim with one player, so the networking itself isn't tested yet.
 6. Done: The local preview: when a recording stops, the recorder can open it on the table with unsynced controls, and go back to the shared replay. Tested headless in ClientSim.
 7. Done: Trim handles in the preview. Tested headless in ClientSim.
-8. The compact format: the recorder drops frames as it captures, then the bit-packed writer and reader, and the converter's reader.
+8. Done: The compact format: the C# reference writer and reader in the converter, and the Udon writer and reader, sliced over frames. Bullets and hits through the Udon side aren't tested yet.
 9. Play for everyone: the synced `byte[]`, decoding over several frames, late joiners and chunking.
 10. The log export button: the preview's trimmed recording, and compact recordings.
 11. Tracers, then events.
