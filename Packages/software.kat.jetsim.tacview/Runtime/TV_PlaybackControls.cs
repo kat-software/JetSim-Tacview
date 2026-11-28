@@ -57,10 +57,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("Opens and closes the preview. Point its On Click at _TogglePreview. It can only be clicked once you have a recording to preview.")]
         [SerializeField] private Selectable previewButton;
 
+        [Header("Trim (preview only)")]
+        [Tooltip("Where the kept part starts, from 0 to 1 like the timeline. Point its On Value Changed at _OnTrimChanged.")]
+        [SerializeField] private Slider trimStartSlider;
+        [Tooltip("Where the kept part ends, from 0 to 1. Point its On Value Changed at _OnTrimChanged.")]
+        [SerializeField] private Slider trimEndSlider;
+        [Tooltip("Shown only while previewing, such as the parent of the trim sliders.")]
+        [SerializeField] private GameObject trimHandles;
+        [Tooltip("How long the kept part is.")]
+        [SerializeField] private TextMeshProUGUI trimText;
+
         private const float _MIN_SPEED = 0.25f;
         private const float _MAX_SPEED = 8f;
         private const float _TICK_INTERVAL = 0.25f; // How often the time text and the drift check run while playing.
         private const float _MAX_DRIFT = 0.25f; // Seconds of recording time before a client seeks back into step.
+        private const float _MIN_TRIM = 1f; // Seconds the trim keeps at least, so the handles can't cross.
         private const float _TWEEN_MATCH = 0.001f; // How close, as a share of the timeline, a value must be to the tween's to be the tween's.
 
         private VRCPlayerApi _localPlayer;
@@ -68,7 +79,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _previewing;
         private VRCTweenHandle _tick;
         private VRCTweenHandle _timelineTween;
-        private float _timelineFrom; // Where the timeline tween started.
+        private float _timelineFrom; // Where the timeline tween started and ends, as shares of the timeline.
+        private float _timelineTo;
 
         #endregion // PRIVATE FIELDS
 
@@ -259,6 +271,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             player.SetSpeed(1f);
             StartTimers();
             UpdatePermissionUI();
+            UpdateTrimUI();
+        }
+
+        /// <summary>Sets the part of the preview to keep, at least a second long.</summary>
+        private void SetTrim_Internal(float start, float end)
+        {
+            if (!_previewing) return;
+            float duration = player.Duration;
+            float least = Mathf.Min(_MIN_TRIM, duration);
+            start = Mathf.Clamp(start, 0f, duration - least);
+            end = Mathf.Clamp(end, start + least, duration);
+            player.SetTrim(start, end);
+            StartTimers();
+            UpdateTrimUI();
         }
 
         /// <summary>Back to the shared replay, at the synced time.</summary>
@@ -268,6 +294,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _previewing = false;
             _loadedCount = int.MinValue; // The preview replaced what the player had loaded.
             ApplyState();
+            UpdateTrimUI();
         }
 
         /// <remarks>Called by TV_Recorder.</remarks>
@@ -326,6 +353,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             StartTimers();
             UpdatePermissionUI();
+            UpdateTrimUI();
         }
 
         /// <summary>
@@ -350,8 +378,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!timeline) return;
 
             _timelineFrom = player.CurrentTime / player.Duration;
+            _timelineTo = player.TrimEnd / player.Duration;
             timeline.SetValueWithoutNotify(_timelineFrom);
-            _timelineTween = VRCTween.TweenValue(timeline, 1f, (player.Duration - player.CurrentTime) / player.Speed, VRCTweenEase.Linear);
+            _timelineTween = VRCTween.TweenValue(timeline, _timelineTo, (player.TrimEnd - player.CurrentTime) / player.Speed, VRCTweenEase.Linear);
         }
 
         /// <summary>Whether the timeline is where the tween put it, rather than where someone dragged it.</summary>
@@ -360,7 +389,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!_timelineTween.IsActive) return false;
             float duration = _timelineTween.Duration;
             float progress = duration > 0f ? Mathf.Clamp01(_timelineTween.Elapsed / duration) : 1f;
-            return Mathf.Abs(timeline.value - Mathf.Lerp(_timelineFrom, 1f, progress)) < _TWEEN_MATCH;
+            return Mathf.Abs(timeline.value - Mathf.Lerp(_timelineFrom, _timelineTo, progress)) < _TWEEN_MATCH;
         }
 
         /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
@@ -429,6 +458,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (previewButton) previewButton.interactable = _previewing || CanPreview();
         }
 
+        private void UpdateTrimUI()
+        {
+            if (trimHandles) trimHandles.SetActive(_previewing);
+            if (!_previewing) return;
+
+            float duration = player.Duration;
+            if (trimStartSlider) trimStartSlider.SetValueWithoutNotify(duration > 0f ? player.TrimStart / duration : 0f);
+            if (trimEndSlider) trimEndSlider.SetValueWithoutNotify(duration > 0f ? player.TrimEnd / duration : 1f);
+            if (trimText) trimText.text = "Keeping " + FormatTime(player.TrimEnd - player.TrimStart);
+        }
+
         private static string FormatTime(float seconds)
         {
             int whole = Mathf.FloorToInt(seconds);
@@ -474,6 +514,25 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _ToggleLock() => SetLocked_Internal(!_syncedLocked);
+
+        /// <remarks>Public for the trim sliders' On Value Changed. Don't call this.</remarks>
+        public void _OnTrimChanged()
+        {
+            if (!_previewing || !trimStartSlider || !trimEndSlider)
+            {
+                UpdateTrimUI();
+                return;
+            }
+
+            // Whichever handle moved pushes against the other one, never past it.
+            float duration = player.Duration;
+            float start = trimStartSlider.value * duration;
+            float end = trimEndSlider.value * duration;
+            float least = Mathf.Min(_MIN_TRIM, duration);
+            if (!Mathf.Approximately(start, player.TrimStart)) start = Mathf.Min(start, end - least);
+            else end = Mathf.Max(end, start + least);
+            SetTrim_Internal(start, end);
+        }
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _TogglePreview()

@@ -35,6 +35,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void ClosePreview() => ClosePreview_Internal();
 
+        /// <summary>
+        /// Sets the part of the preview to keep, at least a second long. Playback stays inside it, and sharing, exporting or
+        /// saving the preview keeps only that part. Does nothing outside the preview.
+        /// </summary>
+        /// <param name="start">Seconds since the recording started.</param>
+        /// <param name="end">Seconds since the recording started.</param>
+        [PublicAPI]
+        public void SetTrim(float start, float end) => SetTrim_Internal(start, end);
+
         /// <summary>Loads the latest recording for everyone, paused at the start.</summary>
         [PublicAPI]
         public void Show() => Show_Internal();

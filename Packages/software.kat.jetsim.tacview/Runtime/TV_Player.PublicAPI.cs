@@ -21,6 +21,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public float Speed => _speed;
 
+        /// <summary>Where the kept part of the recording starts, in seconds. Playback and seeks stay between the trim times.</summary>
+        [PublicAPI]
+        public float TrimStart => _trimStart;
+
+        /// <summary>Where the kept part ends. The whole recording until something trims it.</summary>
+        [PublicAPI]
+        public float TrimEnd => _trimEnd;
+
         /// <summary>
         /// Puts the recorder's last recording on the table, paused at the start. If it's still recording,
         /// the replay ends at the frames recorded so far.
@@ -42,6 +50,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <param name="time">Seconds since the recording started. Clamped to the recording.</param>
         [PublicAPI]
         public void Seek(float time) => Seek_Internal(time);
+
+        /// <summary>Keeps playback between two times. Loading a recording resets it to the whole recording.</summary>
+        /// <param name="start">Seconds since the recording started, clamped to the recording.</param>
+        /// <param name="end">Clamped between start and the end of the recording.</param>
+        [PublicAPI]
+        public void SetTrim(float start, float end) => SetTrim_Internal(start, end);
 
         /// <param name="speed">How many recorded seconds play per second, from 0.25 to 8.</param>
         [PublicAPI]

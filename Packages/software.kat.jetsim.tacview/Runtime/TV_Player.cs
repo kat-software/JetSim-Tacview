@@ -89,6 +89,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _isPlaying;
         private float _time;
         private float _duration;
+        private float _trimStart; // Playback stays between these. A load resets them to the whole recording.
+        private float _trimEnd;
         private float _speed = 1f;
 
         private int _vehicleCount;
@@ -156,9 +158,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_isPlaying)
             {
                 _time += Time.deltaTime * _speed;
-                if (_time >= _duration)
+                if (_time >= _trimEnd)
                 {
-                    _time = _duration;
+                    _time = _trimEnd;
                     SetPlaying(false);
                 }
 
@@ -211,6 +213,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _mapBounds = new Bounds(Vector3.zero, new Vector3(2f * halfSize.x, _MAP_HEIGHT, 2f * halfSize.y));
 
             _duration = _frameTimes[_frameCount - 1];
+            _trimStart = 0f;
+            _trimEnd = _duration;
             _curves = new Matrix4x4[_vehicleCount];
             _q0 = new Quaternion[_vehicleCount];
             _q1 = new Quaternion[_vehicleCount];
@@ -347,15 +351,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void Play_Internal()
         {
             if (!_isLoaded) return;
-            if (_time >= _duration) Seek_Internal(0f);
+            if (_time >= _trimEnd) Seek_Internal(_trimStart);
             SetPlaying(true);
         }
 
         private void Seek_Internal(float time)
         {
             if (!_isLoaded) return;
-            _time = Mathf.Clamp(time, 0f, _duration);
+            _time = Mathf.Clamp(time, _trimStart, _trimEnd);
             ApplyTime();
+        }
+
+        private void SetTrim_Internal(float start, float end)
+        {
+            if (!_isLoaded) return;
+            _trimStart = Mathf.Clamp(start, 0f, _duration);
+            _trimEnd = Mathf.Clamp(end, _trimStart, _duration);
+            if (_time < _trimStart || _time > _trimEnd) Seek_Internal(_time);
         }
 
         private void SetSpeed_Internal(float speed) => _speed = Mathf.Clamp(speed, _MIN_SPEED, _MAX_SPEED);
