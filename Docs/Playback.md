@@ -53,7 +53,7 @@ Recordings are 4 frames a second, so models are interpolated between frames:
 - **Frame pair:** step on from the last pair instead of searching, which is at most one step per frame while playing. Scrubbing does one binary search.
 - **Position:** cubic Hermite between the two frames, with tangents from the neighbouring frames. A straight line would cut the corner of every turn: a jet at 250 m/s covers about 60 m between frames, which is noticeable even on a table.
 - **Rotation:** `Quaternion.Slerp`, one extern call, then rotate by the table's rotation.
-- **Cost:** about 15 to 20 Udon operations per aircraft per frame. I'll benchmark 16 aircraft in the batch project before building the controls.
+- **Cost:** measured headless on Unity 6 in ClientSim with 16 jets: about 31 µs per Update while playing (50 µs in one slower run), and about 85 µs for a seek, which works out the curves for a new frame pair. Playing works out a new pair 4 times a second.
 
 ## Tracers
 
@@ -177,9 +177,9 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 
 ## Steps
 
-1. A read API on `TV_Recorder`: counts and array getters for `TV_Player`.
-2. `TV_Table` and `TV_Player`: the clock, the frame stepping and Hermite interpolation. Test it headless against a recorded flight: the models should be exactly at the recorded positions on frame times.
-3. Benchmark 16 aircraft on the table in the batch project.
+1. Done: A read API on `TV_Recorder`: counts and array getters for `TV_Player`.
+2. Done: `TV_Table` and `TV_Player`: the clock, the frame stepping and Hermite interpolation. Test it headless against a recorded flight: the models should be exactly at the recorded positions on frame times.
+3. Done: Benchmark 16 aircraft on the table in the batch project.
 4. `tableModel` on the vehicle recorders, the model pool and labels.
 5. `TV_PlaybackControls`: the synced clock and the lock.
 6. Synced start and stop of recordings, so every client has a copy.
