@@ -1,0 +1,30 @@
+name: Converter Tests
+
+on:
+  push:
+    paths:
+      - "Tools/**"
+      - ".github/workflows/converter-tests.yml"
+  pull_request:
+    paths:
+      - "Tools/**"
+      - ".github/workflows/converter-tests.yml"
+  workflow_dispatch:
+
+jobs:
+
+  # Builds the log to ACMI converter and runs its tests, including the round trip of a real export.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@3df4ab11eba7bda6032a0b82a6bb43b11571feac
+
+      - name: Set Up .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Test
+        run: dotnet test Tools/KatSoftware.JetSim.Tacview.Converter.Tests --logger "console;verbosity=normal"
