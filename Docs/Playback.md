@@ -90,7 +90,7 @@ Modelled on ProTV's controls lock:
 Built so far (`TV_PlaybackControls`, manual sync):
 
 - **Synced:** shown or hidden, a load counter (each Show makes everyone load the latest recording), playing, speed, the lock, and the recording time at a `Networking.GetServerTimeInMilliseconds` timestamp. Each action takes ownership, then serializes once.
-- **Drift:** while playing, each client checks every 2 seconds that its player is within 0.25 s of the synced clock, and seeks if it isn't.
+- **Drift:** while playing, a `VRCTween.DelayedCall` tick four times a second updates the time text and checks that the player is within 0.25 s of the synced clock, and seeks if it isn't. The timeline slides along with `VRCTween.TweenValue`. That tween fires the slider's On Value Changed, so the controls ignore values at the player's own time.
 - **The end:** a replay that ran to the end stops there. The next action settles that first, so scrubbing back afterwards doesn't start it playing again, and Play starts over.
 - **Lock:** `OnOwnershipRequest` refuses everyone but the instance owner, the master and the allow list while locked, so a locked state can't be taken over.
 - **UI:** optional timeline slider, time and speed texts, locked and unlocked indicators, and a list of selectables greyed out for players who can't use the controls. Buttons call `_TogglePlay`, `_Restart`, `_Faster`, `_Slower`, `_ToggleShown` and `_ToggleLock`; the timeline calls `_OnTimelineChanged`. No prefab yet.

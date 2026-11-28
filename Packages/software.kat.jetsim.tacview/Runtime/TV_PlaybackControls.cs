@@ -3,6 +3,7 @@ using TMPro;
 using UdonSharp;
 using UnityEngine;
 using UnityEngine.UI;
+using VRC.SDK3.Components;
 using VRC.SDKBase;
 
 namespace KatSoftware.JetSim.Tacview.Runtime
@@ -12,8 +13,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// </summary>
     /// <remarks>
     /// The state is synced as the recording time at a server timestamp, plus whether it's playing and how fast, so each
-    /// client works out the current time itself and nothing streams while it plays. Clients check every few seconds that
-    /// their player hasn't drifted from that.
+    /// client works out the current time itself and nothing streams while it plays. While it plays, clients check four times
+    /// a second that their player hasn't drifted from that.
     /// Locked, only the instance owner, the master and the allow list can use the controls. Ownership requests from anyone
     /// else are refused, so a locked state can't be taken over.
     /// </remarks>
@@ -46,12 +47,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private const float _MIN_SPEED = 0.25f;
         private const float _MAX_SPEED = 8f;
-        private const float _DRIFT_CHECK_INTERVAL = 2f;
+        private const float _TICK_INTERVAL = 0.25f; // How often the time text and the drift check run while playing.
         private const float _MAX_DRIFT = 0.25f; // Seconds of recording time before a client seeks back into step.
 
         private VRCPlayerApi _localPlayer;
         private int _loadedCount; // The load the player last did, to catch new ones.
-        private float _driftTimer;
+        private VRCTweenHandle _tick;
+        private VRCTweenHandle _timelineTween;
 
         #endregion // PRIVATE FIELDS
 
@@ -89,23 +91,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             ApplyState();
         }
 
-        /// <summary>Runs while the player plays: moves the timeline and keeps the player in step with the synced clock.</summary>
-        private void Update()
+        private void OnDisable()
         {
-            if (!player.IsPlaying)
-            {
-                UpdateTimeUI();
-                enabled = false;
-                return;
-            }
+            _tick.Kill();
+            _timelineTween.Kill();
+        }
 
-            UpdateTimeUI();
-
-            _driftTimer += Time.deltaTime;
-            if (_driftTimer < _DRIFT_CHECK_INTERVAL) return;
-            _driftTimer = 0f;
-            float expected = ExpectedTime();
-            if (Mathf.Abs(player.CurrentTime - expected) > _MAX_DRIFT) player.Seek(expected);
+        private void OnEnable()
+        {
+            if (player.IsPlaying) StartTimers();
         }
 
         #endregion // UNITY
@@ -251,10 +245,44 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 else player.Pause();
             }
 
-            _driftTimer = 0f;
-            enabled = player.IsPlaying;
-            UpdateTimeUI();
+            StartTimers();
             UpdatePermissionUI();
+        }
+
+        /// <summary>
+        /// While the player plays, a tween slides the timeline to the end, and a tick updates the time text and keeps the
+        /// player in step with the synced clock.
+        /// </summary>
+        private void StartTimers()
+        {
+            _tick.Kill();
+            _timelineTween.Kill();
+            UpdateTimeUI();
+            if (!player.IsPlaying) return;
+
+            _tick = VRCTween.DelayedCall(this, nameof(_Tick), _TICK_INTERVAL);
+            if (timeline) _timelineTween = VRCTween.TweenValue(timeline, 1f, (player.Duration - player.CurrentTime) / _syncedSpeed, VRCTweenEase.Linear);
+        }
+
+        /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
+        public void _Tick()
+        {
+            if (!player.IsPlaying)
+            {
+                UpdateTimeUI();
+                return;
+            }
+
+            float expected = ExpectedTime();
+            if (Mathf.Abs(player.CurrentTime - expected) > _MAX_DRIFT)
+            {
+                player.Seek(expected);
+                StartTimers();
+                return;
+            }
+
+            UpdateTimeText();
+            _tick = VRCTween.DelayedCall(this, nameof(_Tick), _TICK_INTERVAL);
         }
 
         #endregion // STATE
@@ -279,6 +307,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float duration = player.IsLoaded ? player.Duration : 0f;
             float time = player.IsLoaded ? player.CurrentTime : 0f;
             if (timeline) timeline.SetValueWithoutNotify(duration > 0f ? time / duration : 0f);
+            UpdateTimeText();
+        }
+
+        private void UpdateTimeText()
+        {
+            float duration = player.IsLoaded ? player.Duration : 0f;
+            float time = player.IsLoaded ? player.CurrentTime : 0f;
             if (timeText) timeText.text = FormatTime(time) + " / " + FormatTime(duration);
             if (speedText) speedText.text = _syncedSpeed.ToString("0.##") + "×";
         }
@@ -306,6 +341,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _OnTimelineChanged()
         {
             if (!timeline) return;
+            // The timeline tween may set the value with a notify. It moves with the player, so a value at the player's time is
+            // the tween's, and seeking there would do nothing anyway.
+            if (_timelineTween.IsPlaying && Mathf.Abs(timeline.value * player.Duration - player.CurrentTime) < _MAX_DRIFT) return;
             if (!CanControl() || !player.IsLoaded)
             {
                 UpdateTimeUI();
