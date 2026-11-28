@@ -55,11 +55,17 @@ The VCC *should* install the dependencies for you as long as all the listings we
 
 ## Recording
 
-Call `StartNewRecording` and `StopRecording` on the `TV_Recorder`, for example from UI buttons. A recording also stops by itself after **Max Recording Minutes**.
+The recorder works with any flight system. Put a `TV_Recorder` in the world (the `Tacview` prefab has one) and call `StartNewRecording` and `StopRecording` on it, for example from UI buttons. A recording also stops by itself after **Max Recording Minutes**.
 
-Each `SaccAirVehicleRecorder` adds itself to its SaccEntity's extensions on build. SaccFlight then tells it when a pilot climbs in, when the aircraft takes off, lands or is shot down, and who shot it down. These show up in Tacview as pilot names and as TakenOff, Landed and Destroyed events. A kill also gets a message naming both aircraft, since ACMI has no killer field.
+Every vehicle needs a vehicle recorder:
 
-Vehicles in the scene are found on build. Call `RegisterVehicle` for one spawned later; it joins from the next recording on. For another vehicle system, subclass `TV_VehicleRecorder` and call `RecordPilot`, `RecordTakeOff`, `RecordLanding` and `RecordDestroyed` from its events.
+* **Any flight system:** `TV_GenericVehicleRecorder` records position, rotation and speed. It follows the Rigidbody under it, or **Tracked Transform** if you set one.
+* **SaccFlight:** `SaccAirVehicleRecorder` also records pilots, take-offs, landings and kills. It adds itself to its SaccEntity's extensions on build. It only turns on when SaccFlight is in the project, so the package still compiles without it.
+* **Another flight system:** subclass `TV_VehicleRecorder`, return the speed, and call `RecordPilot`, `RecordTakeOff`, `RecordLanding` and `RecordDestroyed` from its events.
+
+Vehicles in the scene are found on build. Call `RegisterVehicle` for one spawned later; it joins from the next recording on.
+
+In Tacview, pilots show up as pilot names, and the rest as TakenOff, Landed and Destroyed events. A kill also gets a message naming both aircraft, since ACMI has no killer field.
 
 ---
 
@@ -81,16 +87,15 @@ If the world uses a floating origin, drag its anchor into **Origin Anchor** on t
 
 ### Bullets
 
-Each vehicle's `SF_EventCapture` records only when its bullets spawn and where they hit. The converter works out the flight in between. Set it up per vehicle:
+`TV_ParticleBulletSource` records guns that fire particles, in any flight system. It records only when each bullet spawns and where it hits, and the converter works out the flight in between. Put one on each vehicle:
 
-* **Gun Particles**: `GunParticle_pilot` and `GunParticle_other`.
-* **Hit Particles**: the `hit` death sub-emitter under `GunParticle_other`. It shows where other players' bullets hit vehicles.
+* **Gun Particles**: the gun particle systems. With SaccFlight, leave it empty and it fills in `GunParticle_pilot` and `GunParticle_other` on build.
+* **Hit Particles**: death sub-emitters, which show where bullets hit vehicles. With SaccFlight, that's the `hit` system under `GunParticle_other`, also filled in on build.
 * **Record Every Nth Bullet**: 4 by default, like tracers in an ammo belt.
 
-On build, each gun gets a `TacviewBulletMarkers` child: a Birth sub-emitter that spawns one invisible marker per recorded bullet. The capture reads those few markers instead of every live bullet. The markers don't render or collide, so the guns look and play the same.
-* Add `SF_BulletHitRelay` to `GunParticle_pilot` and point it at the capture. It records your own bullets hitting vehicles.
+For a gun that already sends collision messages, like SaccFlight's `GunParticle_pilot`, add `TV_BulletHitRelay` and point it at the bullet source. It records that gun's bullets hitting vehicles. Don't turn collision messages on for a gun that doesn't send them already: flight systems like SaccFlight would apply the damage twice.
 
-Hits on terrain and buildings come from a few raycasts along each new bullet's path, so they need no setup. Don't turn on collision messages for `GunParticle_other`: SaccFlight vehicles would take damage from them twice.
+On build, each gun gets a `TacviewBulletMarkers` child: a Birth sub-emitter that spawns one invisible marker per recorded bullet. The source reads those few markers instead of every live bullet. The markers don't render or collide, so the guns look and play the same. Hits on terrain and buildings come from a few raycasts along each new bullet's path, so they need no setup.
 
 ---
 
