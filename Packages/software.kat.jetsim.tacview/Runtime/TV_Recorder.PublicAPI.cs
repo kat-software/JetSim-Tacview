@@ -115,6 +115,26 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public TV_BulletSource[] BulletSources => bulletSources;
 
+        [PublicAPI]
+        public double ReferenceLatitude => referenceLatitude;
+
+        [PublicAPI]
+        public double ReferenceLongitude => referenceLongitude;
+
+        /// <summary>The world height of Tacview's sea level, in metres.</summary>
+        [PublicAPI]
+        public float SeaLevel => seaLevel;
+
+        /// <summary>When the recording started, in UTC.</summary>
+        [PublicAPI]
+        public System.DateTime StartUtc => _recordingStartUtc;
+
+        [PublicAPI]
+        public string[] VehicleObjectTypes => _vehicleObjectTypes;
+
+        [PublicAPI]
+        public string[] VehicleColors => _vehicleColors;
+
         #endregion // READING
     }
 }
