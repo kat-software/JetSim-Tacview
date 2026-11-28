@@ -49,11 +49,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _MAX_SPEED = 8f;
         private const float _TICK_INTERVAL = 0.25f; // How often the time text and the drift check run while playing.
         private const float _MAX_DRIFT = 0.25f; // Seconds of recording time before a client seeks back into step.
+        private const float _TWEEN_MATCH = 0.001f; // How close, as a share of the timeline, a value must be to the tween's to be the tween's.
 
         private VRCPlayerApi _localPlayer;
         private int _loadedCount; // The load the player last did, to catch new ones.
         private VRCTweenHandle _tick;
         private VRCTweenHandle _timelineTween;
+        private float _timelineFrom; // Where the timeline tween started.
 
         #endregion // PRIVATE FIELDS
 
@@ -261,7 +263,27 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!player.IsPlaying) return;
 
             _tick = VRCTween.DelayedCall(this, nameof(_Tick), _TICK_INTERVAL);
-            if (timeline) _timelineTween = VRCTween.TweenValue(timeline, 1f, (player.Duration - player.CurrentTime) / _syncedSpeed, VRCTweenEase.Linear);
+            StartTimelineTween();
+        }
+
+        /// <summary>Slides the timeline from the player's time to the end. Restarted every tick, so it catches up after a hitch.</summary>
+        private void StartTimelineTween()
+        {
+            _timelineTween.Kill();
+            if (!timeline) return;
+
+            _timelineFrom = player.CurrentTime / player.Duration;
+            timeline.SetValueWithoutNotify(_timelineFrom);
+            _timelineTween = VRCTween.TweenValue(timeline, 1f, (player.Duration - player.CurrentTime) / _syncedSpeed, VRCTweenEase.Linear);
+        }
+
+        /// <summary>Whether the timeline is where the tween put it, rather than where someone dragged it.</summary>
+        private bool IsTweenedValue()
+        {
+            if (!_timelineTween.IsActive) return false;
+            float duration = _timelineTween.Duration;
+            float progress = duration > 0f ? Mathf.Clamp01(_timelineTween.Elapsed / duration) : 1f;
+            return Mathf.Abs(timeline.value - Mathf.Lerp(_timelineFrom, 1f, progress)) < _TWEEN_MATCH;
         }
 
         /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
@@ -282,6 +304,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             UpdateTimeText();
+            StartTimelineTween();
             _tick = VRCTween.DelayedCall(this, nameof(_Tick), _TICK_INTERVAL);
         }
 
@@ -341,9 +364,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _OnTimelineChanged()
         {
             if (!timeline) return;
-            // The timeline tween may set the value with a notify. It moves with the player, so a value at the player's time is
-            // the tween's, and seeking there would do nothing anyway.
-            if (_timelineTween.IsPlaying && Mathf.Abs(timeline.value * player.Duration - player.CurrentTime) < _MAX_DRIFT) return;
+            // The timeline tween sets the value with a notify, which isn't a seek.
+            if (IsTweenedValue()) return;
             if (!CanControl() || !player.IsLoaded)
             {
                 UpdateTimeUI();
