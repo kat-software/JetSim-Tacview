@@ -61,7 +61,7 @@ Every vehicle needs a vehicle recorder:
 
 * **Any flight system:** `TV_GenericVehicleRecorder` records position, rotation and speed. It follows the Rigidbody under it, or **Tracked Transform** if you set one.
 * **SaccFlight:** `SaccAirVehicleRecorder` also records pilots, take-offs, landings and kills. It adds itself to its SaccEntity's extensions on build. It only turns on when SaccFlight is in the project, so the package still compiles without it.
-* **Another flight system:** subclass `TV_VehicleRecorder`, return the speed, and call `RecordPilot`, `RecordTakeOff`, `RecordLanding` and `RecordDestroyed` from its events.
+* **Another flight system:** subclass `TV_VehicleRecorder`, return the speed, and call `RecordPilot`, `RecordTakeOff`, `RecordLanding`, `RecordDestroyed` and `RecordRespawned` from its events. A destroyed vehicle stays hidden in replays until `RecordRespawned`.
 
 Vehicles in the scene are found on build. Call `RegisterVehicle` for one spawned later; it joins from the next recording on. A vehicle whose object is turned off leaves Tacview until it's turned back on.
 

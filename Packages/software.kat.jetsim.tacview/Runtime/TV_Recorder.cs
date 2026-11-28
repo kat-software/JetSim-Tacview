@@ -81,6 +81,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _EVENT_LANDING = 3;
         private const int _EVENT_LEFT = 4; // The vehicle's object turned off, so it leaves Tacview.
         private const int _EVENT_RETURNED = 5;
+        private const int _EVENT_RESPAWNED = 6; // Back after being destroyed.
         private const int _INITIAL_EVENT_CAPACITY = 64;
 
         private int _eventCount;

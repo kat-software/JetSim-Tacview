@@ -86,6 +86,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <param name="killerPilot">Who flew it, or an empty string.</param>
         protected void RecordDestroyed(TV_VehicleRecorder killer, string killerPilot) => recorder_Singleton.RecordDestroyed(this, killer, killerPilot);
 
+        /// <summary>Tell the recorder this vehicle is back after being destroyed.</summary>
+        protected void RecordRespawned() => recorder_Singleton.RecordRespawned(this);
+
         protected void RecordTakeOff() => recorder_Singleton.RecordTakeOff(this);
 
         protected void RecordLanding() => recorder_Singleton.RecordLanding(this);

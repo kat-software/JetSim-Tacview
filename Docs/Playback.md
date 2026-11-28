@@ -67,11 +67,11 @@ Bullets fly in a straight line plus gravity, so a replay doesn't need to move th
 
 ## Events
 
-- **Destroyed:** done for the table and Tacview. Recordings only store the event; the rest is worked out from it the same way in `TV_Player` and the converter's `Deaths` class:
-  - The plane fades out over 1 second, then stays hidden until it respawns. A respawn is the first frame it moves faster than 1,500 m/s, or its object turning back on.
+- **Destroyed:** done for the table and Tacview. Recordings only store the Destroyed and Respawned events; the rest is worked out from them the same way in `TV_Player` and the converter's `Deaths` class:
+  - The plane fades out over 1 second, then stays hidden until its Respawned event, or until its object turns back on. The SaccFlight recorder sends Respawned on `SFEXT_G_ReAppear`.
   - An explosion appears where it died, between the frames on either side. It grows to 60 m across in world terms, slowing as it grows, and fades out over 1.5 seconds.
   - On the table this needs an explosion prefab (a sphere 1 unit across with a transparent material), and fades through a colour property, `_Color` by default. Models with opaque materials don't fade; they vanish when the fade ends.
-  - In Tacview the plane gets `Visible` steps every 0.1 s, and the explosion is a `Misc+Explosion` object with `Radius` and `Visible` steps, removed when it's done.
+  - In Tacview the plane gets two `Visible` keyframes for the fade, and Tacview fills in between. It gets `Visible=0` again just before it respawns, so it doesn't fade back in while dead, then `Visible=1`. The explosion is a `Misc+Explosion` object with `Radius` steps every 0.1 s, since its growth slows, and two `Visible` keyframes. It's removed when it's done.
   - Still to come: a kill-feed line naming the killer.
 - **Left and returned:** hide and show the model.
 - **Pilot:** update the label.

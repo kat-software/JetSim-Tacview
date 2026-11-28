@@ -4,12 +4,12 @@ using System.Numerics;
 namespace KatSoftware.JetSim.Tacview.Converter;
 
 /// <summary>
-/// What follows a Destroyed event. Recordings only store the event, so the explosion and the plane fading out are worked
-/// out from it, here and in TV_Player the same way.
+/// What follows a Destroyed event. Recordings only store it and the Respawned event, so the explosion and the plane fading
+/// out are worked out from them, here and in TV_Player the same way.
 /// </summary>
 /// <remarks>
-/// The plane fades out over <see cref="PlaneFade"/> seconds and stays hidden until it respawns: the first frame it moves
-/// faster than <see cref="TeleportSpeed"/>, or it returns after its object turned off. An explosion grows at the plane's
+/// The plane fades out over <see cref="PlaneFade"/> seconds and stays hidden until its next Respawned event, or until it
+/// returns after its object turned off. An explosion grows at the plane's
 /// position to <see cref="ExplosionRadius"/>, slowing as it grows, and fades out over <see cref="ExplosionDuration"/> seconds.
 /// </remarks>
 public static class Deaths
@@ -17,13 +17,12 @@ public static class Deaths
     public const float PlaneFade = 1f;
     public const float ExplosionDuration = 1.5f;
     public const float ExplosionRadius = 60f;
-    public const float TeleportSpeed = 1500f;
 
     /// <param name="Position">Where the plane was when it died, between the frames on either side.</param>
     /// <param name="RespawnTime">When the plane shows again, or infinity if it doesn't in the recording.</param>
-    /// <param name="Teleported">Whether it respawned by moving, rather than by its object turning back on.</param>
+    /// <param name="Respawned">Whether a Respawned event brought it back, rather than its object turning back on.</param>
     /// <param name="LeftTime">When its object turned off after dying, which removes it from Tacview, or infinity.</param>
-    public sealed record Death(int Vehicle, float Time, Vector3 Position, float RespawnTime, bool Teleported, float LeftTime);
+    public sealed record Death(int Vehicle, float Time, Vector3 Position, float RespawnTime, bool Respawned, float LeftTime);
 
     public static List<Death> Infer(Recording recording)
     {
@@ -32,13 +31,13 @@ public static class Deaths
         {
             if (e.Kind != Recording.EventKind.Destroyed || e.Vehicle < 0 || e.Vehicle >= recording.Vehicles.Length) continue;
             if (recording.Frames.Length == 0) continue;
-            (float respawn, bool teleported) = Respawn(recording, e.Vehicle, e.Time);
+            (float respawn, bool respawned) = Respawn(recording, e.Vehicle, e.Time);
             float left = recording.Events
                 .Where(l => l.Kind == Recording.EventKind.Left && l.Vehicle == e.Vehicle && l.Time >= e.Time)
                 .Select(l => l.Time)
                 .DefaultIfEmpty(float.PositiveInfinity)
                 .Min();
-            deaths.Add(new Death(e.Vehicle, e.Time, PositionAt(recording, e.Vehicle, e.Time), respawn, teleported, left));
+            deaths.Add(new Death(e.Vehicle, e.Time, PositionAt(recording, e.Vehicle, e.Time), respawn, respawned, left));
         }
         return deaths;
     }
@@ -67,24 +66,12 @@ public static class Deaths
         return Vector3.Lerp(a.States[vehicle].Position, b.States[vehicle].Position, s);
     }
 
-    private static (float Time, bool Teleported) Respawn(Recording recording, int vehicle, float deathTime)
+    /// <summary>The first Respawned or Returned event for the vehicle after it died.</summary>
+    private static (float Time, bool Respawned) Respawn(Recording recording, int vehicle, float deathTime)
     {
-        float respawn = float.PositiveInfinity;
-
-        foreach (Recording.VehicleEvent e in recording.Events)
-            if (e.Kind == Recording.EventKind.Returned && e.Vehicle == vehicle && e.Time > deathTime)
-                respawn = Math.Min(respawn, e.Time);
-
-        Recording.Frame[] frames = recording.Frames;
-        for (int f = 1; f < frames.Length; f++)
-        {
-            if (frames[f].Time <= deathTime) continue;
-            if (frames[f].Time >= respawn) break;
-            float dt = frames[f].Time - frames[f - 1].Time;
-            float moved = Vector3.Distance(frames[f].States[vehicle].Position, frames[f - 1].States[vehicle].Position);
-            if (dt > 0f && moved > TeleportSpeed * dt) return (frames[f].Time, true);
-        }
-
-        return (respawn, false);
+        Recording.VehicleEvent? next = recording.Events
+            .Where(e => e.Kind is Recording.EventKind.Respawned or Recording.EventKind.Returned && e.Vehicle == vehicle && e.Time > deathTime)
+            .MinBy(e => e.Time);
+        return next == null ? (float.PositiveInfinity, false) : (next.Time, next.Kind == Recording.EventKind.Respawned);
     }
 }

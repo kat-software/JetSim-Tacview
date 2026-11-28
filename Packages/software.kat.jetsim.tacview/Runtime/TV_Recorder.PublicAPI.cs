@@ -38,6 +38,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void RecordDestroyed(TV_VehicleRecorder vehicle, TV_VehicleRecorder killer, string killerPilot) => AddVehicleEvent(_EVENT_DESTROYED, vehicle, killer, killerPilot);
 
+        /// <summary>The vehicle is back after being destroyed. Until then the replay keeps it hidden.</summary>
+        [PublicAPI]
+        public void RecordRespawned(TV_VehicleRecorder vehicle) => AddVehicleEvent(_EVENT_RESPAWNED, vehicle, null, "");
+
         [PublicAPI]
         public void RecordTakeOff(TV_VehicleRecorder vehicle) => AddVehicleEvent(_EVENT_TAKEOFF, vehicle, null, "");
 
@@ -94,7 +98,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public float[] EventTimes => _eventTimes;
 
-        /// <summary>0 pilot, 1 destroyed, 2 take-off, 3 landing, 4 the vehicle turned off, 5 it turned back on.</summary>
+        /// <summary>0 pilot, 1 destroyed, 2 take-off, 3 landing, 4 the vehicle turned off, 5 it turned back on, 6 respawned.</summary>
         [PublicAPI]
         public int[] EventKinds => _eventKinds;
 

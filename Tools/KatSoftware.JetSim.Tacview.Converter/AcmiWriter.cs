@@ -17,6 +17,7 @@ public static class AcmiWriter
 
     /// <summary>How often a fading plane or a growing explosion gets a new Visible and Radius.</summary>
     private const float _EFFECT_STEP = 0.1f;
+    private const float _HOLD_GAP = 0.01f; // The smallest gap the time stamps show.
 
     public static string FileName(Recording recording) =>
         $"VRChat-{recording.StartUtc.ToString("yyyy-MM-dd'T'HH-mm-ss'Z'", CultureInfo.InvariantCulture)}.zip.acmi";
@@ -178,25 +179,30 @@ public static class AcmiWriter
     /// </summary>
     private static void AddDeathLines(List<TimedLine> lines, Deaths.Death death, string explosionId, FlatWorldProjection projection)
     {
+        // Tacview interpolates between keyframes, so a linear fade needs only its two ends.
         string planeId = Id((ulong)death.Vehicle + 1);
-        int planeSteps = (int)Math.Round(Deaths.PlaneFade / _EFFECT_STEP);
-        for (int k = 1; k <= planeSteps; k++)
+        float back = Math.Min(death.RespawnTime, death.LeftTime);
+        // Ends just before it comes back or leaves, so the last key doesn't land on a removed object.
+        float fadeEnd = Math.Min(death.Time + Deaths.PlaneFade, back - _HOLD_GAP);
+        lines.Add(new TimedLine(death.Time, 0, planeId + ",Visible=1"));
+        if (fadeEnd > death.Time) lines.Add(new TimedLine(fadeEnd, 0, planeId + ",Visible=" + Format(Deaths.PlaneVisible(fadeEnd - death.Time), "0.##")));
+
+        // A plane that turned back on comes back as a new object, which is visible already. One that respawned stays
+        // invisible until just before, so it doesn't fade back in over the whole time it was dead.
+        if (death.Respawned)
         {
-            float since = k * _EFFECT_STEP;
-            if (death.Time + since >= Math.Min(death.RespawnTime, death.LeftTime)) break;
-            lines.Add(new TimedLine(death.Time + since, 0, planeId + ",Visible=" + Format(Deaths.PlaneVisible(since), "0.##")));
+            if (death.RespawnTime - _HOLD_GAP > fadeEnd + _HOLD_GAP / 2f) lines.Add(new TimedLine(death.RespawnTime - _HOLD_GAP, 0, planeId + ",Visible=0"));
+            lines.Add(new TimedLine(death.RespawnTime, 1, planeId + ",Visible=1"));
         }
 
-        // A plane that turned back on comes back as a new object, which is visible already.
-        if (death.Teleported) lines.Add(new TimedLine(death.RespawnTime, 0, planeId + ",Visible=1"));
-
+        // The radius slows as it grows, so it needs steps. The fade is linear, so only its ends.
         int explosionSteps = (int)Math.Round(Deaths.ExplosionDuration / _EFFECT_STEP);
         for (int k = 0; k <= explosionSteps; k++)
         {
             float since = k * _EFFECT_STEP;
             (float radius, float visible) = Deaths.Explosion(since);
             string line = explosionId + (k == 0 ? ",T=" + projection.SimpleTransform(death.Position) + ",Type=Misc+Explosion" : "")
-                + ",Radius=" + Format(radius, "0.#") + ",Visible=" + Format(visible, "0.##");
+                + ",Radius=" + Format(radius, "0.#") + (k == 0 || k == explosionSteps ? ",Visible=" + Format(visible, "0.##") : "");
             lines.Add(new TimedLine(death.Time + since, 0, line));
         }
         lines.Add(new TimedLine(death.Time + Deaths.ExplosionDuration, 1, "-" + explosionId));

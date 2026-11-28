@@ -12,7 +12,7 @@ using KatSoftware.JetSim.Tacview.Runtime;
 namespace KatSoftware.JetSim.Tacview.Plugins
 {
     /// <summary>
-    /// Records a SaccFlight aircraft. It's added to the SaccEntity's extensions on build, so it hears about pilots, kills, take-offs and landings.
+    /// Records a SaccFlight aircraft. It's added to the SaccEntity's extensions on build, so it hears about pilots, kills, respawns, take-offs and landings.
     /// </summary>
     [AddComponentMenu("/")]
     [DisallowMultipleComponent]
@@ -77,6 +77,9 @@ namespace KatSoftware.JetSim.Tacview.Plugins
 
             RecordDestroyed(killer, killerPilot);
         }
+
+        /// <remarks>Public due to SaccEntity.SendEventToExtensions. Don't call this.</remarks>
+        public void SFEXT_G_ReAppear() => RecordRespawned();
 
         #endregion // SACCFLIGHT EVENTS
 

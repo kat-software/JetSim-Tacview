@@ -4,7 +4,7 @@ using UnityEngine;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <remarks>
-    /// Recordings only store the Destroyed event. The explosion and the plane fading out are worked out from it, the same
+    /// Recordings only store the Destroyed and Respawned events. The explosion and the plane fading out are worked out from them, the same
     /// way as the converter's Deaths class does for Tacview, so keep the two in step.
     /// </remarks>
     public partial class TV_Player
@@ -14,10 +14,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _PLANE_FADE = 1f; // Seconds for a destroyed plane to fade out.
         private const float _EXPLOSION_DURATION = 1.5f;
         private const float _EXPLOSION_RADIUS = 60f; // World metres when fully grown.
-        private const float _TELEPORT_SPEED = 1500f; // Moving faster than this between frames is a respawn.
 
         private const int _EVENT_DESTROYED = 1;
         private const int _EVENT_RETURNED = 5;
+        private const int _EVENT_RESPAWNED = 6;
 
         private int _eventCount;
         private float[] _eventTimes;
@@ -120,23 +120,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return Vector3.Lerp(_positions[(after - 1) * n + vehicle], _positions[after * n + vehicle], s);
         }
 
-        /// <summary>The first frame the plane jumps faster than any plane flies, or it turns back on, after dying.</summary>
+        /// <summary>The first Respawned or Returned event for the plane after it died, or infinity.</summary>
         private float RespawnTime(int vehicle, float deathTime)
         {
             float respawn = float.PositiveInfinity;
             for (int e = 0; e < _eventCount; e++)
-                if (_eventKinds[e] == _EVENT_RETURNED && _eventVehicles[e] == vehicle && _eventTimes[e] > deathTime && _eventTimes[e] < respawn)
-                    respawn = _eventTimes[e];
-
-            int n = _vehicleCount;
-            for (int f = 1; f < _frameCount; f++)
             {
-                float time = _frameTimes[f];
-                if (time <= deathTime) continue;
-                if (time >= respawn) break;
-                float dt = time - _frameTimes[f - 1];
-                float moved = Vector3.Distance(_positions[f * n + vehicle], _positions[(f - 1) * n + vehicle]);
-                if (dt > 0f && moved > _TELEPORT_SPEED * dt) return time;
+                int kind = _eventKinds[e];
+                if (kind != _EVENT_RESPAWNED && kind != _EVENT_RETURNED) continue;
+                if (_eventVehicles[e] == vehicle && _eventTimes[e] > deathTime && _eventTimes[e] < respawn)
+                    respawn = _eventTimes[e];
             }
             return respawn;
         }
