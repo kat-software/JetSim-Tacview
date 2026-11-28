@@ -854,9 +854,10 @@ MonoBehaviour:
       Data: 42|UnityEngine.TooltipAttribute, UnityEngine.CoreModule
     - Name: tooltip
       Entry: 1
-      Data: The vehicle's gun particle systems. In SaccFlight that's GunParticle_pilot
-        and GunParticle_other, which the SaccFlight integration fills in on build
-        when this is empty.
+      Data: The particle systems that show every player the vehicle's bullets. Don't
+        add a second system that fires the same bullets for one player, or that player
+        records them twice. In SaccFlight that's GunParticle_other only, which the
+        SaccFlight integration fills in on build when this is empty.
     - Name: 
       Entry: 8
       Data: 
