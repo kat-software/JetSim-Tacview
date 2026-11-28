@@ -11,10 +11,13 @@ This is the plan, not the build. Things to check before building on them are und
 | Where | On a table, as a scaled-down 3D map |
 | Models | The world creator supplies the map and a simplified model per aircraft type |
 | Who controls | Like ProTV's lock: unlocked, anyone can; locked, only the instance owner, the master and an allow list |
-| Older recordings | Saved in a compact format to persistence, or loaded from a VRCUrl |
-| Storage | Recordings may use up to a set budget, 50 KB by default; players trim recordings to save space |
-| Sharing | Players can save a copy of anyone's recording to their own storage |
+| Recording | Entirely local. Nothing about starting or stopping a recording is synced |
+| After recording | The recorder previews it on the table, just for them, and can trim it |
+| Sharing | From the preview, the recorder plays it for everyone. That sends the trimmed recording over the network and needs no save slot |
 | Export | A button exports the recording on the table to the log for the converter |
+| Saving | A separate flow saves a recording to a persistence slot, in the compact format |
+| Older recordings | Loaded from a save slot or a VRCUrl |
+| Storage | Saved recordings may use up to a set budget, 50 KB by default |
 
 ## What we already have
 
@@ -31,13 +34,28 @@ The recorder holds everything a replay needs, in arrays in memory:
 
 Positions are true world positions, so floating origin shifts don't matter on the table.
 
-## Everyone needs the recording
+## From recording to the table
 
-A synced replay only syncs the clock, never the recording; that's far too big. So every player at the table needs their own copy:
+Recording stays on the recorder's own client, and nothing is synced until they choose to share:
 
-- **Live sessions:** the recording's start and stop become synced events, so every player in the instance records the same session on their own client. Each copy is that client's view of the networked aircraft, which is close enough for a table replay.
-- **Late joiners and older sessions:** load the recording from persistence or a VRCUrl (see "Older recordings").
-- If a player has no copy, the table says so instead of showing an empty map.
+1. **Record:** start and stop are local. Nobody else's client records anything.
+2. **Preview:** when the recording stops, the recorder can open it on the table. The preview is local: its controls aren't synced, and nobody else sees it. A shared replay keeps running for everyone else. When the recorder leaves the preview, their table goes back to the shared replay at the synced time.
+3. **Trim:** in the preview, start and end handles on the timeline set the part to keep. Trimming in the preview only moves the handles; nothing is re-encoded until the recording is shared, exported or saved.
+4. **Play for everyone:** sends the trimmed recording to everyone and shows it on the table with the synced controls. It needs control permission, since it replaces what everyone sees. It uses no save slot (see "Sending a recording").
+5. **Export or save:** from the preview, or from the shared replay, a button exports to the log and a separate flow saves to a slot.
+
+If a player has no recording to show, the table says so instead of showing an empty map.
+
+## Sending a recording
+
+Playing for everyone sends the trimmed recording, compact-encoded, through a synced `byte[]`:
+
+- **The sender:** takes ownership of a manual-sync sharing behaviour, sets the bytes and a share counter, and serializes once. At about 23 KB per 10 minutes of 4 jets it's a few seconds of VRChat's bandwidth, so the table shows that it's sending.
+- **Everyone else:** decodes the bytes in `OnDeserialization` when the counter changes, over several frames, then follows the synced clock. Until it's decoded, their table says it's loading.
+- **Late joiners:** receive the last synced bytes automatically, so they see the shared recording too.
+- **Too big:** a recording over the manual-sync limit for one serialization is sent in chunks, one serialization each, with the chunk index synced. Trimming is the way to make it smaller.
+- **The sender leaving:** the synced bytes stay with whoever VRChat gives ownership to, so the shared recording stays on the table.
+- The sender plays from the same decoded bytes as everyone else, not from their full-rate recording, so everyone sees the same thing.
 
 ## Components (Runtime, flight-system agnostic)
 
@@ -85,7 +103,7 @@ Modelled on ProTV's controls lock:
 - **Unlocked:** anyone can use the controls. Using one takes ownership of `TV_PlaybackControls`, then syncs the new state.
 - **Locked:** only the instance owner, the master and an allow list set by the world creator can use them, or unlock them. Everyone else's buttons are greyed out.
 - **Synced state:** playing or paused, speed, the lock, and the recording time at a network timestamp. Each client works out the current time from that, so there's no stream of updates.
-- **Which recording:** the controls also sync which recording is shown (the live session or a loaded one), so everyone looks at the same one.
+- **Which recording:** the shared recording, sent by whoever played it for everyone. The local preview has its own, unsynced controls.
 
 Built so far (`TV_PlaybackControls`, manual sync):
 
@@ -94,13 +112,11 @@ Built so far (`TV_PlaybackControls`, manual sync):
 - **The end:** a replay that ran to the end stops there. The next action settles that first, so scrubbing back afterwards doesn't start it playing again, and Play starts over.
 - **Lock:** `OnOwnershipRequest` refuses everyone but the instance owner, the master and the allow list while locked, so a locked state can't be taken over.
 - **UI:** optional timeline slider, time and speed texts, locked and unlocked indicators, and a list of selectables greyed out for players who can't use the controls. Buttons call `_TogglePlay`, `_Restart`, `_Faster`, `_Slower`, `_ToggleShown` and `_ToggleLock`; the timeline calls `_OnTimelineChanged`. No prefab yet.
-- **Not yet:** which recording is shown. Show loads each client's own last recording until recordings are synced (step 6) or loaded (steps 10 and 11).
+- **Not yet:** which recording is shown. For now Show loads each client's own last recording. That goes away with the local preview (step 6) and sending recordings (step 9).
 
-## Older recordings
+## Compact format
 
-### Compact format
-
-The export text averages about 8 bytes per number, which is far too big for persistence. Udon has no deflate or other compressor, so the format compresses itself with three steps that are cheap to decode in Udon:
+Sending, saving and exporting a recording all use the compact format. The export text averages about 8 bytes per number, which is far too big to send or save. Udon has no deflate or other compressor, so the format compresses itself with three steps that are cheap to decode in Udon:
 
 1. **Quantize:** positions to whole metres, quaternion components to steps of 1/256 (about 0.45°, too small to see on the table), speed to 1 m/s. On a 1:2000 table a metre is half a millimetre.
 2. **Drop frames the player can rebuild:** keep a frame only when the Hermite curve through the kept frames would miss it by more than 2 m or 2°. Each vehicle keeps its own frames, with the gaps between them stored as small numbers.
@@ -125,6 +141,10 @@ Measured on simulated dogfights, 10 minutes, 4 jets, 4 frames a second (2,500 sa
 - Bullets: keep every Nth one, quantized like the aircraft. Hits and events go in as they are.
 
 Choosing the frames to drop costs too much to run over a whole recording in Udon: each candidate gap checks every frame inside it. The recorder decides as it captures instead, checking whether the newest frame lets it drop the one before. That's a few Hermite checks per vehicle per capture, at 4 captures a second.
+
+## Saved recordings
+
+Saving is its own flow on the table, separate from sharing and exporting. It's for keeping a recording past the session.
 
 ### Persistence
 
@@ -151,36 +171,36 @@ At about 23 KB per 10 minutes of 4 jets, 50 KB holds about 21 minutes of flying.
 
 ### Trimming
 
-Players trim a recording on the table before saving it, and can trim a saved one later to free space:
+Players trim a recording in the preview before sharing or saving it, and can trim a saved one later to free space:
 
 - The timeline gets start and end handles. Playback stays inside them, and the save panel shows the trimmed size as the handles move.
-- Saving a trimmed recording keeps the frames, bullets, hits and events between the handles, and moves their times so the recording starts at 0. The REF start time moves by the same amount, so the Tacview export still has the right time of day.
+- Encoding a trimmed recording, to share, save or export it, keeps the frames, bullets, hits and events between the handles, and moves their times so the recording starts at 0. The REF start time moves by the same amount, so the Tacview export still has the right time of day.
 - Trimming a saved recording decodes it, trims it and encodes it into the same slot. Frames already dropped stay dropped, so the tolerances don't add up.
 - The encoder starts each vehicle's predictions over at the new start, so it writes the trimmed frames as they are and doesn't need the cut-off part.
 - Each vehicle's state at the new start (pilot, alive or destroyed, present or left) is written as events at time 0, so the trimmed recording still begins in the right state.
 - Players can only trim recordings in their own storage, since only they can write their player data. To trim someone else's, save a copy first.
-- Trimming isn't synced. Others see the new recording once it's saved, through player data.
+- Trimming isn't synced. Others see the trimmed recording once it's shared, or once it's saved, through player data.
 
 ### Saving someone else's recording
 
 Any player can copy a recording into their own storage:
 
 - Everyone can read everyone's player data, so a copy is the other player's slot bytes written into one of your own slots. Nothing is decoded or re-encoded, so a copy costs exactly what the original does.
-- The live session counts too. Every client recorded it, so saving it stores your own copy.
+- A shared recording counts too. Everyone received its bytes, so anyone can save it without the sender.
 - The copy has to fit in your own budget; if it doesn't, the save panel offers to trim it or to overwrite your older recordings, as for your own.
 - It works only while the other player is in the instance, because their player data leaves with them.
 - Each saved recording keeps the name of the player who recorded it, so a copy still says whose it was.
 
-### Exporting through the log
+## Exporting through the log
 
 A button on the table exports the recording on the table to the log, for the converter to turn into a `.acmi` file, the same as the live export:
 
-- **The live session:** the export that exists now, from the recorder's full-rate arrays.
-- **A saved or loaded recording:** the compact bytes, base64 encoded, in the same chunked log lines with a new header, such as `JSTVC 1`. At 23 KB per 10 minutes of 4 jets that's about 31 KB of text, a fraction of the text export, so it takes a few frames instead of seconds.
+- **Your own recording, in the preview:** the export that exists now, from the recorder's full-rate arrays, cut to the trim handles.
+- **A shared, saved or loaded recording:** the compact bytes, base64 encoded, in the same chunked log lines with a new header, such as `JSTVC 1`. At 23 KB per 10 minutes of 4 jets that's about 31 KB of text, a fraction of the text export, so it takes a few frames instead of seconds.
 - The converter decodes the compact format itself, a C# port of the Udon reader, and rebuilds the dropped frames with the same Hermite curve as the table. Its tests check that the C# and Udon readers give the same frames.
 - Tacview gets the compact recording's accuracy: within 2 m and about 0.5° of the original.
 
-### VRCUrl
+## VRCUrl
 
 A recording hosted somewhere VRChat can load text from. The converter can write the compact format next to each `.acmi` file, ready to upload. Parsing runs in slices over several frames, like the export.
 
@@ -190,7 +210,7 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 2. **String loading:** which domains `VRCStringDownloader` allows, how often it can be called, and whether players have to paste URLs into a `VRCUrlInputField`.
 3. **Decoding in Udon:** what bit-unpacking and `Convert.FromBase64String` (for VRCUrl text) cost in Udon. Benchmark this in the batch project before settling the format.
 4. **Real noise:** run the encoder over a real recording to set the drop tolerances.
-5. **Recording on every client:** that every client recording at once is cheap enough. The recording side costs about 1 ms per second per jet, but 16 jets on every client needs checking.
+5. **Sending:** the most a single manual-sync serialization can carry, how long 23 KB takes to reach everyone, and that a late joiner gets the synced bytes. Needs two real clients.
 
 ## Steps
 
@@ -199,9 +219,11 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 3. Done: Benchmark 16 aircraft on the table in the batch project.
 4. Done: `tableModel` on the vehicle recorders, a model per vehicle type, and labels.
 5. Done: `TV_PlaybackControls`: the synced clock and the lock. Tested headless in ClientSim with one player, so the networking itself isn't tested yet.
-6. Synced start and stop of recordings, so every client has a copy.
-7. Tracers, then events.
+6. The local preview: when a recording stops, the recorder can open it on the table with unsynced controls, and go back to the shared replay.
+7. Trim handles in the preview.
 8. The compact format: the recorder drops frames as it captures, then the bit-packed writer and reader, and the converter's reader.
-9. The log export button, for the live session and for compact recordings.
-10. Persistence with the storage budget, copying other players' recordings, then trimming.
-11. VRCUrl loading.
+9. Play for everyone: the synced `byte[]`, decoding over several frames, late joiners and chunking.
+10. The log export button: the preview's trimmed recording, and compact recordings.
+11. Tracers, then events.
+12. The save flow: persistence with the storage budget, copying other players' recordings, and trimming saved ones.
+13. VRCUrl loading.
