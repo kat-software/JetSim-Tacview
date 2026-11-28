@@ -3,7 +3,10 @@ using JetBrains.Annotations;
 
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
-    /// <remarks>Every action is synced to everyone, and does nothing for players who can't use the controls while they're locked.</remarks>
+    /// <remarks>
+    /// Every action is synced to everyone, and does nothing for players who can't use the controls while they're locked.
+    /// In the preview, play, pause, seek and speed only change the local player's table, and work while locked.
+    /// </remarks>
     public partial class TV_PlaybackControls
     {
         [PublicAPI]
@@ -11,7 +14,26 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <summary>Whether the local player can use the controls right now.</summary>
         [PublicAPI]
-        public bool CanLocalPlayerControl => CanControl();
+        public bool CanLocalPlayerControl => _previewing || CanControl();
+
+        /// <summary>Whether the local player is previewing their own recording, which only they can see.</summary>
+        [PublicAPI]
+        public bool IsPreviewing => _previewing;
+
+        /// <summary>Whether the local player has a finished recording to preview.</summary>
+        [PublicAPI]
+        public bool CanLocalPlayerPreview => CanPreview();
+
+        /// <summary>
+        /// Shows the local player's last recording on the table, just for them, with controls that sync nothing.
+        /// Does nothing while recording. Starting a new recording closes the preview.
+        /// </summary>
+        [PublicAPI]
+        public void OpenPreview() => OpenPreview_Internal();
+
+        /// <summary>Goes back to the shared replay, at the synced time.</summary>
+        [PublicAPI]
+        public void ClosePreview() => ClosePreview_Internal();
 
         /// <summary>Loads the latest recording for everyone, paused at the start.</summary>
         [PublicAPI]

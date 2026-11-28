@@ -112,7 +112,8 @@ Built so far (`TV_PlaybackControls`, manual sync):
 - **The end:** a replay that ran to the end stops there. The next action settles that first, so scrubbing back afterwards doesn't start it playing again, and Play starts over.
 - **Lock:** `OnOwnershipRequest` refuses everyone but the instance owner, the master and the allow list while locked, so a locked state can't be taken over.
 - **UI:** optional timeline slider, time and speed texts, locked and unlocked indicators, and a list of selectables greyed out for players who can't use the controls. Buttons call `_TogglePlay`, `_Restart`, `_Faster`, `_Slower`, `_ToggleShown` and `_ToggleLock`; the timeline calls `_OnTimelineChanged`. No prefab yet.
-- **Not yet:** which recording is shown. For now Show loads each client's own last recording. That goes away with the local preview (step 6) and sending recordings (step 9).
+- **Preview:** `OpenPreview` (or a button on `_TogglePreview`) loads the local player's last recording at normal speed, paused at the start. Play, pause, seek and speed then drive the player directly, sync nothing, and work while the controls are locked. There's no drift check. Synced changes from others are kept but not applied until `ClosePreview`, which reloads the shared replay at the synced time. The preview button can only be clicked once there's a finished recording. `TV_Recorder` tells the controls when a recording starts or stops: starting one closes the preview, since it writes over the arrays the preview reads.
+- **Not yet:** which recording the shared replay shows. For now Show loads each client's own last recording, until sending recordings (step 9). Stopping a recording still exports it to the log straight away, until the export button (step 10).
 
 ## Compact format
 
@@ -219,7 +220,7 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 3. Done: Benchmark 16 aircraft on the table in the batch project.
 4. Done: `tableModel` on the vehicle recorders, a model per vehicle type, and labels.
 5. Done: `TV_PlaybackControls`: the synced clock and the lock. Tested headless in ClientSim with one player, so the networking itself isn't tested yet.
-6. The local preview: when a recording stops, the recorder can open it on the table with unsynced controls, and go back to the shared replay.
+6. Done: The local preview: when a recording stops, the recorder can open it on the table with unsynced controls, and go back to the shared replay. Tested headless in ClientSim.
 7. Trim handles in the preview.
 8. The compact format: the recorder drops frames as it captures, then the bit-packed writer and reader, and the converter's reader.
 9. Play for everyone: the synced `byte[]`, decoding over several frames, late joiners and chunking.

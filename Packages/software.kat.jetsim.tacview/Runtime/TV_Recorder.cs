@@ -22,6 +22,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         [SerializeField, HideInInspector, FindObjectsOfType] private TV_VehicleRecorder[] vehicleDescriptors;
         [SerializeField, HideInInspector, FindObjectsOfType] private TV_BulletSource[] bulletSources;
+        [SerializeField, HideInInspector, FindObjectsOfType] private TV_PlaybackControls[] playbackControls;
         [SerializeField, HideInInspector] private Transform[] vehicleTransforms;
 
         [RunOnBuild(1001)] // After field automation
@@ -160,6 +161,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 source._StartRecording(_recordingStartTime, originAnchor);
 
             CaptureFrame();
+
+            // A new recording writes over the arrays a preview of the last one reads.
+            foreach (TV_PlaybackControls controls in playbackControls)
+                controls._OnRecordingStarted();
         }
 
         private void StopRecording_Internal()
@@ -171,6 +176,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 source._StopRecording();
             for (int i = 0; i < _vehicleCount; i++)
                 vehicleDescriptors[i]._SetRecordingIndex(-1);
+
+            foreach (TV_PlaybackControls controls in playbackControls)
+                controls._OnRecordingStopped();
 
             StartExport();
         }

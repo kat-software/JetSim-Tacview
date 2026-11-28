@@ -17,12 +17,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// a second that their player hasn't drifted from that.
     /// Locked, only the instance owner, the master and the allow list can use the controls. Ownership requests from anyone
     /// else are refused, so a locked state can't be taken over.
+    /// After recording, the recorder can preview their recording on the table. The preview is local: the controls drive
+    /// the player directly and sync nothing, and the shared state waits until the preview closes.
     /// </remarks>
     [AddComponentMenu("KatSoftware/JetSim/Tacview/Playback Controls")]
     [DisallowMultipleComponent]
     [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
     public partial class TV_PlaybackControls : UdonSharpBehaviour
     {
+        #region VRRefAssist
+
+        [SerializeField, HideInInspector] private TV_Recorder recorder_Singleton;
+
+        #endregion // VRRefAssist
+
         #region PRIVATE FIELDS
 
         [SerializeField] private TV_Player player;
@@ -44,6 +52,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject lockedIndicator;
         [Tooltip("Shown while unlocked.")]
         [SerializeField] private GameObject unlockedIndicator;
+        [Tooltip("Shown while you're previewing your own recording, which only you can see.")]
+        [SerializeField] private GameObject previewIndicator;
+        [Tooltip("Opens and closes the preview. Point its On Click at _TogglePreview. It can only be clicked once you have a recording to preview.")]
+        [SerializeField] private Selectable previewButton;
 
         private const float _MIN_SPEED = 0.25f;
         private const float _MAX_SPEED = 8f;
@@ -53,6 +65,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private VRCPlayerApi _localPlayer;
         private int _loadedCount; // The load the player last did, to catch new ones.
+        private bool _previewing;
         private VRCTweenHandle _tick;
         private VRCTweenHandle _timelineTween;
         private float _timelineFrom; // Where the timeline tween started.
@@ -143,6 +156,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void TogglePlay_Internal()
         {
+            if (_previewing)
+            {
+                if (player.IsPlaying) player.Pause();
+                else player.Play();
+                StartTimers();
+                return;
+            }
+
             if (!CanControl() || !_syncedShown) return;
             SettleEnd();
 
@@ -162,6 +183,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void Seek_Internal(float time)
         {
+            if (_previewing)
+            {
+                player.Seek(time);
+                StartTimers();
+                return;
+            }
+
             if (!CanControl() || !_syncedShown) return;
             SettleEnd();
             SetAnchor(Mathf.Clamp(time, 0f, player.Duration));
@@ -170,6 +198,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void SetSpeed_Internal(float speed)
         {
+            if (_previewing)
+            {
+                player.SetSpeed(Mathf.Clamp(speed, _MIN_SPEED, _MAX_SPEED));
+                StartTimers();
+                return;
+            }
+
             if (!CanControl()) return;
             SettleEnd();
             SetAnchor(ExpectedTime());
@@ -211,6 +246,42 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #endregion // ACTIONS
 
+        #region PREVIEW
+
+        private bool CanPreview() => recorder_Singleton.HasRecording && !recorder_Singleton.IsRecording;
+
+        /// <summary>Puts the local player's last recording on the table, just for them, paused at the start.</summary>
+        private void OpenPreview_Internal()
+        {
+            if (_previewing || !CanPreview()) return;
+            _previewing = true;
+            player.LoadLastRecording();
+            player.SetSpeed(1f);
+            StartTimers();
+            UpdatePermissionUI();
+        }
+
+        /// <summary>Back to the shared replay, at the synced time.</summary>
+        private void ClosePreview_Internal()
+        {
+            if (!_previewing) return;
+            _previewing = false;
+            _loadedCount = int.MinValue; // The preview replaced what the player had loaded.
+            ApplyState();
+        }
+
+        /// <remarks>Called by TV_Recorder.</remarks>
+        internal void _OnRecordingStarted()
+        {
+            ClosePreview_Internal();
+            UpdatePermissionUI();
+        }
+
+        /// <remarks>Called by TV_Recorder.</remarks>
+        internal void _OnRecordingStopped() => UpdatePermissionUI();
+
+        #endregion // PREVIEW
+
         #region STATE
 
         /// <summary>Where the replay should be now, from the synced anchor.</summary>
@@ -225,9 +296,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return Mathf.Clamp(time, 0f, player.IsLoaded ? player.Duration : time);
         }
 
-        /// <summary>Makes the player match the synced state.</summary>
+        /// <summary>Makes the player match the synced state, unless the local player is previewing.</summary>
         private void ApplyState()
         {
+            if (_previewing)
+            {
+                UpdatePermissionUI();
+                return;
+            }
+
             if (!_syncedShown)
             {
                 if (player.IsLoaded) player.Unload();
@@ -274,7 +351,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             _timelineFrom = player.CurrentTime / player.Duration;
             timeline.SetValueWithoutNotify(_timelineFrom);
-            _timelineTween = VRCTween.TweenValue(timeline, 1f, (player.Duration - player.CurrentTime) / _syncedSpeed, VRCTweenEase.Linear);
+            _timelineTween = VRCTween.TweenValue(timeline, 1f, (player.Duration - player.CurrentTime) / player.Speed, VRCTweenEase.Linear);
         }
 
         /// <summary>Whether the timeline is where the tween put it, rather than where someone dragged it.</summary>
@@ -296,7 +373,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             float expected = ExpectedTime();
-            if (Mathf.Abs(player.CurrentTime - expected) > _MAX_DRIFT)
+            if (!_previewing && Mathf.Abs(player.CurrentTime - expected) > _MAX_DRIFT)
             {
                 player.Seek(expected);
                 StartTimers();
@@ -338,16 +415,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float duration = player.IsLoaded ? player.Duration : 0f;
             float time = player.IsLoaded ? player.CurrentTime : 0f;
             if (timeText) timeText.text = FormatTime(time) + " / " + FormatTime(duration);
-            if (speedText) speedText.text = _syncedSpeed.ToString("0.##") + "×";
+            if (speedText) speedText.text = (_previewing ? player.Speed : _syncedSpeed).ToString("0.##") + "×";
         }
 
         private void UpdatePermissionUI()
         {
-            bool canControl = CanControl();
+            bool canControl = _previewing || CanControl();
             foreach (Selectable selectable in lockedSelectables)
                 selectable.interactable = canControl;
             if (lockedIndicator) lockedIndicator.SetActive(_syncedLocked);
             if (unlockedIndicator) unlockedIndicator.SetActive(!_syncedLocked);
+            if (previewIndicator) previewIndicator.SetActive(_previewing);
+            if (previewButton) previewButton.interactable = _previewing || CanPreview();
         }
 
         private static string FormatTime(float seconds)
@@ -366,7 +445,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!timeline) return;
             // The timeline tween sets the value with a notify, which isn't a seek.
             if (IsTweenedValue()) return;
-            if (!CanControl() || !player.IsLoaded)
+            if (!(_previewing || CanControl()) || !player.IsLoaded)
             {
                 UpdateTimeUI();
                 return;
@@ -381,10 +460,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _Restart() => Seek_Internal(0f);
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
-        public void _Faster() => SetSpeed_Internal(_syncedSpeed * 2f);
+        public void _Faster() => SetSpeed_Internal(CurrentSpeed() * 2f);
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
-        public void _Slower() => SetSpeed_Internal(_syncedSpeed / 2f);
+        public void _Slower() => SetSpeed_Internal(CurrentSpeed() / 2f);
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _ToggleShown()
@@ -395,6 +474,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _ToggleLock() => SetLocked_Internal(!_syncedLocked);
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _TogglePreview()
+        {
+            if (_previewing) ClosePreview_Internal();
+            else OpenPreview_Internal();
+        }
+
+        private float CurrentSpeed() => _previewing ? player.Speed : _syncedSpeed;
 
         #endregion // UI EVENTS
     }
