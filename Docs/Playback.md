@@ -82,16 +82,42 @@ Modelled on ProTV's controls lock:
 
 ### Compact format
 
-The export text averages about 8 bytes per number, which is far too big for persistence. A compact binary format, base64 encoded wherever a string is needed:
+The export text averages about 8 bytes per number, which is far too big for persistence. Udon has no deflate or other compressor, so the format compresses itself with three steps that are cheap to decode in Udon:
 
-- **Per aircraft per frame:** position as three 24-bit integers in decimetres (±838 km), rotation in smallest-three form (4 bytes), speed in 1 m/s steps (1 byte). That's about 14 bytes, against about 60 as text.
-- **Times:** one start time and a fixed frame interval, with a byte per frame for drift.
-- **Bullets:** keep every Nth one, quantized like the aircraft. Hits and events go in as they are.
-- **Size:** a 10-minute, 4-aircraft recording at 4 frames a second is about 135 KB. At 2 frames a second, it's about 68 KB.
+1. **Quantize:** positions to whole metres, quaternion components to steps of 1/1024 (about 0.1°), speed to 1 m/s. On a 1:2000 table a metre is half a millimetre.
+2. **Drop frames the player can rebuild:** keep a frame only when the Hermite curve through the kept frames would miss it by more than 2 m or 2°. Each vehicle keeps its own frames, with the gaps between them stored as small numbers.
+3. **Predict and bit-pack:** store each value's difference from a constant-velocity guess (`2 * previous - the one before`), so most differences are a few units. Each channel is written in blocks of 16 differences: a 5-bit width, then the 16 values at that width.
+
+Measured on simulated dogfights, 10 minutes, 4 jets, 4 frames a second (2,500 samples per jet), with 0.3 m of noise per sample to stand in for network smoothing:
+
+| Encoding | All flying | Parked for half |
+|---|---|---|
+| Fixed 14 bytes per sample (the earlier plan) | 140 KB | 140 KB |
+| The same, through deflate | 132 KB | 81 KB |
+| Steps 1 and 3, every frame | 48 KB | 32 KB |
+| Steps 1 to 3, 2 m and 2° | **26 KB** | **14 KB** |
+| Steps 1 to 3, 5 m and 3° | 20 KB | 11 KB |
+
+- Bit-packing matches what deflate or LZMA gets from the same differences (within 10%), so VRChat's own compression adds little on top. The format's size is known before saving, which matters because the limit counts VRChat's compressed size and Udon can't predict that.
+- Rotation steps of 1/256 (about 0.45°) save another 20% or so, if the table doesn't need finer rotations.
+- These are simulated flights. The noise level decides how many frames step 2 can drop, so check the numbers against a real recording before settling the tolerances.
+- Bullets: keep every Nth one, quantized like the aircraft. Hits and events go in as they are.
+
+Choosing the frames to drop costs too much to run over a whole recording in Udon: each candidate gap checks every frame inside it. The recorder decides as it captures instead, checking whether the newest frame lets it drop the one before. That's a few Hermite checks per vehicle per capture, at 4 captures a second.
 
 ### Persistence
 
-The world keeps the last few recordings in player data, so you can review a session after rejoining. Each player can only save their own player data, so whoever recorded the session saves it.
+From [VRChat's persistence docs](https://creators.vrchat.com/worlds/udon/persistence/):
+
+- Each world gets 100 KB of player data and 100 KB of player object data per player. The limit counts VRChat's compressed size, and a save that would go over it fails with a logged error.
+- Player data stores `byte[]` directly with `SetBytes`, so recordings need no base64 there.
+- Keys can never be deleted. Use a fixed set of slot keys, such as `JetSimTacview-Recording-0` to `-3`, and overwrite the oldest.
+- Setting any key sends the player's whole player data to everyone in the instance. Save once when a recording stops, never during it.
+- Player data is readable by everyone in the instance, so a late joiner receives the recorder's saved recordings without a separate download.
+- Only the local player can write their own data, so whoever recorded the session saves it. It has to be saved before they leave, since `OnPlayerLeft` is too late.
+- `GetPlayerDataStorageUsage` and `OnPlayerDataStorageWarning` show how close a player is to the limit.
+
+At about 26 KB per 10 minutes of 4 jets, 100 KB holds about 38 minutes of flying, or 3 sessions of 10 minutes with room for bullets.
 
 ### VRCUrl
 
@@ -99,10 +125,11 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 
 ## To verify before building on it
 
-1. **Persistence:** the size limit per player, and whether `PlayerData` stores bytes or only strings. The compact format's frame rate depends on this.
+1. **Persistence:** how long 100 KB of player data takes to reach the other players, and whether a late joiner gets it before they open the table. ClientSim doesn't sync, so this needs two real clients.
 2. **String loading:** which domains `VRCStringDownloader` allows, how often it can be called, and whether players have to paste URLs into a `VRCUrlInputField`.
-3. **Decoding in Udon:** what `Convert.FromBase64String` and byte-to-number decoding cost in Udon. Benchmark this in the batch project before settling the format.
-4. **Recording on every client:** that every client recording at once is cheap enough. The recording side costs about 1 ms per second per jet, but 16 jets on every client needs checking.
+3. **Decoding in Udon:** what bit-unpacking and `Convert.FromBase64String` (for VRCUrl text) cost in Udon. Benchmark this in the batch project before settling the format.
+4. **Real noise:** run the encoder over a real recording to set the drop tolerances.
+5. **Recording on every client:** that every client recording at once is cheap enough. The recording side costs about 1 ms per second per jet, but 16 jets on every client needs checking.
 
 ## Steps
 
@@ -113,4 +140,4 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 5. `TV_PlaybackControls`: the synced clock and the lock.
 6. Synced start and stop of recordings, so every client has a copy.
 7. Tracers, then events.
-8. The compact format, then persistence, then VRCUrl loading.
+8. The compact format: the recorder drops frames as it captures, then the bit-packed writer and reader. Then persistence, then VRCUrl loading.
