@@ -63,7 +63,7 @@ Every vehicle needs a vehicle recorder:
 * **SaccFlight:** `SaccAirVehicleRecorder` also records pilots, take-offs, landings and kills. It adds itself to its SaccEntity's extensions on build. It only turns on when SaccFlight is in the project, so the package still compiles without it.
 * **Another flight system:** subclass `TV_VehicleRecorder`, return the speed, and call `RecordPilot`, `RecordTakeOff`, `RecordLanding` and `RecordDestroyed` from its events.
 
-Vehicles in the scene are found on build. Call `RegisterVehicle` for one spawned later; it joins from the next recording on.
+Vehicles in the scene are found on build. Call `RegisterVehicle` for one spawned later; it joins from the next recording on. A vehicle whose object is turned off leaves Tacview until it's turned back on.
 
 In Tacview, pilots show up as pilot names, and the rest as TakenOff, Landed and Destroyed events. A kill also gets a message naming both aircraft, since ACMI has no killer field.
 
@@ -93,7 +93,7 @@ If the world uses a floating origin, drag its anchor into **Origin Anchor** on t
 * **Hit Particles**: death sub-emitters, which show where bullets hit vehicles. With SaccFlight, that's the `hit` system under `GunParticle_other`, also filled in on build.
 * **Record Every Nth Bullet**: 4 by default, like tracers in an ammo belt.
 
-For a gun that already sends collision messages, like SaccFlight's `GunParticle_pilot`, add `TV_BulletHitRelay` and point it at the bullet source. It records that gun's bullets hitting vehicles. Don't turn collision messages on for a gun that doesn't send them already: flight systems like SaccFlight would apply the damage twice.
+For a gun that already sends collision messages, add `TV_BulletHitRelay` and point it at the bullet source. It records that gun's bullets hitting vehicles. With SaccFlight, it's added to `GunParticle_pilot` on build. Don't turn collision messages on for a gun that doesn't send them already: flight systems like SaccFlight would apply the damage twice.
 
 On build, each gun gets a `TacviewBulletMarkers` child: a Birth sub-emitter that spawns one invisible marker per recorded bullet. The source reads those few markers instead of every live bullet. The markers don't render or collide, so the guns look and play the same. Hits on terrain and buildings come from a few raycasts along each new bullet's path, so they need no setup.
 
