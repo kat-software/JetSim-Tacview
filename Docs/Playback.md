@@ -53,7 +53,7 @@ Playing for everyone sends the trimmed recording, compact-encoded, through a syn
 - **The sender:** takes ownership of a manual-sync sharing behaviour, sets the bytes and a share counter, and serializes once. At about 23 KB per 10 minutes of 4 jets it's a few seconds of VRChat's bandwidth, so the table shows that it's sending.
 - **Everyone else:** decodes the bytes in `OnDeserialization` when the counter changes, over several frames, then follows the synced clock. Until it's decoded, their table says it's loading.
 - **Late joiners:** receive the last synced bytes automatically, so they see the shared recording too.
-- **Too big:** a recording over the manual-sync limit for one serialization is sent in chunks, one serialization each, with the chunk index synced. Trimming is the way to make it smaller.
+- **Too big:** one manual-sync serialization carries at most 280,496 bytes, less a 12-byte script header (from HappyRobot's [VRChat Data Sizes Calculator](https://docs.google.com/spreadsheets/d/1WXrHxJQW_evivVpajzLnrZnmu0otWxVsBsfUZiQXLFg/edit?usp=drivesdk)). That's about 2 hours of 4 jets, so most recordings go in one. A bigger one is sent in chunks, one serialization each, with the chunk index synced. Trimming is the way to make it smaller.
 - **The sender leaving:** the synced bytes stay with whoever VRChat gives ownership to, so the shared recording stays on the table.
 - The sender plays from the same decoded bytes as everyone else, not from their full-rate recording, so everyone sees the same thing.
 
@@ -150,7 +150,7 @@ Saving is its own flow on the table, separate from sharing and exporting. It's f
 
 From [VRChat's persistence docs](https://creators.vrchat.com/worlds/udon/persistence/):
 
-- Each world gets 100 KB of player data and 100 KB of player object data per player. The limit counts VRChat's compressed size, and a save that would go over it fails with a logged error.
+- Each world gets 100 KB of player data and 100 KB of player object data per player. HappyRobot's calculator puts the limit at 100,000 bytes, so the budget check uses that. The limit counts VRChat's compressed size, and a save that would go over it fails with a logged error.
 - Player data stores `byte[]` directly with `SetBytes`, so recordings need no base64 there.
 - Keys can never be deleted. Use a fixed set of slot keys, such as `JetSimTacview-Recording-0` to `-3`, and overwrite the oldest.
 - Setting any key sends the player's whole player data to everyone in the instance. Save once when a recording stops, never during it.
@@ -162,7 +162,7 @@ From [VRChat's persistence docs](https://creators.vrchat.com/worlds/udon/persist
 
 The 100 KB is shared with everything else the world saves, so the world creator sets how much of it recordings may use:
 
-- **`maxStorageBytes`** on the component that saves recordings, 50 KB (51,200 bytes) by default. A build check fails if it's above the 100 KB limit.
+- **`maxStorageBytes`** on the component that saves recordings, 50 KB (51,200 bytes) by default. A build check fails if it's above 100,000 bytes.
 - Recordings are saved only while the bytes of every saved slot together fit in the budget. The format's size is known before saving, so the check needs no round trip to VRChat.
 - When a recording doesn't fit, the save panel shows its size and the space left, and offers to trim it or to overwrite older recordings.
 - Overwriting a slot with an empty array frees its space, since keys can't be deleted.
@@ -210,7 +210,7 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 2. **String loading:** which domains `VRCStringDownloader` allows, how often it can be called, and whether players have to paste URLs into a `VRCUrlInputField`.
 3. **Decoding in Udon:** what bit-unpacking and `Convert.FromBase64String` (for VRCUrl text) cost in Udon. Benchmark this in the batch project before settling the format.
 4. **Real noise:** run the encoder over a real recording to set the drop tolerances.
-5. **Sending:** the most a single manual-sync serialization can carry, how long 23 KB takes to reach everyone, and that a late joiner gets the synced bytes. Needs two real clients.
+5. **Sending:** how long 23 KB takes to reach everyone, that a late joiner gets the synced bytes, and that 280,496 bytes really fit in one serialization. Needs two real clients.
 
 ## Steps
 
