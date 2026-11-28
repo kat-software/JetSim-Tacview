@@ -44,7 +44,8 @@ A synced replay only syncs the clock, never the recording; that's far too big. S
 - **`TV_Table`:** the map. A root transform, the world point at the table's centre, and the scale, such as 1:2000. It turns a world position into a table position: `mapRoot.TransformPoint((worldPosition - worldCentre) / scale)`. Anything outside the map's bounds is hidden.
 - **`TV_Player`:** the replay clock and the reading of the recording. One `Update` moves every model, and it turns itself off while paused.
 - **`TV_PlaybackControls`:** play, pause, scrub, speed (0.25× to 8×), and the lock. It syncs the clock state.
-- **Models:** `TV_VehicleRecorder` gets a `tableModel` prefab field, filled in by the world creator. `TV_Player` keeps a pool of them per recording, with a callsign label above each.
+- **Models:** `TV_VehicleRecorder` has a `tableModel` prefab field, filled in by the world creator. A build step on `TV_Player` collects one model per vehicle type, because saved recordings only keep the type names. Types without one get the player's fallback model. Each vehicle slot keeps its model between recordings and replaces it only when the type's model changes.
+- **Labels:** an optional label prefab with a TextMeshPro, shown above each model with the callsign and the pilot. Every label gets the same upright rotation facing away from the viewer's head, so it costs one extern per label. While paused, Update stays on only to turn the labels. VRChat names often use full-width and other uncommon characters, so the label's font needs fallback fonts that cover them.
 
 ## Moving the models
 
@@ -53,7 +54,7 @@ Recordings are 4 frames a second, so models are interpolated between frames:
 - **Frame pair:** step on from the last pair instead of searching, which is at most one step per frame while playing. Scrubbing does one binary search.
 - **Position:** cubic Hermite between the two frames, with tangents from the neighbouring frames. A straight line would cut the corner of every turn: a jet at 250 m/s covers about 60 m between frames, which is noticeable even on a table.
 - **Rotation:** `Quaternion.Slerp`, one extern call, then rotate by the table's rotation.
-- **Cost:** measured headless on Unity 6 in ClientSim with 16 jets: about 31 µs per Update while playing (50 µs in one slower run), and about 85 µs for a seek, which works out the curves for a new frame pair. Playing works out a new pair 4 times a second.
+- **Cost:** measured headless on Unity 6 in ClientSim with 16 jets: about 31 µs per Update while playing (50 µs in one slower run), and about 85 µs for a seek, which works out the curves for a new frame pair. Playing works out a new pair 4 times a second. With labels, a playing Update costs 49 to 90 µs, a seek about 105 µs, and a paused Update, which only turns the labels, about 13 µs.
 
 ## Tracers
 
@@ -180,7 +181,7 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 1. Done: A read API on `TV_Recorder`: counts and array getters for `TV_Player`.
 2. Done: `TV_Table` and `TV_Player`: the clock, the frame stepping and Hermite interpolation. Test it headless against a recorded flight: the models should be exactly at the recorded positions on frame times.
 3. Done: Benchmark 16 aircraft on the table in the batch project.
-4. `tableModel` on the vehicle recorders, the model pool and labels.
+4. Done: `tableModel` on the vehicle recorders, a model per vehicle type, and labels.
 5. `TV_PlaybackControls`: the synced clock and the lock.
 6. Synced start and stop of recordings, so every client has a copy.
 7. Tracers, then events.

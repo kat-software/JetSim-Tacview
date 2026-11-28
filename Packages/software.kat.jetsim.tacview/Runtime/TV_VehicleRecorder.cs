@@ -29,6 +29,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("What the recorder follows. Leave it empty to use the Rigidbody under this object, or this object if there's none.")]
         [SerializeField] private Transform trackedTransform;
 
+        [Tooltip("The model TV_Player shows for this vehicle type on the table, in map root units. Leave it empty to use the player's fallback model.")]
+        [SerializeField] private GameObject tableModel;
+
         private int _recordingIndex = -1;
 
         #endregion // PRIVATE FIELDS
@@ -41,6 +44,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public string ObjectType => objectType;
         public string ColorName => color.UdonEnumToString();
         public string Callsign => callsign;
+        public GameObject TableModel => tableModel;
 
         /// <summary>The transform whose position and rotation get recorded.</summary>
         public Transform TrackedTransform
