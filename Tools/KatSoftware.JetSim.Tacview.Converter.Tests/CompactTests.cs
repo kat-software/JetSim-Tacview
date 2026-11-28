@@ -1,0 +1,215 @@
+using System.Numerics;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace KatSoftware.JetSim.Tacview.Converter.Tests;
+
+public class CompactTests(ITestOutputHelper output)
+{
+    private static string[] SampleLog => File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "SampleLog.txt"));
+
+    private static Recording Sample() => Recording.Parse(LogReader.Read(SampleLog).Complete[0].Payload);
+
+    // Quantizing adds up to half a metre per axis and half a step per quaternion component on top of the tolerances.
+    private const float _POSITION_LIMIT = Compact.PositionTolerance + 0.87f;
+    private const float _ROTATION_LIMIT = Compact.RotationTolerance + 0.5f;
+
+    [Fact]
+    public void SampleLog_RoundTrips()
+    {
+        Recording recording = Sample();
+        byte[] data = Compact.Encode(recording);
+        Recording decoded = Compact.Decode(data);
+        output.WriteLine($"Sample log: {data.Length} bytes for {recording.Frames.Length} frames, {recording.Bullets.Length} bullets, {recording.Hits.Length} hits.");
+
+        Assert.Equal(recording.Vehicles, decoded.Vehicles);
+        Assert.Equal(recording.StartUtc, decoded.StartUtc);
+        Assert.Equal(recording.Gravity.Y, decoded.Gravity.Y, 3);
+        Assert.Equal(recording.Frames.Length, decoded.Frames.Length);
+        AssertFramesClose(recording.Frames, decoded.Frames, 0f);
+
+        Assert.Equal(recording.Bullets.Length, decoded.Bullets.Length);
+        Recording.Bullet[] sorted = recording.Bullets.OrderBy(b => b.SampleTime).ToArray();
+        for (int i = 0; i < sorted.Length; i++)
+        {
+            Assert.Equal(sorted[i].SampleTime, decoded.Bullets[i].SampleTime, 3);
+            Assert.Equal(sorted[i].SpawnTime, decoded.Bullets[i].SpawnTime, 2);
+            Assert.Equal(sorted[i].DeathTime, decoded.Bullets[i].DeathTime, 2);
+            Assert.Equal(sorted[i].Id, decoded.Bullets[i].Id);
+            Assert.True(Vector3.Distance(sorted[i].Position, decoded.Bullets[i].Position) < 0.1f);
+            Assert.True(Vector3.Distance(sorted[i].Velocity, decoded.Bullets[i].Velocity) < 0.1f);
+        }
+        Assert.Equal(recording.Hits.Length, decoded.Hits.Length);
+        Assert.Equal(recording.Events.Length, decoded.Events.Length);
+
+        // The ACMI from the compact recording has the same objects as the original's.
+        string[] Objects(Recording r) => AcmiWriter.Write(r).Split('\n').Where(l => l.Contains(",Type=")).Select(l => l.Split(',')[0]).Order().ToArray();
+        Assert.Equal(Objects(recording), Objects(decoded));
+    }
+
+    [Fact]
+    public void Dogfight_StaysWithinTolerance_AndIsSmall()
+    {
+        Recording recording = Dogfight(jets: 4, seconds: 600, seed: 4191);
+        byte[] data = Compact.Encode(recording);
+        Recording decoded = Compact.Decode(data);
+        output.WriteLine($"Dogfight, 4 jets, 10 minutes: {data.Length / 1000f:F1} KB.");
+
+        Assert.Equal(recording.Frames.Length, decoded.Frames.Length);
+        AssertFramesClose(recording.Frames, decoded.Frames, 0f);
+        Assert.True(data.Length < 40_000, $"{data.Length} bytes");
+    }
+
+    [Fact]
+    public void Trim_StartsAtTheFirstKeptFrame_AndKeepsTheStartingState()
+    {
+        Recording recording = Dogfight(jets: 3, seconds: 60, seed: 1);
+        recording = With(recording, [
+            new Recording.VehicleEvent(5f, Recording.EventKind.Pilot, 0, -1, "Later pilot"),
+            new Recording.VehicleEvent(8f, Recording.EventKind.Left, 1, -1, ""),
+            new Recording.VehicleEvent(9f, Recording.EventKind.Destroyed, 2, 0, "Later pilot"),
+            new Recording.VehicleEvent(12f, Recording.EventKind.TakeOff, 0, -1, ""),
+            new Recording.VehicleEvent(30f, Recording.EventKind.Respawned, 2, -1, ""),
+            new Recording.VehicleEvent(50f, Recording.EventKind.Landing, 0, -1, ""),
+        ]);
+
+        // From 10.1 s: the frame at 10 s is the first kept, so times start there.
+        Recording decoded = Compact.Decode(Compact.Encode(recording, 10.1f, 40f));
+        Assert.Equal(0f, decoded.Frames[0].Time);
+        Assert.Equal(recording.StartUtc.AddSeconds(10), decoded.StartUtc);
+        Assert.Equal(30f, decoded.Frames[^1].Time, 2);
+        Assert.Equal("Later pilot", decoded.Vehicles[0].Pilot);
+
+        // Vehicle 1 has left, vehicle 2 is still destroyed from before the start, and the landing is out of range.
+        Assert.Contains(decoded.Events, e => e is { Kind: Recording.EventKind.Left, Vehicle: 1, Time: 0f });
+        Assert.Contains(decoded.Events, e => e.Kind == Recording.EventKind.Destroyed && e.Vehicle == 2 && Math.Abs(e.Time + 1f) < 0.001f);
+        Assert.Contains(decoded.Events, e => e.Kind == Recording.EventKind.TakeOff && Math.Abs(e.Time - 2f) < 0.001f);
+        Assert.Contains(decoded.Events, e => e.Kind == Recording.EventKind.Respawned && Math.Abs(e.Time - 20f) < 0.001f);
+        Assert.DoesNotContain(decoded.Events, e => e.Kind == Recording.EventKind.Landing);
+
+        Recording.Frame[] original = recording.Frames.SkipWhile(f => f.Time < 10f).TakeWhile(f => f.Time <= 40f).ToArray();
+        AssertFramesClose(original, decoded.Frames, 10f);
+    }
+
+    [Fact]
+    public void BitStream_RoundTripsEveryKindOfValue()
+    {
+        var w = new Compact.BitWriter();
+        int[] values = [0, 1, -1, 1000, -1000, int.MaxValue / 2, int.MinValue / 2, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+        w.UInt(0);
+        w.UInt(127);
+        w.UInt(128);
+        w.UInt(int.MaxValue);
+        w.Int(-12345);
+        w.Text("｜KitKat｜");
+        w.Channel(values, values.Length);
+        w.PredictedChannel(values, values.Length);
+        w.DeltaChannel(values, values.Length);
+
+        var r = new Compact.BitReader(w.ToArray());
+        Assert.Equal(0, r.UInt());
+        Assert.Equal(127, r.UInt());
+        Assert.Equal(128, r.UInt());
+        Assert.Equal(int.MaxValue, r.UInt());
+        Assert.Equal(-12345, r.Int());
+        Assert.Equal("｜KitKat｜", r.Text());
+        Assert.Equal(values, r.Channel(values.Length));
+        Assert.Equal(values, r.PredictedChannel(values.Length));
+        Assert.Equal(values, r.DeltaChannel(values.Length));
+    }
+
+    private void AssertFramesClose(Recording.Frame[] original, Recording.Frame[] decoded, float timeShift)
+    {
+        Assert.Equal(original.Length, decoded.Length);
+        float worstPosition = 0f, worstRotation = 0f;
+        for (int f = 0; f < original.Length; f++)
+        {
+            Assert.Equal(original[f].Time - timeShift, decoded[f].Time, 2);
+            for (int v = 0; v < original[f].States.Length; v++)
+            {
+                Recording.VehicleState a = original[f].States[v], b = decoded[f].States[v];
+                worstPosition = Math.Max(worstPosition, Vector3.Distance(a.Position, b.Position));
+                float dot = Math.Min(1f, MathF.Abs(Quaternion.Dot(Quaternion.Normalize(a.Rotation), b.Rotation)));
+                worstRotation = Math.Max(worstRotation, 2f * MathF.Acos(dot) * 180f / MathF.PI);
+            }
+        }
+        output.WriteLine($"Worst error: {worstPosition:F2} m, {worstRotation:F2} deg.");
+        Assert.True(worstPosition <= _POSITION_LIMIT, $"{worstPosition:F2} m");
+        Assert.True(worstRotation <= _ROTATION_LIMIT, $"{worstRotation:F2} deg");
+    }
+
+    private static Recording With(Recording recording, Recording.VehicleEvent[] events) => new()
+    {
+        ReferenceLatitude = recording.ReferenceLatitude,
+        ReferenceLongitude = recording.ReferenceLongitude,
+        SeaLevel = recording.SeaLevel,
+        StartUtc = recording.StartUtc,
+        Gravity = recording.Gravity,
+        Vehicles = recording.Vehicles,
+        Frames = recording.Frames,
+        Bullets = recording.Bullets,
+        Hits = recording.Hits,
+        Events = events,
+    };
+
+    /// <summary>
+    /// Jets wandering through turns, rolls and speed changes, simulated at 50 Hz and sampled 4 times a second, with
+    /// 0.3 m of noise per sample to stand in for network smoothing. The same model as the plan's size estimates.
+    /// </summary>
+    private static Recording Dogfight(int jets, int seconds, int seed)
+    {
+        var random = new Random(seed);
+        float Gauss() => (float)(Math.Sqrt(-2.0 * Math.Log(1.0 - random.NextDouble())) * Math.Cos(2.0 * Math.PI * random.NextDouble()));
+        const int rate = 4, steps = 48;
+        int samples = seconds * rate;
+        var states = new Recording.VehicleState[samples, jets];
+        for (int j = 0; j < jets; j++)
+        {
+            var position = new Vector3(random.Next(-3000, 3000), random.Next(1500, 5000), random.Next(-3000, 3000));
+            Quaternion rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)(random.NextDouble() * 6.28));
+            float speed = 220f;
+            var rates = new float[3];
+            (float limit, float wander)[] axes = [(0.35f, 0.6f), (0.08f, 0.15f), (1.5f, 2.5f)];
+            const float dt = 1f / steps;
+            for (int step = 0; step < seconds * steps; step++)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    rates[i] += Gauss() * axes[i].wander * dt;
+                    rates[i] -= rates[i] * 0.4f * dt;
+                    rates[i] = Math.Clamp(rates[i], -axes[i].limit, axes[i].limit);
+                }
+                speed = Math.Clamp(speed + Gauss() * 15f * dt, 120f, 300f);
+                rotation = Quaternion.Normalize(rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitX, rates[0] * dt));
+                rotation = Quaternion.Normalize(rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitY, rates[1] * dt));
+                rotation = Quaternion.Normalize(rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, rates[2] * dt));
+                position += Vector3.Transform(Vector3.UnitZ, rotation) * speed * dt;
+                if (position.Y < 300f) rates[0] = -0.3f;
+                if (step % (steps / rate) == 0)
+                    states[step / (steps / rate), j] = new Recording.VehicleState(position + new Vector3(Gauss(), Gauss(), Gauss()) * 0.3f, rotation, speed);
+            }
+        }
+
+        var frames = new Recording.Frame[samples];
+        for (int f = 0; f < samples; f++)
+        {
+            var frameStates = new Recording.VehicleState[jets];
+            for (int j = 0; j < jets; j++) frameStates[j] = states[f, j];
+            frames[f] = new Recording.Frame(f / (float)rate, frameStates);
+        }
+
+        return new Recording
+        {
+            ReferenceLatitude = 69.65,
+            ReferenceLongitude = 18.96,
+            SeaLevel = -10,
+            StartUtc = new DateTime(2026, 11, 28, 12, 0, 0, DateTimeKind.Utc),
+            Gravity = new Vector3(0f, -9.81f, 0f),
+            Vehicles = Enumerable.Range(0, jets).Select(j => new Recording.Vehicle("F-16C", "Air+FixedWing", "Blue", $"Viper 1-{j + 1}", $"Pilot {j}")).ToArray(),
+            Frames = frames,
+            Bullets = [],
+            Hits = [],
+            Events = [],
+        };
+    }
+}

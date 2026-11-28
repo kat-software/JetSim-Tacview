@@ -52,7 +52,7 @@ Playing for everyone sends the trimmed recording, compact-encoded, through a syn
 
 - **Never null:** every synced array, here and in the player object slots, starts as an empty array (`new byte[0]`), and clearing one assigns an empty array. A synced array that's null fails to sync. A headless check confirms each one is non-null after Start.
 
-- **The sender:** takes ownership of a manual-sync sharing behaviour, sets the bytes and a share counter, and serializes once. The calculator's "Time Estimation" tab measured one serialization arriving at about 8 KB a second: under 5 KB in 0.1 to 0.5 s, 23 KB (10 minutes of 4 jets) in about 2.5 s, 76 KB in about 9.5 s. So the table shows that it's sending.
+- **The sender:** takes ownership of a manual-sync sharing behaviour, sets the bytes and a share counter, and serializes once. The calculator's "Time Estimation" tab measured one serialization arriving at about 8 KB a second: under 5 KB in 0.1 to 0.5 s, 23 KB in about 2.5 s, so 27 KB (10 minutes of 4 jets) in about 3.4 s, 76 KB in about 9.5 s. So the table shows that it's sending.
 - **Everyone else:** decodes the bytes in `OnDeserialization` when the counter changes, over several frames, then follows the synced clock. Until it's decoded, their table says it's loading.
 - **Late joiners:** receive the last synced bytes automatically, so they see the shared recording too.
 - **Too big:** one manual-sync serialization carries at most 280,496 bytes, less a 12-byte script header (from HappyRobot's [VRChat Data Sizes Calculator](https://docs.google.com/spreadsheets/d/1WXrHxJQW_evivVpajzLnrZnmu0otWxVsBsfUZiQXLFg/edit?usp=drivesdk)). That's about 2 hours of 4 jets, and about 35 s to arrive at the measured rate, so most recordings go in one. A bigger one is sent in chunks, one serialization each, with the chunk index synced. Trimming is the way to make it smaller.
@@ -124,11 +124,41 @@ Sending, saving and exporting a recording all use the compact format. The export
 
 1. **Quantize:** positions to whole metres, quaternion components to steps of 1/256 (about 0.45°, too small to see on the table), speed to 1 m/s. On a 1:2000 table a metre is half a millimetre.
 2. **Drop frames the player can rebuild:** keep a frame only when the Hermite curve through the kept frames would miss it by more than 2 m or 2°. Each vehicle keeps its own frames, with the gaps between them stored as small numbers.
-3. **Predict and bit-pack:** store each value's difference from a constant-velocity guess (`2 * previous - the one before`), so most differences are a few units. Each channel is written in blocks of 16 differences: a 5-bit width, then the 16 values at that width.
+3. **Predict and bit-pack:** store each value's difference from a constant-velocity guess (`2 * previous - the one before`), so most differences are a few units. Each channel is written in blocks of 16 differences: a 6-bit width from 0 to 32, then the 16 values at that width.
+
+The reference implementation is `Compact` in the converter; the Udon writer and reader follow it, and the tests check they agree.
+
+### Layout, version 1
+
+One bit stream, filled from each byte's lowest bit. All values are integers:
+
+- **uint:** 7 bits at a time from the lowest, each group followed by a bit that's 1 if more groups follow.
+- **int:** zigzagged (`(v << 1) ^ (v >> 31)`), then a uint.
+- **text:** a uint byte count, then the UTF-8 bytes, 8 bits each.
+- **channel of n values:** blocks of 16 (the last one shorter): a 6-bit width, then each value zigzagged at that width. A **delta channel** stores each value minus the one before. A **predicted channel** stores each value minus `2 * previous - the one before` (the second value minus the first, the first as it is). Arithmetic wraps like a 32-bit int.
+
+In order:
+
+1. `JSTC` as 4 bytes, then the version as a uint.
+2. Reference latitude and longitude as ints in 1e-7 degrees, sea level as an int in millimetres. The start time as uint Unix seconds and uint milliseconds. Gravity as 3 ints in mm/s².
+3. The vehicle count (uint), then per vehicle 5 texts: type, object type, colour, callsign, and the pilot at the first frame.
+4. The frame count F (uint), then the frame times in milliseconds as a predicted channel.
+5. Per vehicle: the kept frame count K (uint), the kept frames as a channel of gaps (the first frame's index, then each one minus the last kept minus 1), then 8 predicted channels of K values: position x, y, z in metres, rotation x, y, z, w in 1/256 steps with the sign nearest the last kept frame's, and speed in m/s. The first and last frames are always kept.
+6. Bullets, sorted by sample time: the count (uint), then channels of that many values: sample time in ms (delta), sample time minus spawn time in ms, death time minus sample time in ms, ID (delta), position x, y, z in 0.1 m (delta), velocity x, y, z in 0.1 m/s (delta), gravity scale in 0.001 (delta).
+7. Hits, sorted by time: the count, then time in ms (delta), position x, y, z in 0.1 m (delta), radius in 0.1 m.
+8. Events, sorted by time: the count, then per event: the time in ms minus the last event's (int), kind (uint), vehicle (int), other vehicle (int), text.
+
+Reading rebuilds every vehicle on all F frames, exactly as `TV_Player` plays a frame pair: a Hermite curve with Catmull-Rom tangents from the kept frames on either side, and a slerp between the normalized rotations. Speed is a straight line. Frames before the first kept frame or after the last hold.
+
+Writing picks the kept frames in two passes. A greedy pass skips ahead as far as it can, at most 32 frames, with tangents guessed from the recorded neighbours. Then every frame is rebuilt from the kept ones as a reader would, and any frame more than 2 m or 2° from its quantized value is kept, until none is. So the tolerance holds exactly, against the quantized frames; quantizing adds up to 0.87 m and about 0.5° more.
+
+A trimmed recording keeps the frames from the last one at or before the trim start to the first one at or after its end, and its times start at the first kept frame. The start time moves by the same amount. Each vehicle's pilot is the pilot at that frame. A vehicle that's left gets a Left event at 0, and one still destroyed keeps its Destroyed event at its negative time, so it stays hidden until it respawns. Bullets alive in the range and the hits and events in it are kept.
 
 Events are stored as they are. A death is only the Destroyed event: the explosion and the fade-out are worked out from it on playback, so they cost nothing to store.
 
-Measured on simulated dogfights, 10 minutes, 4 jets, 4 frames a second (2,500 samples per jet), with 0.3 m of noise per sample to stand in for network smoothing:
+Measured with the reference writer, on the simulated 10-minute dogfight of 4 jets in the converter tests: **27.0 KB**, with a worst error of 1.98 m and 2.26°. That's more than the estimate below, because the second pass keeps the frames the estimate's guessed tangents got wrong. The real sample log in the tests (2 jets, 28 seconds, 56 bullets, 189 hits) is 1,804 bytes, against 18 KB of export text.
+
+The earlier estimates, on simulated dogfights, 10 minutes, 4 jets, 4 frames a second (2,500 samples per jet), with 0.3 m of noise per sample to stand in for network smoothing:
 
 | Encoding | All flying | Parked for half |
 |---|---|---|
@@ -142,9 +172,9 @@ Measured on simulated dogfights, 10 minutes, 4 jets, 4 frames a second (2,500 sa
 - Bit-packing matches what deflate or LZMA gets from the same differences (within 10%), so VRChat's own compression adds little on top. The format's size is known before saving, which matters because the limit counts VRChat's compressed size and Udon can't predict that.
 - The coarser rotation steps save 12%. They saved 23% with every frame kept, but dropping frames already removes most of the smooth rotation they shrink.
 - These are simulated flights. The noise level decides how many frames step 2 can drop, so check the numbers against a real recording before settling the tolerances.
-- Bullets: keep every Nth one, quantized like the aircraft. Hits and events go in as they are.
+- Bullets: the recorder already keeps every Nth one. They're quantized to 0.1 m and 0.1 m/s. Hits and events go in as they are.
 
-Choosing the frames to drop costs too much to run over a whole recording in Udon: each candidate gap checks every frame inside it. The recorder decides as it captures instead, checking whether the newest frame lets it drop the one before. That's a few Hermite checks per vehicle per capture, at 4 captures a second.
+Choosing the frames to drop could cost too much to run over a whole recording in Udon: the greedy pass checks every frame inside each candidate gap. If it does, the recorder can run the greedy pass as it captures, checking whether the newest frame lets it drop the one before, and leave only the linear second pass to the writer. Measure the Udon writer before deciding.
 
 ## Saved recordings
 
@@ -172,7 +202,7 @@ Both stores are shared with everything else the world saves, so the world creato
 - When a recording doesn't fit, the save panel shows its size and the space left, and offers to trim it or to overwrite older recordings.
 - Overwriting a slot with an empty array frees its space, since keys can't be deleted. Never write null.
 
-At about 23 KB per 10 minutes of 4 jets, 50 KB holds about 21 minutes of flying, and 200,000 bytes about 85 minutes.
+At about 27 KB per 10 minutes of 4 jets, 50 KB holds about 18 minutes of flying, and 200,000 bytes about 74 minutes.
 
 ### Trimming
 
@@ -201,7 +231,7 @@ Any player can copy a recording into their own storage:
 A button on the table exports the recording on the table to the log, for the converter to turn into a `.acmi` file, the same as the live export:
 
 - **Your own recording, in the preview:** the export that exists now, from the recorder's full-rate arrays, cut to the trim handles.
-- **A shared, saved or loaded recording:** the compact bytes, base64 encoded, in the same chunked log lines with a new header, such as `JSTVC 1`. At 23 KB per 10 minutes of 4 jets that's about 31 KB of text, a fraction of the text export, so it takes a few frames instead of seconds.
+- **A shared, saved or loaded recording:** the compact bytes, base64 encoded, in the same chunked log lines with a new header, such as `JSTVC 1`. At 27 KB per 10 minutes of 4 jets that's about 36 KB of text, a fraction of the text export, so it takes a few frames instead of seconds.
 - The converter decodes the compact format itself, a C# port of the Udon reader, and rebuilds the dropped frames with the same Hermite curve as the table. Its tests check that the C# and Udon readers give the same frames.
 - Tacview gets the compact recording's accuracy: within 2 m and about 0.5° of the original.
 

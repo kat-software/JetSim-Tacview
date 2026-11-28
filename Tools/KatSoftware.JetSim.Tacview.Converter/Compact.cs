@@ -1,0 +1,590 @@
+using System.Numerics;
+using System.Text;
+
+namespace KatSoftware.JetSim.Tacview.Converter;
+
+/// <summary>
+/// The compact recording format: what's shared over the network, saved to persistence and exported for old recordings.
+/// This is the reference implementation. TV_CompactWriter and TV_CompactReader in Udon follow it, and the tests check
+/// that they agree. See Docs/Playback.md, "Compact format", for the layout.
+/// </summary>
+/// <remarks>
+/// Everything is integers in one bit stream. Each vehicle keeps only the frames the reader can't rebuild within the
+/// tolerances, and the reader rebuilds the rest with the same Hermite curve as TV_Player, so readers get a full frame
+/// grid back.
+/// </remarks>
+public static class Compact
+{
+    public const int Version = 1;
+    public const float PositionTolerance = 2f; // Metres.
+    public const float RotationTolerance = 2f; // Degrees.
+    public const int MaxGap = 32; // Frames between kept frames, at most.
+    public const float RotationScale = 256f;
+    private const int _BLOCK = 16;
+    private const int _WIDTH_BITS = 6;
+    private static readonly byte[] _magic = "JSTC"u8.ToArray();
+
+    #region ENCODING
+
+    /// <summary>Encodes the part of a recording between two times. Frames bracketing the range are kept, and times start at the first one.</summary>
+    public static byte[] Encode(Recording recording, float trimStart = 0f, float trimEnd = float.PositiveInfinity)
+    {
+        Recording.Frame[] allFrames = recording.Frames;
+        int first = 0;
+        while (first + 1 < allFrames.Length && allFrames[first + 1].Time <= trimStart) first++;
+        int last = allFrames.Length - 1;
+        while (last - 1 > first && allFrames[last - 1].Time >= trimEnd) last--;
+        float shift = allFrames.Length > 0 ? allFrames[first].Time : 0f;
+        Recording.Frame[] frames = allFrames[first..(last + 1)];
+        int n = recording.Vehicles.Length;
+        int frameCount = frames.Length;
+
+        var w = new BitWriter();
+        foreach (byte b in _magic) w.Bits(b, 8);
+        w.UInt(Version);
+
+        // Reference point and start time, in whole units so nothing needs float bits.
+        w.Int((int)Math.Round(recording.ReferenceLatitude * 1e7));
+        w.Int((int)Math.Round(recording.ReferenceLongitude * 1e7));
+        w.Int((int)Math.Round(recording.SeaLevel * 1000));
+        DateTime start = recording.StartUtc.AddSeconds(shift);
+        long startMs = (long)Math.Round((start - DateTime.UnixEpoch).TotalMilliseconds);
+        w.UInt((int)(startMs / 1000));
+        w.UInt((int)(startMs % 1000));
+        w.Int(Mm(recording.Gravity.X));
+        w.Int(Mm(recording.Gravity.Y));
+        w.Int(Mm(recording.Gravity.Z));
+
+        // Vehicles, with each one's pilot as of the first frame.
+        w.UInt(n);
+        for (int v = 0; v < n; v++)
+        {
+            Recording.Vehicle vehicle = recording.Vehicles[v];
+            w.Text(vehicle.Name);
+            w.Text(vehicle.ObjectType);
+            w.Text(vehicle.Color);
+            w.Text(vehicle.Callsign);
+            w.Text(PilotAt(recording, v, shift));
+        }
+
+        // Frame times.
+        var times = new int[frameCount];
+        for (int f = 0; f < frameCount; f++) times[f] = Ms(frames[f].Time - shift);
+        w.UInt(frameCount);
+        w.PredictedChannel(times, frameCount);
+
+        // Each vehicle's kept frames, then its values on them.
+        for (int v = 0; v < n; v++)
+        {
+            Quantized q = Quantize(frames, v);
+            int[] kept = Keep(q, times);
+            w.UInt(kept.Length);
+            var gaps = new int[kept.Length];
+            for (int k = 0; k < kept.Length; k++) gaps[k] = k == 0 ? kept[0] : kept[k] - kept[k - 1] - 1;
+            w.Channel(gaps, gaps.Length);
+            for (int c = 0; c < Quantized.Channels; c++)
+            {
+                var values = new int[kept.Length];
+                for (int k = 0; k < kept.Length; k++) values[k] = q.Values[c][kept[k]];
+                w.PredictedChannel(values, values.Length);
+            }
+        }
+
+        // Bullets alive in the range, sorted by their sample time.
+        float end = frames.Length > 0 ? frames[^1].Time : 0f;
+        Recording.Bullet[] bullets = recording.Bullets.Where(b => b.DeathTime >= shift && b.SpawnTime <= end).OrderBy(b => b.SampleTime).ToArray();
+        w.UInt(bullets.Length);
+        int bulletCount = bullets.Length;
+        w.DeltaChannel(bullets.Select(b => Ms(b.SampleTime - shift)).ToArray(), bulletCount);
+        w.Channel(bullets.Select(b => Ms(b.SampleTime - b.SpawnTime)).ToArray(), bulletCount);
+        w.Channel(bullets.Select(b => Ms(b.DeathTime - b.SampleTime)).ToArray(), bulletCount);
+        w.DeltaChannel(bullets.Select(b => (int)b.Id).ToArray(), bulletCount);
+        w.DeltaChannel(bullets.Select(b => Dm(b.Position.X)).ToArray(), bulletCount);
+        w.DeltaChannel(bullets.Select(b => Dm(b.Position.Y)).ToArray(), bulletCount);
+        w.DeltaChannel(bullets.Select(b => Dm(b.Position.Z)).ToArray(), bulletCount);
+        w.DeltaChannel(bullets.Select(b => Dm(b.Velocity.X)).ToArray(), bulletCount);
+        w.DeltaChannel(bullets.Select(b => Dm(b.Velocity.Y)).ToArray(), bulletCount);
+        w.DeltaChannel(bullets.Select(b => Dm(b.Velocity.Z)).ToArray(), bulletCount);
+        w.DeltaChannel(bullets.Select(b => Mm(b.GravityScale)).ToArray(), bulletCount);
+
+        // Hits in the range.
+        Recording.Hit[] hits = recording.Hits.Where(h => h.Time >= shift && h.Time <= end).OrderBy(h => h.Time).ToArray();
+        w.UInt(hits.Length);
+        w.DeltaChannel(hits.Select(h => Ms(h.Time - shift)).ToArray(), hits.Length);
+        w.DeltaChannel(hits.Select(h => Dm(h.Position.X)).ToArray(), hits.Length);
+        w.DeltaChannel(hits.Select(h => Dm(h.Position.Y)).ToArray(), hits.Length);
+        w.DeltaChannel(hits.Select(h => Dm(h.Position.Z)).ToArray(), hits.Length);
+        w.Channel(hits.Select(h => Dm(h.Radius)).ToArray(), hits.Length);
+
+        // Events in the range, plus what the range starts with.
+        List<Recording.VehicleEvent> events = EventsFrom(recording, shift, end);
+        w.UInt(events.Count);
+        int lastTime = 0;
+        foreach (Recording.VehicleEvent e in events)
+        {
+            int time = Ms(e.Time - shift);
+            w.Int(time - lastTime);
+            lastTime = time;
+            w.UInt((int)e.Kind);
+            w.Int(e.Vehicle);
+            w.Int(e.Other);
+            w.Text(e.Text);
+        }
+
+        return w.ToArray();
+    }
+
+    /// <summary>The quantized values of one vehicle on every frame, by channel.</summary>
+    private sealed class Quantized
+    {
+        public const int Channels = 8; // Position x, y, z; rotation x, y, z, w; speed.
+        public readonly int[][] Values;
+
+        public Quantized(int frameCount)
+        {
+            Values = new int[Channels][];
+            for (int c = 0; c < Channels; c++) Values[c] = new int[frameCount];
+        }
+
+        public Vector3 Position(int f) => new(Values[0][f], Values[1][f], Values[2][f]);
+        public Quaternion Rotation(int f) => Quaternion.Normalize(new Quaternion(Values[3][f], Values[4][f], Values[5][f], Values[6][f]));
+    }
+
+    private static Quantized Quantize(Recording.Frame[] frames, int vehicle)
+    {
+        var q = new Quantized(frames.Length);
+        Quaternion previous = Quaternion.Identity;
+        for (int f = 0; f < frames.Length; f++)
+        {
+            Recording.VehicleState state = frames[f].States[vehicle];
+            q.Values[0][f] = (int)MathF.Round(state.Position.X);
+            q.Values[1][f] = (int)MathF.Round(state.Position.Y);
+            q.Values[2][f] = (int)MathF.Round(state.Position.Z);
+
+            // The sign nearest the last frame's, so the components move smoothly and predict well.
+            Quaternion rotation = state.Rotation;
+            if (f > 0 && Quaternion.Dot(rotation, previous) < 0f) rotation = -rotation;
+            previous = rotation;
+            q.Values[3][f] = (int)MathF.Round(rotation.X * RotationScale);
+            q.Values[4][f] = (int)MathF.Round(rotation.Y * RotationScale);
+            q.Values[5][f] = (int)MathF.Round(rotation.Z * RotationScale);
+            q.Values[6][f] = (int)MathF.Round(rotation.W * RotationScale);
+            q.Values[7][f] = (int)MathF.Round(state.TrueAirSpeed);
+        }
+        return q;
+    }
+
+    /// <summary>
+    /// Picks the frames to keep. A greedy pass skips as far ahead as it can, guessing the tangents. Then the frames are
+    /// rebuilt from the kept ones exactly as a reader would, and any frame still out of tolerance is kept, until none is.
+    /// The tolerances compare the rebuilt frames with the quantized ones.
+    /// </summary>
+    private static int[] Keep(Quantized q, int[] times)
+    {
+        int count = times.Length;
+        if (count <= 2) return Enumerable.Range(0, count).ToArray();
+
+        var keep = new bool[count];
+        keep[0] = true;
+        keep[count - 1] = true;
+        int a = 0;
+        while (a < count - 1)
+        {
+            int b = a + 1;
+            while (b + 1 < count && b + 1 - a <= MaxGap && Fits(q, times, a, b + 1)) b++;
+            keep[b] = true;
+            a = b;
+        }
+
+        // Rebuilding can still miss, since the tangents depend on frames kept after the guess.
+        for (int pass = 0; pass < 16; pass++)
+        {
+            int[] kept = Indices(keep);
+            bool added = false;
+            Rebuild(kept, times, k => q.Position(kept[k]), k => q.Rotation(kept[k]), (f, position, rotation) =>
+            {
+                if (keep[f]) return;
+                if (Vector3.Distance(position, q.Position(f)) > PositionTolerance || Angle(rotation, q.Rotation(f)) > RotationTolerance)
+                {
+                    keep[f] = true;
+                    added = true;
+                }
+            });
+            if (!added) break;
+        }
+        return Indices(keep);
+    }
+
+    /// <summary>Whether skipping from frame a to frame b keeps every frame between within tolerance, with guessed tangents.</summary>
+    private static bool Fits(Quantized q, int[] times, int a, int b)
+    {
+        int before = Math.Max(a - 1, 0);
+        int after = Math.Min(b + 1, times.Length - 1);
+        Vector3 p0 = q.Position(a), p1 = q.Position(b);
+        float length = times[b] - times[a];
+        Vector3 m0 = Tangent(q.Position(before), p1, times[before], times[b], length);
+        Vector3 m1 = Tangent(p0, q.Position(after), times[a], times[after], length);
+        Quaternion q0 = q.Rotation(a), q1 = q.Rotation(b);
+        for (int f = a + 1; f < b; f++)
+        {
+            float s = (times[f] - times[a]) / length;
+            if (Vector3.Distance(Hermite(p0, p1, m0, m1, s), q.Position(f)) > PositionTolerance) return false;
+            if (Angle(Quaternion.Slerp(q0, q1, s), q.Rotation(f)) > RotationTolerance) return false;
+        }
+        return true;
+    }
+
+    private static int[] Indices(bool[] keep) => Enumerable.Range(0, keep.Length).Where(f => keep[f]).ToArray();
+
+    #endregion // ENCODING
+
+    #region DECODING
+
+    /// <summary>Decodes a compact recording, rebuilding every vehicle's frames on the full frame grid.</summary>
+    public static Recording Decode(byte[] data)
+    {
+        var r = new BitReader(data);
+        foreach (byte b in _magic)
+            if (r.Bits(8) != b) throw new FormatException("Not a compact recording.");
+        int version = r.UInt();
+        if (version != Version) throw new FormatException($"Unsupported compact version {version}. This converter reads version {Version}.");
+
+        double latitude = r.Int() / 1e7;
+        double longitude = r.Int() / 1e7;
+        double seaLevel = r.Int() / 1000.0;
+        long startMs = r.UInt() * 1000L + r.UInt();
+        DateTime start = DateTime.UnixEpoch.AddMilliseconds(startMs);
+        var gravity = new Vector3(r.Int() / 1000f, r.Int() / 1000f, r.Int() / 1000f);
+
+        var vehicles = new Recording.Vehicle[r.UInt()];
+        for (int v = 0; v < vehicles.Length; v++)
+            vehicles[v] = new Recording.Vehicle(r.Text(), r.Text(), r.Text(), r.Text(), r.Text());
+
+        int frameCount = r.UInt();
+        int[] times = r.PredictedChannel(frameCount);
+        var states = new Recording.VehicleState[frameCount, vehicles.Length];
+        for (int v = 0; v < vehicles.Length; v++)
+        {
+            int keptCount = r.UInt();
+            int[] gaps = r.Channel(keptCount);
+            var kept = new int[keptCount];
+            for (int k = 0; k < keptCount; k++) kept[k] = k == 0 ? gaps[0] : kept[k - 1] + gaps[k] + 1;
+            var channels = new int[Quantized.Channels][];
+            for (int c = 0; c < Quantized.Channels; c++) channels[c] = r.PredictedChannel(keptCount);
+
+            Vector3 Position(int k) => new(channels[0][k], channels[1][k], channels[2][k]);
+            Quaternion Rotation(int k) => Quaternion.Normalize(new Quaternion(channels[3][k], channels[4][k], channels[5][k], channels[6][k]));
+            int vehicle = v;
+            Rebuild(kept, times, Position, Rotation, (f, position, rotation) =>
+            {
+                // Speed is only for Tacview, so it's a straight line between kept frames.
+                int k = Array.BinarySearch(kept, f);
+                float speed;
+                if (k >= 0) speed = channels[7][k];
+                else
+                {
+                    int after = ~k;
+                    if (after == 0) speed = channels[7][0];
+                    else if (after == keptCount) speed = channels[7][keptCount - 1];
+                    else
+                    {
+                        float s = (float)(times[f] - times[kept[after - 1]]) / (times[kept[after]] - times[kept[after - 1]]);
+                        speed = channels[7][after - 1] + (channels[7][after] - channels[7][after - 1]) * s;
+                    }
+                }
+                states[f, vehicle] = new Recording.VehicleState(position, rotation, speed);
+            });
+        }
+
+        var frames = new Recording.Frame[frameCount];
+        for (int f = 0; f < frameCount; f++)
+        {
+            var frameStates = new Recording.VehicleState[vehicles.Length];
+            for (int v = 0; v < vehicles.Length; v++) frameStates[v] = states[f, v];
+            frames[f] = new Recording.Frame(times[f] / 1000f, frameStates);
+        }
+
+        int bulletCount = r.UInt();
+        int[] sample = r.DeltaChannel(bulletCount), sinceSpawn = r.Channel(bulletCount), untilDeath = r.Channel(bulletCount), ids = r.DeltaChannel(bulletCount);
+        int[] px = r.DeltaChannel(bulletCount), py = r.DeltaChannel(bulletCount), pz = r.DeltaChannel(bulletCount);
+        int[] vx = r.DeltaChannel(bulletCount), vy = r.DeltaChannel(bulletCount), vz = r.DeltaChannel(bulletCount);
+        int[] gravityScales = r.DeltaChannel(bulletCount);
+        var bullets = new Recording.Bullet[bulletCount];
+        for (int i = 0; i < bulletCount; i++)
+            bullets[i] = new Recording.Bullet(sample[i] / 1000f, (sample[i] - sinceSpawn[i]) / 1000f, (sample[i] + untilDeath[i]) / 1000f, (uint)ids[i],
+                new Vector3(px[i], py[i], pz[i]) / 10f, new Vector3(vx[i], vy[i], vz[i]) / 10f, gravityScales[i] / 1000f);
+
+        int hitCount = r.UInt();
+        int[] ht = r.DeltaChannel(hitCount), hx = r.DeltaChannel(hitCount), hy = r.DeltaChannel(hitCount), hz = r.DeltaChannel(hitCount), radii = r.Channel(hitCount);
+        var hits = new Recording.Hit[hitCount];
+        for (int i = 0; i < hitCount; i++) hits[i] = new Recording.Hit(ht[i] / 1000f, new Vector3(hx[i], hy[i], hz[i]) / 10f, radii[i] / 10f);
+
+        var events = new Recording.VehicleEvent[r.UInt()];
+        int time = 0;
+        for (int i = 0; i < events.Length; i++)
+        {
+            time += r.Int();
+            events[i] = new Recording.VehicleEvent(time / 1000f, (Recording.EventKind)r.UInt(), r.Int(), r.Int(), r.Text());
+        }
+
+        return new Recording
+        {
+            ReferenceLatitude = latitude,
+            ReferenceLongitude = longitude,
+            SeaLevel = seaLevel,
+            StartUtc = start,
+            Gravity = gravity,
+            Vehicles = vehicles,
+            Frames = frames,
+            Bullets = bullets,
+            Hits = hits,
+            Events = events,
+        };
+    }
+
+    #endregion // DECODING
+
+    #region CURVE
+
+    /// <summary>
+    /// Rebuilds every frame from the kept ones, the way TV_Player plays frame pairs: a Hermite curve with Catmull-Rom
+    /// tangents from the kept frames on either side, and a slerp between rotations. Frames outside the kept ones hold.
+    /// </summary>
+    private static void Rebuild(int[] kept, int[] times, Func<int, Vector3> position, Func<int, Quaternion> rotation, Action<int, Vector3, Quaternion> frame)
+    {
+        int last = kept.Length - 1;
+        for (int f = 0; f <= kept[0]; f++) frame(f, position(0), rotation(0));
+        for (int k = 0; k < last; k++)
+        {
+            int before = Math.Max(k - 1, 0), after = Math.Min(k + 2, last);
+            int t0 = times[kept[k]], t1 = times[kept[k + 1]];
+            float length = t1 - t0;
+            Vector3 p0 = position(k), p1 = position(k + 1);
+            Vector3 m0 = Tangent(position(before), p1, times[kept[before]], t1, length);
+            Vector3 m1 = Tangent(p0, position(after), t0, times[kept[after]], length);
+            Quaternion q0 = rotation(k), q1 = rotation(k + 1);
+            for (int f = kept[k] + 1; f <= kept[k + 1]; f++)
+            {
+                float s = length > 0f ? (times[f] - t0) / length : 0f;
+                frame(f, f == kept[k + 1] ? p1 : Hermite(p0, p1, m0, m1, s), f == kept[k + 1] ? q1 : Quaternion.Slerp(q0, q1, s));
+            }
+        }
+        for (int f = kept[last] + 1; f < times.Length; f++) frame(f, position(last), rotation(last));
+    }
+
+    /// <summary>A Catmull-Rom tangent through two points, scaled to a pair's length.</summary>
+    private static Vector3 Tangent(Vector3 from, Vector3 to, float fromTime, float toTime, float pairLength)
+    {
+        float span = toTime - fromTime;
+        return span > 0f ? (to - from) * (pairLength / span) : Vector3.Zero;
+    }
+
+    private static Vector3 Hermite(Vector3 p0, Vector3 p1, Vector3 m0, Vector3 m1, float s)
+    {
+        float s2 = s * s, s3 = s2 * s;
+        return (2f * s3 - 3f * s2 + 1f) * p0 + (s3 - 2f * s2 + s) * m0 + (3f * s2 - 2f * s3) * p1 + (s3 - s2) * m1;
+    }
+
+    private static float Angle(Quaternion a, Quaternion b) => 2f * MathF.Acos(Math.Min(1f, MathF.Abs(Quaternion.Dot(a, b)))) * (180f / MathF.PI);
+
+    #endregion // CURVE
+
+    #region EVENTS
+
+    /// <summary>The pilot at a time: the last pilot event up to then, or the one the recording started with.</summary>
+    private static string PilotAt(Recording recording, int vehicle, float time)
+    {
+        string pilot = recording.Vehicles[vehicle].Pilot;
+        foreach (Recording.VehicleEvent e in recording.Events)
+            if (e.Kind == Recording.EventKind.Pilot && e.Vehicle == vehicle && e.Time <= time) pilot = e.Text;
+        return pilot;
+    }
+
+    /// <summary>
+    /// The events between two times, plus the state the range starts in: a vehicle that's left is left at the start,
+    /// and one that's still destroyed keeps its Destroyed event, before the start, so it stays hidden until it respawns.
+    /// Pilots at the start go in the vehicle list instead.
+    /// </summary>
+    private static List<Recording.VehicleEvent> EventsFrom(Recording recording, float start, float end)
+    {
+        var events = new List<Recording.VehicleEvent>();
+        for (int v = 0; v < recording.Vehicles.Length; v++)
+        {
+            Recording.VehicleEvent? presence = null, death = null;
+            foreach (Recording.VehicleEvent e in recording.Events)
+            {
+                if (e.Vehicle != v || e.Time > start) continue;
+                if (e.Kind is Recording.EventKind.Left or Recording.EventKind.Returned) presence = e;
+                if (e.Kind == Recording.EventKind.Destroyed) death = e;
+                if (e.Kind is Recording.EventKind.Respawned or Recording.EventKind.Returned) death = null;
+            }
+            if (presence?.Kind == Recording.EventKind.Left) events.Add(presence with { Time = start });
+            if (death != null) events.Add(death);
+        }
+
+        events.AddRange(recording.Events.Where(e => e.Time > start && e.Time <= end));
+        return events.OrderBy(e => e.Time).ToList();
+    }
+
+    #endregion // EVENTS
+
+    #region UNITS
+
+    private static int Ms(float seconds) => (int)MathF.Round(seconds * 1000f);
+    private static int Mm(float units) => (int)MathF.Round(units * 1000f);
+    private static int Dm(float metres) => (int)MathF.Round(metres * 10f);
+
+    #endregion // UNITS
+
+    #region BITS
+
+    /// <summary>Writes bits from the lowest up, into bytes from the first.</summary>
+    public sealed class BitWriter
+    {
+        private readonly List<byte> _bytes = [];
+        private uint _acc;
+        private int _count;
+
+        public void Bits(uint value, int width)
+        {
+            for (int i = 0; i < width; i++)
+            {
+                _acc |= ((value >> i) & 1u) << _count;
+                if (++_count == 8)
+                {
+                    _bytes.Add((byte)_acc);
+                    _acc = 0;
+                    _count = 0;
+                }
+            }
+        }
+
+        /// <summary>7 bits at a time, with a continue bit after each group.</summary>
+        public void UInt(int value)
+        {
+            if (value < 0) throw new ArgumentOutOfRangeException(nameof(value));
+            uint v = (uint)value;
+            do
+            {
+                Bits(v & 127u, 7);
+                v >>= 7;
+                Bits(v != 0 ? 1u : 0u, 1);
+            } while (v != 0);
+        }
+
+        public void Int(int value) => UInt((int)Zigzag(value));
+
+        public void Text(string text)
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(text);
+            UInt(utf8.Length);
+            foreach (byte b in utf8) Bits(b, 8);
+        }
+
+        /// <summary>Blocks of 16 values: a 6-bit width from 0 to 32, then each value zigzagged at that width.</summary>
+        public void Channel(int[] values, int count)
+        {
+            for (int start = 0; start < count; start += _BLOCK)
+            {
+                int end = Math.Min(start + _BLOCK, count);
+                uint widest = 0;
+                for (int i = start; i < end; i++) widest |= Zigzag(values[i]);
+                int width = 32 - System.Numerics.BitOperations.LeadingZeroCount(widest);
+                Bits((uint)width, _WIDTH_BITS);
+                for (int i = start; i < end; i++) Bits(Zigzag(values[i]), width);
+            }
+        }
+
+        /// <summary>Each value as its difference from the one before.</summary>
+        public void DeltaChannel(int[] values, int count)
+        {
+            var residuals = new int[count];
+            for (int i = 0; i < count; i++) residuals[i] = values[i] - (i > 0 ? values[i - 1] : 0);
+            Channel(residuals, count);
+        }
+
+        /// <summary>Each value as its difference from a straight line through the two before it.</summary>
+        public void PredictedChannel(int[] values, int count)
+        {
+            var residuals = new int[count];
+            for (int i = 0; i < count; i++) residuals[i] = values[i] - Predict(values, i);
+            Channel(residuals, count);
+        }
+
+        public byte[] ToArray()
+        {
+            var bytes = new List<byte>(_bytes);
+            if (_count > 0) bytes.Add((byte)_acc);
+            return bytes.ToArray();
+        }
+    }
+
+    public sealed class BitReader(byte[] data)
+    {
+        private int _bit;
+
+        public uint Bits(int width)
+        {
+            uint value = 0;
+            for (int i = 0; i < width; i++, _bit++)
+            {
+                if (_bit >> 3 >= data.Length) throw new FormatException("The compact recording ended early.");
+                value |= (uint)((data[_bit >> 3] >> (_bit & 7)) & 1) << i;
+            }
+            return value;
+        }
+
+        public int UInt()
+        {
+            uint value = 0;
+            for (int shift = 0; ; shift += 7)
+            {
+                value |= Bits(7) << shift;
+                if (Bits(1) == 0) return (int)value;
+            }
+        }
+
+        public int Int() => Unzigzag((uint)UInt());
+
+        public string Text()
+        {
+            var utf8 = new byte[UInt()];
+            for (int i = 0; i < utf8.Length; i++) utf8[i] = (byte)Bits(8);
+            return Encoding.UTF8.GetString(utf8);
+        }
+
+        public int[] Channel(int count)
+        {
+            var values = new int[count];
+            for (int start = 0; start < count; start += _BLOCK)
+            {
+                int width = (int)Bits(_WIDTH_BITS);
+                int end = Math.Min(start + _BLOCK, count);
+                for (int i = start; i < end; i++) values[i] = Unzigzag(Bits(width));
+            }
+            return values;
+        }
+
+        public int[] DeltaChannel(int count)
+        {
+            int[] values = Channel(count);
+            for (int i = 1; i < count; i++) values[i] += values[i - 1];
+            return values;
+        }
+
+        public int[] PredictedChannel(int count)
+        {
+            int[] values = Channel(count);
+            for (int i = 0; i < count; i++) values[i] += Predict(values, i);
+            return values;
+        }
+    }
+
+    /// <summary>A straight line through the two values before, or the one before, or 0.</summary>
+    private static int Predict(int[] values, int i) => unchecked(i >= 2 ? 2 * values[i - 1] - values[i - 2] : i == 1 ? values[0] : 0);
+
+    private static uint Zigzag(int value) => (uint)((value << 1) ^ (value >> 31));
+    private static int Unzigzag(uint value) => (int)(value >> 1) ^ -(int)(value & 1);
+
+    #endregion // BITS
+}
