@@ -1,0 +1,341 @@
+
+using TMPro;
+using UdonSharp;
+using UnityEngine;
+using UnityEngine.UI;
+using VRC.SDKBase;
+
+namespace KatSoftware.JetSim.Tacview.Runtime
+{
+    /// <summary>
+    /// Synced controls for a TV_Player: show or hide the recording, play, pause, scrub, speed, and a lock.
+    /// </summary>
+    /// <remarks>
+    /// The state is synced as the recording time at a server timestamp, plus whether it's playing and how fast, so each
+    /// client works out the current time itself and nothing streams while it plays. Clients check every few seconds that
+    /// their player hasn't drifted from that.
+    /// Locked, only the instance owner, the master and the allow list can use the controls. Ownership requests from anyone
+    /// else are refused, so a locked state can't be taken over.
+    /// </remarks>
+    [AddComponentMenu("KatSoftware/JetSim/Tacview/Playback Controls")]
+    [DisallowMultipleComponent]
+    [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
+    public partial class TV_PlaybackControls : UdonSharpBehaviour
+    {
+        #region PRIVATE FIELDS
+
+        [SerializeField] private TV_Player player;
+
+        [Header("Lock")]
+        [Tooltip("Whether the controls start locked.")]
+        [SerializeField] private bool startLocked;
+        [Tooltip("Display names that can use the controls while they're locked, besides the instance owner and the master.")]
+        [SerializeField] private string[] allowList = new string[0];
+
+        [Header("UI (all optional)")]
+        [Tooltip("The timeline, from 0 to 1. Point its On Value Changed at _OnTimelineChanged.")]
+        [SerializeField] private Slider timeline;
+        [SerializeField] private TextMeshProUGUI timeText;
+        [SerializeField] private TextMeshProUGUI speedText;
+        [Tooltip("Greyed out for players who can't use the controls while they're locked.")]
+        [SerializeField] private Selectable[] lockedSelectables = new Selectable[0];
+        [Tooltip("Shown while locked.")]
+        [SerializeField] private GameObject lockedIndicator;
+        [Tooltip("Shown while unlocked.")]
+        [SerializeField] private GameObject unlockedIndicator;
+
+        private const float _MIN_SPEED = 0.25f;
+        private const float _MAX_SPEED = 8f;
+        private const float _DRIFT_CHECK_INTERVAL = 2f;
+        private const float _MAX_DRIFT = 0.25f; // Seconds of recording time before a client seeks back into step.
+
+        private VRCPlayerApi _localPlayer;
+        private int _loadedCount; // The load the player last did, to catch new ones.
+        private float _driftTimer;
+
+        #endregion // PRIVATE FIELDS
+
+        #region SYNCED FIELDS
+
+        /// <remarks>UdonSynced</remarks>
+        [UdonSynced] private bool _syncedShown;
+        /// <remarks>UdonSynced. Goes up each time someone loads the recording, so everyone reloads it.</remarks>
+        [UdonSynced] private int _syncedLoadCount;
+        /// <remarks>UdonSynced</remarks>
+        [UdonSynced] private bool _syncedPlaying;
+        /// <remarks>UdonSynced</remarks>
+        [UdonSynced] private float _syncedSpeed = 1f;
+        /// <remarks>UdonSynced. The recording time at <see cref="_syncedAnchorServerMs"/>.</remarks>
+        [UdonSynced] private float _syncedAnchorTime;
+        /// <remarks>UdonSynced. Networking.GetServerTimeInMilliseconds when the anchor time was set.</remarks>
+        [UdonSynced] private int _syncedAnchorServerMs;
+        /// <remarks>UdonSynced</remarks>
+        [UdonSynced] private bool _syncedLocked;
+
+        #endregion // SYNCED FIELDS
+
+        ////////////////
+
+        #region UNITY
+
+        private void Start()
+        {
+            _localPlayer = Networking.LocalPlayer;
+            if (Networking.IsOwner(gameObject))
+            {
+                _syncedLocked = startLocked;
+                RequestSerialization();
+            }
+            ApplyState();
+        }
+
+        /// <summary>Runs while the player plays: moves the timeline and keeps the player in step with the synced clock.</summary>
+        private void Update()
+        {
+            if (!player.IsPlaying)
+            {
+                UpdateTimeUI();
+                enabled = false;
+                return;
+            }
+
+            UpdateTimeUI();
+
+            _driftTimer += Time.deltaTime;
+            if (_driftTimer < _DRIFT_CHECK_INTERVAL) return;
+            _driftTimer = 0f;
+            float expected = ExpectedTime();
+            if (Mathf.Abs(player.CurrentTime - expected) > _MAX_DRIFT) player.Seek(expected);
+        }
+
+        #endregion // UNITY
+
+        #region NETWORKING OVERRIDES
+
+        public override void OnDeserialization() => ApplyState();
+
+        public override bool OnOwnershipRequest(VRCPlayerApi requestingPlayer, VRCPlayerApi requestedOwner)
+        {
+            return !_syncedLocked || IsPrivileged(requestingPlayer);
+        }
+
+        // The master or the instance owner may have changed, which changes who can use locked controls.
+        public override void OnPlayerLeft(VRCPlayerApi _) => UpdatePermissionUI();
+        public override void OnPlayerJoined(VRCPlayerApi _) => UpdatePermissionUI();
+
+        #endregion // NETWORKING OVERRIDES
+
+        #region ACTIONS
+
+        private void Show_Internal()
+        {
+            if (!CanControl()) return;
+            _syncedShown = true;
+            _syncedLoadCount++;
+            _syncedPlaying = false;
+            SetAnchor(0f);
+            Commit();
+        }
+
+        private void Hide_Internal()
+        {
+            if (!CanControl()) return;
+            _syncedShown = false;
+            _syncedPlaying = false;
+            Commit();
+        }
+
+        private void TogglePlay_Internal()
+        {
+            if (!CanControl() || !_syncedShown) return;
+            SettleEnd();
+
+            float time = ExpectedTime();
+            if (_syncedPlaying)
+            {
+                SetAnchor(time);
+                _syncedPlaying = false;
+            }
+            else
+            {
+                SetAnchor(time >= player.Duration ? 0f : time);
+                _syncedPlaying = true;
+            }
+            Commit();
+        }
+
+        private void Seek_Internal(float time)
+        {
+            if (!CanControl() || !_syncedShown) return;
+            SettleEnd();
+            SetAnchor(Mathf.Clamp(time, 0f, player.Duration));
+            Commit();
+        }
+
+        private void SetSpeed_Internal(float speed)
+        {
+            if (!CanControl()) return;
+            SettleEnd();
+            SetAnchor(ExpectedTime());
+            _syncedSpeed = Mathf.Clamp(speed, _MIN_SPEED, _MAX_SPEED);
+            Commit();
+        }
+
+        private void SetLocked_Internal(bool locked)
+        {
+            if (!IsPrivileged(_localPlayer)) return;
+            _syncedLocked = locked;
+            Commit();
+        }
+
+        /// <summary>
+        /// A replay that ran to the end has stopped, though the synced state still says playing.
+        /// Settle that first, so scrubbing back afterwards doesn't start it again.
+        /// </summary>
+        private void SettleEnd()
+        {
+            if (!_syncedPlaying || !player.IsLoaded || ExpectedTime() < player.Duration) return;
+            SetAnchor(player.Duration);
+            _syncedPlaying = false;
+        }
+
+        /// <summary>Takes ownership if needed, sends the state, and applies it here.</summary>
+        private void Commit()
+        {
+            if (!Networking.IsOwner(gameObject)) Networking.SetOwner(_localPlayer, gameObject);
+            RequestSerialization();
+            ApplyState();
+        }
+
+        private void SetAnchor(float time)
+        {
+            _syncedAnchorTime = time;
+            _syncedAnchorServerMs = Networking.GetServerTimeInMilliseconds();
+        }
+
+        #endregion // ACTIONS
+
+        #region STATE
+
+        /// <summary>Where the replay should be now, from the synced anchor.</summary>
+        private float ExpectedTime()
+        {
+            float time = _syncedAnchorTime;
+            if (_syncedPlaying)
+            {
+                int elapsedMs = Networking.GetServerTimeInMilliseconds() - _syncedAnchorServerMs;
+                time += elapsedMs * 0.001f * _syncedSpeed;
+            }
+            return Mathf.Clamp(time, 0f, player.IsLoaded ? player.Duration : time);
+        }
+
+        /// <summary>Makes the player match the synced state.</summary>
+        private void ApplyState()
+        {
+            if (!_syncedShown)
+            {
+                if (player.IsLoaded) player.Unload();
+            }
+            else
+            {
+                if (!player.IsLoaded || _loadedCount != _syncedLoadCount)
+                {
+                    _loadedCount = _syncedLoadCount;
+                    player.LoadLastRecording();
+                }
+
+                player.SetSpeed(_syncedSpeed);
+                float time = ExpectedTime();
+                player.Seek(time);
+                if (_syncedPlaying && time < player.Duration) player.Play();
+                else player.Pause();
+            }
+
+            _driftTimer = 0f;
+            enabled = player.IsPlaying;
+            UpdateTimeUI();
+            UpdatePermissionUI();
+        }
+
+        #endregion // STATE
+
+        #region PERMISSIONS
+
+        private bool CanControl() => !_syncedLocked || IsPrivileged(_localPlayer);
+
+        private bool IsPrivileged(VRCPlayerApi requester)
+        {
+            if (!Utilities.IsValid(requester)) return false;
+            if (requester.isMaster || requester.isInstanceOwner) return true;
+            return System.Array.IndexOf(allowList, requester.displayName) >= 0;
+        }
+
+        #endregion // PERMISSIONS
+
+        #region UI
+
+        private void UpdateTimeUI()
+        {
+            float duration = player.IsLoaded ? player.Duration : 0f;
+            float time = player.IsLoaded ? player.CurrentTime : 0f;
+            if (timeline) timeline.SetValueWithoutNotify(duration > 0f ? time / duration : 0f);
+            if (timeText) timeText.text = FormatTime(time) + " / " + FormatTime(duration);
+            if (speedText) speedText.text = _syncedSpeed.ToString("0.##") + "×";
+        }
+
+        private void UpdatePermissionUI()
+        {
+            bool canControl = CanControl();
+            foreach (Selectable selectable in lockedSelectables)
+                selectable.interactable = canControl;
+            if (lockedIndicator) lockedIndicator.SetActive(_syncedLocked);
+            if (unlockedIndicator) unlockedIndicator.SetActive(!_syncedLocked);
+        }
+
+        private static string FormatTime(float seconds)
+        {
+            int whole = Mathf.FloorToInt(seconds);
+            return (whole / 60) + ":" + (whole % 60).ToString("00");
+        }
+
+        #endregion // UI
+
+        #region UI EVENTS
+
+        /// <remarks>Public for the timeline's On Value Changed. Don't call this.</remarks>
+        public void _OnTimelineChanged()
+        {
+            if (!timeline) return;
+            if (!CanControl() || !player.IsLoaded)
+            {
+                UpdateTimeUI();
+                return;
+            }
+            Seek_Internal(timeline.value * player.Duration);
+        }
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _TogglePlay() => TogglePlay_Internal();
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _Restart() => Seek_Internal(0f);
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _Faster() => SetSpeed_Internal(_syncedSpeed * 2f);
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _Slower() => SetSpeed_Internal(_syncedSpeed / 2f);
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _ToggleShown()
+        {
+            if (_syncedShown) Hide_Internal();
+            else Show_Internal();
+        }
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _ToggleLock() => SetLocked_Internal(!_syncedLocked);
+
+        #endregion // UI EVENTS
+    }
+}

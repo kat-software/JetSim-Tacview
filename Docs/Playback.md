@@ -87,6 +87,15 @@ Modelled on ProTV's controls lock:
 - **Synced state:** playing or paused, speed, the lock, and the recording time at a network timestamp. Each client works out the current time from that, so there's no stream of updates.
 - **Which recording:** the controls also sync which recording is shown (the live session or a loaded one), so everyone looks at the same one.
 
+Built so far (`TV_PlaybackControls`, manual sync):
+
+- **Synced:** shown or hidden, a load counter (each Show makes everyone load the latest recording), playing, speed, the lock, and the recording time at a `Networking.GetServerTimeInMilliseconds` timestamp. Each action takes ownership, then serializes once.
+- **Drift:** while playing, each client checks every 2 seconds that its player is within 0.25 s of the synced clock, and seeks if it isn't.
+- **The end:** a replay that ran to the end stops there. The next action settles that first, so scrubbing back afterwards doesn't start it playing again, and Play starts over.
+- **Lock:** `OnOwnershipRequest` refuses everyone but the instance owner, the master and the allow list while locked, so a locked state can't be taken over.
+- **UI:** optional timeline slider, time and speed texts, locked and unlocked indicators, and a list of selectables greyed out for players who can't use the controls. Buttons call `_TogglePlay`, `_Restart`, `_Faster`, `_Slower`, `_ToggleShown` and `_ToggleLock`; the timeline calls `_OnTimelineChanged`. No prefab yet.
+- **Not yet:** which recording is shown. Show loads each client's own last recording until recordings are synced (step 6) or loaded (steps 10 and 11).
+
 ## Older recordings
 
 ### Compact format
@@ -189,7 +198,7 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 2. Done: `TV_Table` and `TV_Player`: the clock, the frame stepping and Hermite interpolation. Test it headless against a recorded flight: the models should be exactly at the recorded positions on frame times.
 3. Done: Benchmark 16 aircraft on the table in the batch project.
 4. Done: `tableModel` on the vehicle recorders, a model per vehicle type, and labels.
-5. `TV_PlaybackControls`: the synced clock and the lock.
+5. Done: `TV_PlaybackControls`: the synced clock and the lock. Tested headless in ClientSim with one player, so the networking itself isn't tested yet.
 6. Synced start and stop of recordings, so every client has a copy.
 7. Tracers, then events.
 8. The compact format: the recorder drops frames as it captures, then the bit-packed writer and reader, and the converter's reader.
