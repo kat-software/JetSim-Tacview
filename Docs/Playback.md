@@ -17,7 +17,7 @@ This is the plan, not the build. Things to check before building on them are und
 | Export | A button exports the recording on the table to the log for the converter |
 | Saving | A separate flow saves a recording to a persistence slot, in the compact format |
 | Older recordings | Loaded from a save slot or a VRCUrl |
-| Storage | Saved recordings may use up to a set budget, 50 KB by default |
+| Storage | Saved recordings may use up to a set budget across player data and player objects (100,000 bytes each), 50 KB of player data by default |
 
 ## What we already have
 
@@ -50,10 +50,10 @@ If a player has no recording to show, the table says so instead of showing an em
 
 Playing for everyone sends the trimmed recording, compact-encoded, through a synced `byte[]`:
 
-- **The sender:** takes ownership of a manual-sync sharing behaviour, sets the bytes and a share counter, and serializes once. At about 23 KB per 10 minutes of 4 jets it's a few seconds of VRChat's bandwidth, so the table shows that it's sending.
+- **The sender:** takes ownership of a manual-sync sharing behaviour, sets the bytes and a share counter, and serializes once. The calculator's "Time Estimation" tab measured one serialization arriving at about 8 KB a second: under 5 KB in 0.1 to 0.5 s, 23 KB (10 minutes of 4 jets) in about 2.5 s, 76 KB in about 9.5 s. So the table shows that it's sending.
 - **Everyone else:** decodes the bytes in `OnDeserialization` when the counter changes, over several frames, then follows the synced clock. Until it's decoded, their table says it's loading.
 - **Late joiners:** receive the last synced bytes automatically, so they see the shared recording too.
-- **Too big:** one manual-sync serialization carries at most 280,496 bytes, less a 12-byte script header (from HappyRobot's [VRChat Data Sizes Calculator](https://docs.google.com/spreadsheets/d/1WXrHxJQW_evivVpajzLnrZnmu0otWxVsBsfUZiQXLFg/edit?usp=drivesdk)). That's about 2 hours of 4 jets, so most recordings go in one. A bigger one is sent in chunks, one serialization each, with the chunk index synced. Trimming is the way to make it smaller.
+- **Too big:** one manual-sync serialization carries at most 280,496 bytes, less a 12-byte script header (from HappyRobot's [VRChat Data Sizes Calculator](https://docs.google.com/spreadsheets/d/1WXrHxJQW_evivVpajzLnrZnmu0otWxVsBsfUZiQXLFg/edit?usp=drivesdk)). That's about 2 hours of 4 jets, and about 35 s to arrive at the measured rate, so most recordings go in one. A bigger one is sent in chunks, one serialization each, with the chunk index synced. Trimming is the way to make it smaller.
 - **The sender leaving:** the synced bytes stay with whoever VRChat gives ownership to, so the shared recording stays on the table.
 - The sender plays from the same decoded bytes as everyone else, not from their full-rate recording, so everyone sees the same thing.
 
@@ -151,7 +151,8 @@ Saving is its own flow on the table, separate from sharing and exporting. It's f
 
 From [VRChat's persistence docs](https://creators.vrchat.com/worlds/udon/persistence/):
 
-- Each world gets 100 KB of player data and 100 KB of player object data per player. HappyRobot's calculator puts the limit at 100,000 bytes, so the budget check uses that. The limit counts VRChat's compressed size, and a save that would go over it fails with a logged error.
+- Each world gets 100 KB of player data and a separate 100 KB of player object data per player, so 200 KB in all. HappyRobot's calculator puts each limit at 100,000 bytes, so the budget checks use that.
+- Player data stores a `byte[]` with `SetBytes`. Player objects persist the synced variables of their persistent behaviours, so a slot there is a synced `byte[]` on a behaviour in the player object. Both can hold recording slots. The limit counts VRChat's compressed size, and a save that would go over it fails with a logged error.
 - Player data stores `byte[]` directly with `SetBytes`, so recordings need no base64 there.
 - Keys can never be deleted. Use a fixed set of slot keys, such as `JetSimTacview-Recording-0` to `-3`, and overwrite the oldest.
 - Setting any key sends the player's whole player data to everyone in the instance. Save once when a recording stops, never during it.
@@ -161,14 +162,14 @@ From [VRChat's persistence docs](https://creators.vrchat.com/worlds/udon/persist
 
 ### Storage budget
 
-The 100 KB is shared with everything else the world saves, so the world creator sets how much of it recordings may use:
+Both stores are shared with everything else the world saves, so the world creator sets how much of each recordings may use:
 
-- **`maxStorageBytes`** on the component that saves recordings, 50 KB (51,200 bytes) by default. A build check fails if it's above 100,000 bytes.
+- **`maxPlayerDataBytes`** and **`maxPlayerObjectBytes`** on the component that saves recordings, 50 KB (51,200 bytes) and 0 by default. A build check fails if either is above 100,000 bytes. A world that saves nothing else can give recordings up to 200,000 bytes across the two.
 - Recordings are saved only while the bytes of every saved slot together fit in the budget. The format's size is known before saving, so the check needs no round trip to VRChat.
 - When a recording doesn't fit, the save panel shows its size and the space left, and offers to trim it or to overwrite older recordings.
 - Overwriting a slot with an empty array frees its space, since keys can't be deleted.
 
-At about 23 KB per 10 minutes of 4 jets, 50 KB holds about 21 minutes of flying.
+At about 23 KB per 10 minutes of 4 jets, 50 KB holds about 21 minutes of flying, and 200,000 bytes about 85 minutes.
 
 ### Trimming
 
@@ -207,11 +208,11 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 
 ## To verify before building on it
 
-1. **Persistence:** how long 100 KB of player data takes to reach the other players, and whether a late joiner gets it before they open the table. ClientSim doesn't sync, so this needs two real clients.
+1. **Persistence:** how long 100 KB of player data or player object data takes to reach the other players (at the measured 8 KB a second, about 12 s), and whether a late joiner gets it before they open the table. ClientSim doesn't sync, so this needs two real clients.
 2. **String loading:** which domains `VRCStringDownloader` allows, how often it can be called, and whether players have to paste URLs into a `VRCUrlInputField`.
 3. **Decoding in Udon:** what bit-unpacking and `Convert.FromBase64String` (for VRCUrl text) cost in Udon. Benchmark this in the batch project before settling the format.
 4. **Real noise:** run the encoder over a real recording to set the drop tolerances.
-5. **Sending:** how long 23 KB takes to reach everyone, that a late joiner gets the synced bytes, and that 280,496 bytes really fit in one serialization. Needs two real clients.
+5. **Sending:** that a late joiner gets the synced bytes, and that 280,496 bytes really fit in one serialization. The calculator already measured the rate, about 8 KB a second. Needs two real clients.
 
 ## Steps
 
