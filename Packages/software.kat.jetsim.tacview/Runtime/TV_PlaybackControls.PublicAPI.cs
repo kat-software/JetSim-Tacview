@@ -44,7 +44,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void SetTrim(float start, float end) => SetTrim_Internal(start, end);
 
-        /// <summary>Loads the latest recording for everyone, paused at the start.</summary>
+        /// <summary>
+        /// Sends the preview's trimmed recording to everyone and shows it, paused at the start, with the synced controls.
+        /// Only from the preview, and only for players who can use the controls.
+        /// </summary>
+        [PublicAPI]
+        public void PlayForEveryone() => PlayForEveryone_Internal();
+
+        /// <summary>Whether the preview is being got ready to send.</summary>
+        [PublicAPI]
+        public bool IsSharing => _sharing;
+
+        /// <summary>Shows the shared recording for everyone, paused at the start.</summary>
         [PublicAPI]
         public void Show() => Show_Internal();
 

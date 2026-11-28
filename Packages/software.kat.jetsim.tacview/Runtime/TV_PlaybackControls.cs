@@ -19,6 +19,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// else are refused, so a locked state can't be taken over.
     /// After recording, the recorder can preview their recording on the table. The preview is local: the controls drive
     /// the player directly and sync nothing, and the shared state waits until the preview closes.
+    /// From the preview, Play for everyone sends the trimmed recording through a TV_SharedRecording, and the shared
+    /// replay shows that recording once each client has decoded it.
     /// </remarks>
     [AddComponentMenu("KatSoftware/JetSim/Tacview/Playback Controls")]
     [DisallowMultipleComponent]
@@ -28,12 +30,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region VRRefAssist
 
         [SerializeField, HideInInspector] private TV_Recorder recorder_Singleton;
+        [SerializeField, HideInInspector] private TV_CompactWriter compactWriter_Singleton;
 
         #endregion // VRRefAssist
 
         #region PRIVATE FIELDS
 
         [SerializeField] private TV_Player player;
+        [Tooltip("Sends the recording played for everyone, and decodes it on each client.")]
+        [SerializeField] private TV_SharedRecording share;
 
         [Header("Lock")]
         [Tooltip("Whether the controls start locked.")]
@@ -67,6 +72,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("How long the kept part is.")]
         [SerializeField] private TextMeshProUGUI trimText;
 
+        [Header("Sharing")]
+        [Tooltip("Plays the preview for everyone. Point its On Click at _PlayForEveryone.")]
+        [SerializeField] private Selectable playForEveryoneButton;
+        [Tooltip("Says when the shared recording is on its way, or loading, or too long to send.")]
+        [SerializeField] private TextMeshProUGUI statusText;
+
         private const float _MIN_SPEED = 0.25f;
         private const float _MAX_SPEED = 8f;
         private const float _TICK_INTERVAL = 0.25f; // How often the time text and the drift check run while playing.
@@ -75,8 +86,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _TWEEN_MATCH = 0.001f; // How close, as a share of the timeline, a value must be to the tween's to be the tween's.
 
         private VRCPlayerApi _localPlayer;
-        private int _loadedCount; // The load the player last did, to catch new ones.
+        private int _loadedShareId; // The share the player last loaded, to catch new ones.
         private bool _previewing;
+        private bool _sharing; // Encoding the preview to play it for everyone.
+        private string _status = "";
         private VRCTweenHandle _tick;
         private VRCTweenHandle _timelineTween;
         private float _timelineFrom; // Where the timeline tween started and ends, as shares of the timeline.
@@ -88,8 +101,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <remarks>UdonSynced</remarks>
         [UdonSynced] private bool _syncedShown;
-        /// <remarks>UdonSynced. Goes up each time someone loads the recording, so everyone reloads it.</remarks>
-        [UdonSynced] private int _syncedLoadCount;
+        /// <remarks>UdonSynced. The shared recording to show, from TV_SharedRecording. 0 before anyone shares one.</remarks>
+        [UdonSynced] private int _syncedShareId;
         /// <remarks>UdonSynced</remarks>
         [UdonSynced] private bool _syncedPlaying;
         /// <remarks>UdonSynced</remarks>
@@ -152,7 +165,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (!CanControl()) return;
             _syncedShown = true;
-            _syncedLoadCount++;
             _syncedPlaying = false;
             SetAnchor(0f);
             Commit();
@@ -292,14 +304,66 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (!_previewing) return;
             _previewing = false;
-            _loadedCount = int.MinValue; // The preview replaced what the player had loaded.
+            _loadedShareId = 0; // The preview replaced what the player had loaded.
             ApplyState();
             UpdateTrimUI();
         }
 
+        /// <summary>
+        /// Sends the preview's trimmed recording to everyone, then shows it with the synced controls. Encoding takes a few
+        /// frames, and sending a few seconds more.
+        /// </summary>
+        private void PlayForEveryone_Internal()
+        {
+            if (!_previewing || !CanControl() || _sharing) return;
+            if (!compactWriter_Singleton.StartEncode(player.TrimStart, player.TrimEnd, this, nameof(_OnShareEncoded))) return;
+            _sharing = true;
+            _status = "Getting the recording ready to send…";
+            UpdateStatusUI();
+        }
+
+        /// <remarks>Public due to TV_CompactWriter's listener event. Don't call this.</remarks>
+        public void _OnShareEncoded()
+        {
+            _sharing = false;
+            if (!CanControl()) return; // Locked while it encoded.
+
+            byte[] data = compactWriter_Singleton.Encoded;
+            int shareId = share._Send(data);
+            if (shareId == 0)
+            {
+                _status = "Too long to send: " + (data.Length / 1000) + " KB of " + (share._Capacity() / 1000) + " KB. Trim it shorter.";
+                UpdateStatusUI();
+                return;
+            }
+
+            _syncedShareId = shareId;
+            _syncedShown = true;
+            _syncedPlaying = false;
+            SetAnchor(0f);
+            _status = "";
+            _previewing = false;
+            _loadedShareId = 0;
+            Commit();
+        }
+
+        /// <remarks>Called by TV_SharedRecording once a share has been decoded here.</remarks>
+        internal void _OnShareDecoded() => ApplyState();
+
+        /// <summary>Whether a player can use the controls, and so share: anyone while unlocked, otherwise the privileged.</summary>
+        /// <remarks>Called by TV_SharedRecording.</remarks>
+        internal bool _MayControl(VRCPlayerApi requester) => !_syncedLocked || IsPrivileged(requester);
+
         /// <remarks>Called by TV_Recorder.</remarks>
         internal void _OnRecordingStarted()
         {
+            // A new recording writes over the arrays the writer reads.
+            if (_sharing)
+            {
+                compactWriter_Singleton.CancelEncode();
+                _sharing = false;
+                _status = "";
+            }
             ClosePreview_Internal();
             UpdatePermissionUI();
         }
@@ -338,11 +402,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             else
             {
-                if (!player.IsLoaded || _loadedCount != _syncedLoadCount)
+                // The share loads once this client has decoded it. Until then the table waits, with the clock running on.
+                if (share._IsDecoded(_syncedShareId))
                 {
-                    _loadedCount = _syncedLoadCount;
-                    player.LoadLastRecording();
+                    if (!player.IsLoaded || _loadedShareId != _syncedShareId)
+                    {
+                        _loadedShareId = _syncedShareId;
+                        player._LoadDecoded(share._GetReader());
+                    }
                 }
+                else if (player.IsLoaded) player.Unload();
 
                 player.SetSpeed(_syncedSpeed);
                 float time = ExpectedTime();
@@ -354,6 +423,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             StartTimers();
             UpdatePermissionUI();
             UpdateTrimUI();
+            UpdateStatusUI();
         }
 
         /// <summary>
@@ -456,6 +526,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (unlockedIndicator) unlockedIndicator.SetActive(!_syncedLocked);
             if (previewIndicator) previewIndicator.SetActive(_previewing);
             if (previewButton) previewButton.interactable = _previewing || CanPreview();
+            UpdateStatusUI();
+        }
+
+        private void UpdateStatusUI()
+        {
+            if (playForEveryoneButton) playForEveryoneButton.interactable = _previewing && !_sharing && CanControl();
+            if (!statusText) return;
+
+            string status = _status;
+            if (status == "" && !_previewing && _syncedShown)
+            {
+                if (_syncedShareId == 0) status = "Nothing's been shared yet.";
+                else if (!share._IsDecoded(_syncedShareId)) status = "Loading the shared recording…";
+            }
+            statusText.text = status;
         }
 
         private void UpdateTrimUI()
@@ -533,6 +618,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             else end = Mathf.Max(end, start + least);
             SetTrim_Internal(start, end);
         }
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _PlayForEveryone() => PlayForEveryone_Internal();
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _TogglePreview()

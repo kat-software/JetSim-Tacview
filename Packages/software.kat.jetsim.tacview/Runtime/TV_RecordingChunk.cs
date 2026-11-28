@@ -1,0 +1,71 @@
+
+using UdonSharp;
+using UnityEngine;
+using VRC.SDKBase;
+using VRRefAssist;
+
+namespace KatSoftware.JetSim.Tacview.Runtime
+{
+    /// <summary>
+    /// One synced piece of a recording shared with everyone. TV_SharedRecording splits a recording over its chunks.
+    /// </summary>
+    /// <remarks>
+    /// Each chunk is its own synced variable, so late joiners get every chunk, not only the last one sent.
+    /// </remarks>
+    [AddComponentMenu("/")]
+    [DisallowMultipleComponent]
+    [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
+    public class TV_RecordingChunk : UdonSharpBehaviour
+    {
+        #region VRRefAssist
+
+        [SerializeField, HideInInspector, GetComponentInParent] private TV_SharedRecording share;
+
+        #endregion // VRRefAssist
+
+        #region SYNCED FIELDS
+
+        /// <remarks>UdonSynced. Never null: a null synced array fails to sync.</remarks>
+        [UdonSynced] private byte[] _syncedData = new byte[0];
+        /// <remarks>UdonSynced. Which share this piece belongs to.</remarks>
+        [UdonSynced] private int _syncedShareId;
+        /// <remarks>UdonSynced</remarks>
+        [UdonSynced] private int _syncedIndex;
+        /// <remarks>UdonSynced. How many chunks that share is split over.</remarks>
+        [UdonSynced] private int _syncedTotal;
+
+        #endregion // SYNCED FIELDS
+
+        ////////////////
+
+        #region NETWORKING OVERRIDES
+
+        public override void OnDeserialization() => share._OnChunkReceived();
+
+        // Locked controls lock the recording too, so nobody else can take a chunk over and replace it.
+        public override bool OnOwnershipRequest(VRCPlayerApi requestingPlayer, VRCPlayerApi requestedOwner) => share._MayShare(requestingPlayer);
+
+        #endregion // NETWORKING OVERRIDES
+
+        #region SHARE
+
+        // Methods, not internal properties: U# can miss exporting another behaviour's internal property getters.
+        internal byte[] _GetData() => _syncedData;
+        internal int _GetShareId() => _syncedShareId;
+        internal int _GetIndex() => _syncedIndex;
+        internal int _GetTotal() => _syncedTotal;
+
+        /// <summary>Takes ownership and sends one piece of a share.</summary>
+        internal void _Send(byte[] data, int shareId, int index, int total)
+        {
+            if (!Networking.IsOwner(gameObject)) Networking.SetOwner(Networking.LocalPlayer, gameObject);
+            _syncedData = data;
+            _syncedShareId = shareId;
+            _syncedIndex = index;
+            _syncedTotal = total;
+            RequestSerialization();
+        }
+
+        #endregion // SHARE
+    }
+}

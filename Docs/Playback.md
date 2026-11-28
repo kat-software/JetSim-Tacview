@@ -59,6 +59,16 @@ Playing for everyone sends the trimmed recording, compact-encoded, through a syn
 - **The sender leaving:** the synced bytes stay with whoever VRChat gives ownership to, so the shared recording stays on the table.
 - The sender plays from the same decoded bytes as everyone else, not from their full-rate recording, so everyone sees the same thing.
 
+Built (`TV_SharedRecording`, with `TV_RecordingChunk` children and a `TV_CompactReader` on the same object):
+
+- **Chunks:** each chunk is a manual-sync behaviour with a synced `byte[]` of up to `chunkBytes` (200,000 by default), plus the share's ID, its index and the chunk count. Each chunk is its own synced variable, so late joiners get every chunk, not only the last one sent. A client puts a share together once every chunk it needs has the same ID, then decodes it. Add chunks to share longer recordings: at 200,000 bytes each, one chunk holds about 70 minutes of 4 jets.
+- **Separate from the controls:** the bytes aren't in `TV_PlaybackControls`, or every play, pause and seek would send the whole recording again. The controls sync the share's ID instead, and the shared replay loads once this client has decoded that share. Until then the table says it's loading, with the synced clock running on.
+- **Play for everyone:** `PlayForEveryone` (or a button on `_PlayForEveryone`) works only from the preview, for players who can use the controls. It encodes the trimmed preview over several frames, sends the chunks, closes the preview, and shows the share paused at the start. A recording too long for the chunks isn't sent; the status text says how big it is and asks to trim it.
+- **IDs:** a share's ID is the server time when it was sent, so it's new, and different from anyone else's sharing at the same time.
+- **Lock:** chunks refuse ownership requests the controls would refuse, so nobody can replace the shared recording while the controls are locked.
+- **Recording while encoding:** starting a recording cancels an encode in progress, since it writes over the arrays the writer reads.
+- **Tested headless in ClientSim:** sharing a trimmed preview over 2 chunks, the sender decoding and showing it, a too-long recording not being sent, and a receiving client putting the chunks together, decoding and showing them. The synced arrays start empty. Two real clients, late joiners and the lock refusing a non-privileged player still need the VRChat client.
+
 ## Components (Runtime, flight-system agnostic)
 
 - **`TV_Table`:** the map. A root transform, the world point at the table's centre, and the scale, such as 1:2000. It turns a world position into a table position: `mapRoot.TransformPoint((worldPosition - worldCentre) / scale)`. Anything outside the map's bounds is hidden.
@@ -116,7 +126,7 @@ Built so far (`TV_PlaybackControls`, manual sync):
 - **UI:** optional timeline slider, time and speed texts, locked and unlocked indicators, and a list of selectables greyed out for players who can't use the controls. Buttons call `_TogglePlay`, `_Restart`, `_Faster`, `_Slower`, `_ToggleShown` and `_ToggleLock`; the timeline calls `_OnTimelineChanged`. No prefab yet.
 - **Preview:** `OpenPreview` (or a button on `_TogglePreview`) loads the local player's last recording at normal speed, paused at the start. Play, pause, seek and speed then drive the player directly, sync nothing, and work while the controls are locked. There's no drift check. Synced changes from others are kept but not applied until `ClosePreview`, which reloads the shared replay at the synced time. The preview button can only be clicked once there's a finished recording. `TV_Recorder` tells the controls when a recording starts or stops: starting one closes the preview, since it writes over the arrays the preview reads.
 - **Trim:** in the preview, two sliders on `_OnTrimChanged` (or `SetTrim`) set the part to keep, at least a second long. A handle pushes against the other one and never past it. `TV_Player` keeps playback, seeks and the timeline tween inside the trim, and Play from the trim end starts at the trim start. The trim handles and a "Keeping m:ss" text show only in the preview. Loading a recording resets the trim, so closing the preview plays the whole shared replay. Nothing is re-encoded: sharing, exporting and saving will read the trim times.
-- **Not yet:** which recording the shared replay shows. For now Show loads each client's own last recording, until sending recordings (step 9). Stopping a recording still exports it to the log straight away, until the export button (step 10).
+- **Not yet:** stopping a recording still exports it to the log straight away, until the export button (step 10).
 
 ## Compact format
 
@@ -272,7 +282,7 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 6. Done: The local preview: when a recording stops, the recorder can open it on the table with unsynced controls, and go back to the shared replay. Tested headless in ClientSim.
 7. Done: Trim handles in the preview. Tested headless in ClientSim.
 8. Done: The compact format: the C# reference writer and reader in the converter, and the Udon writer and reader, sliced over frames.
-9. Play for everyone: the synced `byte[]`, decoding over several frames, late joiners and chunking.
+9. Done: Play for everyone: chunks of synced `byte[]`, decoding over several frames, and the shared replay loading once it's decoded. Tested headless in ClientSim; real networking isn't tested yet.
 10. The log export button: the preview's trimmed recording, and compact recordings.
 11. Tracers, then events.
 12. The save flow: persistence with the storage budget, copying other players' recordings, and trimming saved ones.
