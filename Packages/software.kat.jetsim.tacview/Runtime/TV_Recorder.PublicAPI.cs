@@ -1,6 +1,8 @@
 
 using JetBrains.Annotations;
 
+using UnityEngine;
+
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     public partial class TV_Recorder
@@ -41,5 +43,74 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         [PublicAPI]
         public void RecordLanding(TV_VehicleRecorder vehicle) => AddVehicleEvent(_EVENT_LANDING, vehicle, null, "");
+
+        #region READING
+
+        // For TV_Player and other readers of the last recording. The arrays are the recorder's own, so don't change them,
+        // and read the counts again after the next recording starts, because it writes over the same arrays.
+        // Frame data is indexed [frame * VehicleCount + vehicle]. Positions have the floating origin offset removed.
+
+        /// <summary>Whether there's a recording to read: one in progress, or the last one.</summary>
+        [PublicAPI]
+        public bool HasRecording => _frameCount > 0;
+
+        [PublicAPI]
+        public string RecordingId => _recordingId;
+
+        [PublicAPI]
+        public int VehicleCount => _vehicleCount;
+
+        /// <summary>Frames recorded so far. It keeps growing while recording.</summary>
+        [PublicAPI]
+        public int FrameCount => _frameCount;
+
+        /// <summary>Seconds since the recording started, per frame.</summary>
+        [PublicAPI]
+        public float[] FrameTimes => _frameTimes;
+
+        [PublicAPI]
+        public Vector3[] Positions => _positions;
+
+        [PublicAPI]
+        public Quaternion[] Rotations => _rotations;
+
+        /// <summary>True airspeed in m/s.</summary>
+        [PublicAPI]
+        public float[] Speeds => _speeds;
+
+        [PublicAPI]
+        public string[] VehicleNames => _vehicleNames;
+
+        [PublicAPI]
+        public string[] VehicleCallsigns => _vehicleCallsigns;
+
+        /// <summary>Who flew each vehicle when the recording started. Later changes are pilot events.</summary>
+        [PublicAPI]
+        public string[] VehiclePilots => _vehiclePilots;
+
+        [PublicAPI]
+        public int EventCount => _eventCount;
+
+        [PublicAPI]
+        public float[] EventTimes => _eventTimes;
+
+        /// <summary>0 pilot, 1 destroyed, 2 take-off, 3 landing, 4 the vehicle turned off, 5 it turned back on.</summary>
+        [PublicAPI]
+        public int[] EventKinds => _eventKinds;
+
+        [PublicAPI]
+        public int[] EventVehicles => _eventVehicles;
+
+        /// <summary>The killer's vehicle for destroyed events, otherwise -1.</summary>
+        [PublicAPI]
+        public int[] EventOthers => _eventOthers;
+
+        [PublicAPI]
+        public string[] EventTexts => _eventTexts;
+
+        [PublicAPI]
+        public TV_BulletSource[] BulletSources => bulletSources;
+
+        #endregion // READING
     }
 }
