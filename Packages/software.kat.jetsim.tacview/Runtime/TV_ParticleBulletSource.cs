@@ -1,6 +1,7 @@
 ﻿
 using UdonSharp;
 using UnityEngine;
+using VRC.SDK3.Components;
 
 using VRRefAssist;
 
@@ -40,7 +41,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _MAX_BULLET_COUNT = 1000;
         private readonly ParticleSystem.Particle[] _particleBuffer = new ParticleSystem.Particle[_MAX_BULLET_COUNT];
 
-        private bool _spawnLoopRunning;
+        private VRCTweenHandle _spawnLoop;
         private bool _hitLoopRunning;
         private float _lastSpawnCheck;
         private float _lastHitCheck;
@@ -54,6 +55,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #endregion // PRIVATE FIELDS
 
         ////////////////
+
+        #region UNITY
+
+        private void OnDisable() => _spawnLoop.Kill();
+
+        // A vehicle's object can turn off and back on mid-recording.
+        private void OnEnable()
+        {
+            if (IsRecording) ScheduleSpawnCheck();
+        }
+
+        #endregion // UNITY
 
         #region RECORDING
 
@@ -81,11 +94,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _lastSpawnCheck = RecordingTime;
             _lastHitCheck = RecordingTime;
 
-            if (!_spawnLoopRunning)
-            {
-                _spawnLoopRunning = true;
-                SendCustomEventDelayedSeconds(nameof(_SpawnLoop), _SPAWN_CHECK_INTERVAL);
-            }
+            ScheduleSpawnCheck();
 
             if (!_hitLoopRunning && hitParticles.Length > 0)
             {
@@ -94,14 +103,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
         }
 
-        /// <remarks>Public due to SendCustomEventDelayedSeconds. Don't call this.</remarks>
+        private void ScheduleSpawnCheck()
+        {
+            _spawnLoop.Kill();
+            _spawnLoop = VRCTween.DelayedCall(this, nameof(_SpawnLoop), _SPAWN_CHECK_INTERVAL);
+        }
+
+        /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
         public void _SpawnLoop()
         {
-            if (!IsRecording)
-            {
-                _spawnLoopRunning = false;
-                return;
-            }
+            if (!IsRecording) return;
 
             float now = RecordingTime;
             float window = now - _lastSpawnCheck;
@@ -110,7 +121,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int g = 0; g < gunParticles.Length; g++)
                 FindNewBullets(g, now, window);
 
-            SendCustomEventDelayedSeconds(nameof(_SpawnLoop), _SPAWN_CHECK_INTERVAL);
+            _spawnLoop = VRCTween.DelayedCall(this, nameof(_SpawnLoop), _SPAWN_CHECK_INTERVAL);
         }
 
         /// <remarks>Public due to SendCustomEventDelayedFrames. Don't call this.</remarks>
