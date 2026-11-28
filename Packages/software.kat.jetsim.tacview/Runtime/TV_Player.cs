@@ -80,6 +80,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private const float _MIN_SPEED = 0.25f;
         private const float _MAX_SPEED = 8f;
+        private const float _MAP_HEIGHT = 1e9f; // Metres. The map is a column, so any altitude counts as on it.
 
         private VRCPlayerApi _localPlayer;
         private MaterialPropertyBlock _propertyBlock;
@@ -103,7 +104,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Transform _mapRoot;
         private Vector3 _worldCentre;
         private float _inverseScale;
-        private Vector2 _mapHalfSize;
+        private Bounds _mapBounds; // Around the world centre, as high and deep as anything flies.
 
         // One model and label per vehicle slot, kept between recordings. A slot's model is replaced when its prefab changes.
         private Transform[] _models = new Transform[0];
@@ -122,6 +123,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float _pairStart;
         private float _pairLength;
         // The curve's polynomial, cached as in Varneon's VUdon-Splines so evaluating it is one extern per vehicle.
+        // Bottom row unused.
         // Columns 0 to 2 hold the s, s² and s³ coefficients, and the translation column the start position, so
         // MultiplyPoint3x4((s, s², s³)) gives the position.
         private Matrix4x4[] _curves;
@@ -205,7 +207,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _mapRoot = table.MapRoot;
             _worldCentre = table.WorldCentre;
             _inverseScale = 1f / table.Scale;
-            _mapHalfSize = table.MapHalfSize;
+            Vector2 halfSize = table.MapHalfSize;
+            _mapBounds = new Bounds(Vector3.zero, new Vector3(2f * halfSize.x, _MAP_HEIGHT, 2f * halfSize.y));
 
             _duration = _frameTimes[_frameCount - 1];
             _curves = new Matrix4x4[_vehicleCount];
@@ -364,13 +367,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Moves every model and label to where it was at the clock's time.</summary>
         private void ApplyTime()
         {
-            // Playing only moves forward, at most a frame or two per Update. Anything else searches.
+            // Playing moves forward at most a pair per Update. Anything further, or back, searches.
             int lastPair = _frameCount > 1 ? _frameCount - 2 : 0;
             int pair = _pair;
-            if (pair < 0 || _time < _frameTimes[pair]) pair = FindPair(lastPair);
-            else
-                while (pair < lastPair && _frameTimes[pair + 1] <= _time)
-                    pair++;
+            if (pair < 0 || _time < _frameTimes[pair] || (pair + 2 <= lastPair && _frameTimes[pair + 2] <= _time)) pair = FindPair(lastPair);
+            else if (pair < lastPair && _frameTimes[pair + 1] <= _time) pair++;
 
             if (pair != _pair) SetPair(pair);
             ApplyDeaths();
@@ -434,37 +435,37 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // Catmull-Rom tangents, in units per pair, from the frames on either side.
             float spanIn = t1 - _frameTimes[before];
             float spanOut = _frameTimes[after] - t0;
-            float scaleIn = spanIn > 0f ? _pairLength / spanIn : 0f;
-            float scaleOut = spanOut > 0f ? _pairLength / spanOut : 0f;
+            float a = spanIn > 0f ? _pairLength / spanIn : 0f;
+            float b = spanOut > 0f ? _pairLength / spanOut : 0f;
+
+            // The Hermite curve with tangents m0 = a (p1 - before) and m1 = b (after - p0), regrouped by powers of s, is the
+            // same weighting of the four points for every vehicle. So it's one basis matrix per pair, scaled down to the
+            // table, and each vehicle's curve is its points times it. Its columns weigh (before, p0, p1, after) for s, s², s³
+            // and the constant.
+            float k = _inverseScale;
+            Matrix4x4 basis = new Matrix4x4(
+                new Vector4(-a * k, 0f, a * k, 0f),
+                new Vector4(2f * a * k, (b - 3f) * k, (3f - 2f * a) * k, -b * k),
+                new Vector4(-a * k, (2f - b) * k, (a - 2f) * k, b * k),
+                new Vector4(0f, k, 0f, 0f));
 
             int n = _vehicleCount;
+            int rowBefore = before * n;
+            int row0 = pair * n;
+            int row1 = next * n;
+            int rowAfter = after * n;
+            Vector3 centre = _worldCentre;
             for (int i = 0; i < n; i++)
             {
-                Vector3 world0 = _positions[pair * n + i];
-                Vector3 world1 = _positions[next * n + i];
-                Vector3 p0 = (world0 - _worldCentre) * _inverseScale;
-                Vector3 p1 = (world1 - _worldCentre) * _inverseScale;
-
-                Vector3 m0 = (p1 - (_positions[before * n + i] - _worldCentre) * _inverseScale) * scaleIn;
-                Vector3 m1 = ((_positions[after * n + i] - _worldCentre) * _inverseScale - p0) * scaleOut;
-
-                // The Hermite curve p0 h00 + m0 h10 + p1 h01 + m1 h11, regrouped by powers of s.
-                Vector3 span = p1 - p0;
-                Vector3 squared = 3f * span - 2f * m0 - m1;
-                Vector3 cubed = m0 + m1 - 2f * span;
-                _curves[i] = new Matrix4x4(m0, squared, cubed, new Vector4(p0.x, p0.y, p0.z, 1f));
-                _q0[i] = _rotations[pair * n + i];
-                _q1[i] = _rotations[next * n + i];
-
-                _onMap[i] = IsOnMap(world0) || IsOnMap(world1);
+                // Relative to the world centre, so the matrices only scale. MultiplyPoint3x4 ignores their bottom row.
+                Vector3 p0 = _positions[row0 + i] - centre;
+                Vector3 p1 = _positions[row1 + i] - centre;
+                Matrix4x4 points = new Matrix4x4(_positions[rowBefore + i] - centre, p0, p1, _positions[rowAfter + i] - centre);
+                _curves[i] = points * basis;
+                _q0[i] = _rotations[row0 + i];
+                _q1[i] = _rotations[row1 + i];
+                _onMap[i] = _mapBounds.Contains(p0) || _mapBounds.Contains(p1);
             }
-        }
-
-        private bool IsOnMap(Vector3 world)
-        {
-            float x = world.x - _worldCentre.x;
-            float z = world.z - _worldCentre.z;
-            return x >= -_mapHalfSize.x && x <= _mapHalfSize.x && z >= -_mapHalfSize.y && z <= _mapHalfSize.y;
         }
 
         private void SetVisible(int index, bool visible)
