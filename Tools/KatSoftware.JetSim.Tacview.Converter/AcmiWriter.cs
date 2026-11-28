@@ -43,24 +43,57 @@ public static class AcmiWriter
         // Vehicles and bullets are written at different times, so collect the lines first and sort them.
         var lines = new List<TimedLine>();
 
+        // A vehicle whose object is turned off isn't written, and leaves Tacview until it turns back on.
+        Recording.VehicleEvent[] presence = recording.Events
+            .Where(e => e.Kind is Recording.EventKind.Left or Recording.EventKind.Returned)
+            .OrderBy(e => e.Time)
+            .ToArray();
+        var present = new bool[recording.Vehicles.Length];
+        var written = new bool[recording.Vehicles.Length]; // Whether Tacview has the vehicle right now.
+        int presenceIndex = 0;
+        Array.Fill(present, true);
+
         for (int f = 0; f < recording.Frames.Length; f++)
         {
             Recording.Frame frame = recording.Frames[f];
+
+            // The recorder adds these events in the same capture as the frame, so an event at the frame's time applies to it.
+            while (presenceIndex < presence.Length && presence[presenceIndex].Time <= frame.Time)
+            {
+                Recording.VehicleEvent change = presence[presenceIndex++];
+                if (change.Vehicle >= 0 && change.Vehicle < present.Length) present[change.Vehicle] = change.Kind == Recording.EventKind.Returned;
+            }
+
             for (int v = 0; v < frame.States.Length; v++)
             {
+                if (!present[v])
+                {
+                    if (written[v])
+                    {
+                        string leftId = Id((ulong)v + 1);
+                        lines.Add(new TimedLine(frame.Time, 0, "0,Event=LeftArea|" + leftId + "|"));
+                        lines.Add(new TimedLine(frame.Time, 1, "-" + leftId));
+                        written[v] = false;
+                    }
+                    continue;
+                }
+
                 Recording.VehicleState state = frame.States[v];
                 var line = new StringBuilder();
                 line.Append(Id((ulong)v + 1)).Append(",T=").Append(projection.VehicleTransform(state.Position, state.Rotation));
                 line.Append(",TAS=").Append(Format(state.TrueAirSpeed, "0.#"));
 
-                if (f == 0)
+                // A removed object comes back as a new one, so it needs all its properties again.
+                if (!written[v])
                 {
                     Recording.Vehicle vehicle = recording.Vehicles[v];
                     line.Append(",Name=").Append(Escape(vehicle.Name));
                     line.Append(",Type=").Append(vehicle.ObjectType);
                     line.Append(",Color=").Append(vehicle.Color);
                     line.Append(",CallSign=").Append(Escape(vehicle.Callsign));
-                    if (vehicle.Pilot != "") line.Append(",Pilot=").Append(Escape(vehicle.Pilot));
+                    string pilot = PilotAt(recording, v, frame.Time);
+                    if (pilot != "") line.Append(",Pilot=").Append(Escape(pilot));
+                    written[v] = true;
                 }
 
                 lines.Add(new TimedLine(frame.Time, 0, line.ToString()));
@@ -127,6 +160,16 @@ public static class AcmiWriter
                 lines.Add(new TimedLine(vehicleEvent.Time, 0, "0,Event=Landed|" + id + "|" + Escape(name + " has landed")));
                 break;
         }
+    }
+
+    /// <summary>The vehicle's pilot at a time: the last pilot event up to then, or the pilot it started with.</summary>
+    private static string PilotAt(Recording recording, int vehicle, float time)
+    {
+        string pilot = recording.Vehicles[vehicle].Pilot;
+        foreach (Recording.VehicleEvent e in recording.Events)
+            if (e.Kind == Recording.EventKind.Pilot && e.Vehicle == vehicle && e.Time <= time && e.Text != "")
+                pilot = e.Text;
+        return pilot;
     }
 
     /// <summary>How an aircraft is named in event texts: its callsign, or its type.</summary>

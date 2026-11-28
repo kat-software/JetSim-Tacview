@@ -36,6 +36,8 @@ public sealed class Recording
         Destroyed = 1,
         TakeOff = 2,
         Landing = 3,
+        Left = 4, // The vehicle's object turned off.
+        Returned = 5,
     }
 
     /// <param name="Other">The killer's vehicle index for Destroyed, otherwise -1.</param>

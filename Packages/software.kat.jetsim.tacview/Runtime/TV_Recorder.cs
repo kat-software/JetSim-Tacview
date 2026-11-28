@@ -71,6 +71,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private string[] _vehicleColors;
         private string[] _vehicleCallsigns;
         private string[] _vehiclePilots;
+        private bool[] _vehicleActive; // Whether each tracked object was active at the last capture.
         private int _allocatedVehicles = -1; // How many vehicles the frame arrays were made for.
 
         // Vehicle events: pilot changes, kills, take-offs and landings.
@@ -78,6 +79,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _EVENT_DESTROYED = 1;
         private const int _EVENT_TAKEOFF = 2;
         private const int _EVENT_LANDING = 3;
+        private const int _EVENT_LEFT = 4; // The vehicle's object turned off, so it leaves Tacview.
+        private const int _EVENT_RETURNED = 5;
         private const int _INITIAL_EVENT_CAPACITY = 64;
 
         private int _eventCount;
@@ -146,6 +149,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _vehicleCallsigns[i] = descriptor.Callsign;
                 _vehiclePilots[i] = descriptor.PilotName;
                 descriptor._SetRecordingIndex(i);
+
+                // A vehicle that's turned off at the start isn't in the recording until it turns on.
+                _vehicleActive[i] = vehicleTransforms[i].gameObject.activeInHierarchy;
+                if (!_vehicleActive[i]) AddEvent(_EVENT_LEFT, i, -1, "");
             }
 
             foreach (TV_BulletSource source in bulletSources)
@@ -182,9 +189,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < _vehicleCount; i++)
             {
                 Transform tracked = vehicleTransforms[i];
+
+                // Without this, a turned off vehicle would sit at its last position for the rest of the recording.
+                bool active = tracked.gameObject.activeInHierarchy;
+                if (active != _vehicleActive[i])
+                {
+                    _vehicleActive[i] = active;
+                    AddEvent(active ? _EVENT_RETURNED : _EVENT_LEFT, i, -1, "");
+                }
+
                 _positions[slot] = tracked.position - originOffset;
                 _rotations[slot] = tracked.rotation;
-                _speeds[slot] = vehicleDescriptors[i].GetTrueAirSpeed();
+                _speeds[slot] = active ? vehicleDescriptors[i].GetTrueAirSpeed() : 0f;
                 slot++;
             }
 
@@ -213,6 +229,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _vehicleColors = new string[_vehicleCount];
             _vehicleCallsigns = new string[_vehicleCount];
             _vehiclePilots = new string[_vehicleCount];
+            _vehicleActive = new bool[_vehicleCount];
         }
 
         #endregion // RECORDING
@@ -269,12 +286,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int index = vehicle.RecordingIndex;
             if (index < 0) return;
 
+            AddEvent(kind, index, other ? other.RecordingIndex : -1, text);
+        }
+
+        private void AddEvent(int kind, int vehicleIndex, int otherIndex, string text)
+        {
+            if (!_isRecording) return;
             if (_eventCount == _eventTimes.Length) GrowEvents();
 
             _eventTimes[_eventCount] = Time.time - _recordingStartTime;
             _eventKinds[_eventCount] = kind;
-            _eventVehicles[_eventCount] = index;
-            _eventOthers[_eventCount] = other ? other.RecordingIndex : -1;
+            _eventVehicles[_eventCount] = vehicleIndex;
+            _eventOthers[_eventCount] = otherIndex;
             _eventTexts[_eventCount] = text;
             _eventCount++;
         }
@@ -317,7 +340,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // SPAWNS <spawnCount>, then per bullet: <sampleTime> <spawnTime> <deathTime> <id> <x> <y> <z> <vx> <vy> <vz> <gravityScale>
         // HITS <hitCount>, then per hit: <time> <x> <y> <z> <radius>
         // EVENTS <eventCount>, then per event: <time> <kind> <vehicle> <otherVehicle> <text>
-        //   kind 0 is a new pilot (text), 1 destroyed (otherVehicle is the killer or -1, text its pilot), 2 take-off, 3 landing
+        //   kind 0 is a new pilot (text), 1 destroyed (otherVehicle is the killer or -1, text its pilot), 2 take-off, 3 landing,
+        //   4 the vehicle's object turned off, 5 it turned back on
         // END
         //
         // Positions are Unity world positions with the floating origin offset removed. The converter does the projection,

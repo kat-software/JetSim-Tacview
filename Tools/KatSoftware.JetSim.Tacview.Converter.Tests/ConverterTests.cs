@@ -191,6 +191,32 @@ public class ConverterTests
     }
 
     [Fact]
+    public void TurnedOffVehicle_LeavesAndComesBack()
+    {
+        // Frames at 0, 1, 2 and 3 s. Vehicle 0 gets a pilot at 0.5, turns off at 1 and back on at 3. Vehicle 1 starts turned off.
+        string frame = "0 0 0 0 0 0 1 100 ";
+        string payload = "JSTV 3 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 "
+            + "OBJ 2 SF-1 Air+FixedWing Red Bravo%201-1 %00 SF-1 Air+FixedWing Blue Alpha%201-1 %00 "
+            + "FRAMES 4 0 " + frame + frame + "1 " + frame + frame + "2 " + frame + frame + "3 " + frame + frame
+            + "SPAWNS 0 HITS 0 "
+            + "EVENTS 4 0 4 1 -1 %00 0.5 0 0 -1 Kat 1 4 0 -1 %00 3 5 0 -1 %00 END";
+
+        string[] lines = AcmiWriter.Write(Recording.Parse(payload)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+        // Vehicle 1 never appears. Vehicle 0 leaves at 1 s, is missing at 2 s, and comes back at 3 s with its properties and the newer pilot.
+        Assert.DoesNotContain(lines, l => l.StartsWith("2,"));
+        Assert.Contains("0,Event=LeftArea|1|", lines);
+        Assert.Contains("-1", lines);
+        // With every vehicle gone at 2 s, that frame has no lines at all.
+        int left = Array.IndexOf(lines, "-1");
+        int frameAt3 = Array.IndexOf(lines, "#3");
+        Assert.DoesNotContain("#2", lines);
+        Assert.True(left < frameAt3);
+        Assert.DoesNotContain(lines.Skip(left).Take(frameAt3 - left), l => l.StartsWith("1,"));
+        Assert.Contains(lines.Skip(frameAt3), l => l.StartsWith("1,T=") && l.Contains(",Name=SF-1,") && l.Contains(",Pilot=Kat"));
+    }
+
+    [Fact]
     public void Version2_StillParses()
     {
         Recording recording = Recording.Parse(LogReader.Read(SampleLog).Complete[0].Payload);
