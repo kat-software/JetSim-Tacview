@@ -121,10 +121,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _pair = -1;
         private float _pairStart;
         private float _pairLength;
-        private Vector3[] _p0;
-        private Vector3[] _p1;
-        private Vector3[] _m0; // Tangents, scaled to the pair's length.
-        private Vector3[] _m1;
+        // The curve's polynomial, cached as in Varneon's VUdon-Splines so evaluating it is one extern per vehicle.
+        // Columns 0 to 2 hold the s, s² and s³ coefficients, and the translation column the start position, so
+        // MultiplyPoint3x4((s, s², s³)) gives the position.
+        private Matrix4x4[] _curves;
         private Quaternion[] _q0;
         private Quaternion[] _q1;
 
@@ -208,10 +208,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _mapHalfSize = table.MapHalfSize;
 
             _duration = _frameTimes[_frameCount - 1];
-            _p0 = new Vector3[_vehicleCount];
-            _p1 = new Vector3[_vehicleCount];
-            _m0 = new Vector3[_vehicleCount];
-            _m1 = new Vector3[_vehicleCount];
+            _curves = new Matrix4x4[_vehicleCount];
             _q0 = new Quaternion[_vehicleCount];
             _q1 = new Quaternion[_vehicleCount];
             _planeAlpha = new float[_vehicleCount];
@@ -380,11 +377,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             float s = _pairLength > 0f ? Mathf.Clamp01((_time - _pairStart) / _pairLength) : 0f;
             float s2 = s * s;
-            float s3 = s2 * s;
-            float h00 = 2f * s3 - 3f * s2 + 1f;
-            float h10 = s3 - 2f * s2 + s;
-            float h01 = 3f * s2 - 2f * s3;
-            float h11 = s3 - s2;
+            Vector3 powers = new Vector3(s, s2, s2 * s);
 
             bool hasLabels = labelPrefab;
             Quaternion labelRotation = hasLabels ? LabelRotation() : Quaternion.identity;
@@ -398,7 +391,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (!visible) continue;
                 if (_modelAlpha[i] != alpha) SetModelAlpha(i, alpha);
 
-                Vector3 position = h00 * _p0[i] + h10 * _m0[i] + h01 * _p1[i] + h11 * _m1[i];
+                Vector3 position = _curves[i].MultiplyPoint3x4(powers);
                 Transform model = _models[i];
                 model.localPosition = position;
                 model.localRotation = Quaternion.Slerp(_q0[i], _q1[i], s);
@@ -452,10 +445,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Vector3 p0 = (world0 - _worldCentre) * _inverseScale;
                 Vector3 p1 = (world1 - _worldCentre) * _inverseScale;
 
-                _p0[i] = p0;
-                _p1[i] = p1;
-                _m0[i] = (p1 - (_positions[before * n + i] - _worldCentre) * _inverseScale) * scaleIn;
-                _m1[i] = ((_positions[after * n + i] - _worldCentre) * _inverseScale - p0) * scaleOut;
+                Vector3 m0 = (p1 - (_positions[before * n + i] - _worldCentre) * _inverseScale) * scaleIn;
+                Vector3 m1 = ((_positions[after * n + i] - _worldCentre) * _inverseScale - p0) * scaleOut;
+
+                // The Hermite curve p0 h00 + m0 h10 + p1 h01 + m1 h11, regrouped by powers of s.
+                Vector3 span = p1 - p0;
+                Vector3 squared = 3f * span - 2f * m0 - m1;
+                Vector3 cubed = m0 + m1 - 2f * span;
+                _curves[i] = new Matrix4x4(m0, squared, cubed, new Vector4(p0.x, p0.y, p0.z, 1f));
                 _q0[i] = _rotations[pair * n + i];
                 _q1[i] = _rotations[next * n + i];
 
