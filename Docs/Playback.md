@@ -50,6 +50,8 @@ If a player has no recording to show, the table says so instead of showing an em
 
 Playing for everyone sends the trimmed recording, compact-encoded, through a synced `byte[]`:
 
+- **Never null:** every synced array, here and in the player object slots, starts as an empty array (`new byte[0]`), and clearing one assigns an empty array. A synced array that's null fails to sync. A headless check confirms each one is non-null after Start.
+
 - **The sender:** takes ownership of a manual-sync sharing behaviour, sets the bytes and a share counter, and serializes once. The calculator's "Time Estimation" tab measured one serialization arriving at about 8 KB a second: under 5 KB in 0.1 to 0.5 s, 23 KB (10 minutes of 4 jets) in about 2.5 s, 76 KB in about 9.5 s. So the table shows that it's sending.
 - **Everyone else:** decodes the bytes in `OnDeserialization` when the counter changes, over several frames, then follows the synced clock. Until it's decoded, their table says it's loading.
 - **Late joiners:** receive the last synced bytes automatically, so they see the shared recording too.
@@ -152,7 +154,7 @@ Saving is its own flow on the table, separate from sharing and exporting. It's f
 From [VRChat's persistence docs](https://creators.vrchat.com/worlds/udon/persistence/):
 
 - Each world gets 100 KB of player data and a separate 100 KB of player object data per player, so 200 KB in all. HappyRobot's calculator puts each limit at 100,000 bytes, so the budget checks use that.
-- Player data stores a `byte[]` with `SetBytes`. Player objects persist the synced variables of their persistent behaviours, so a slot there is a synced `byte[]` on a behaviour in the player object. Both can hold recording slots. The limit counts VRChat's compressed size, and a save that would go over it fails with a logged error.
+- Player data stores a `byte[]` with `SetBytes`. Player objects persist the synced variables of their persistent behaviours, so a slot there is a synced `byte[]` on a behaviour in the player object. Both can hold recording slots. Like every synced array, a player object slot starts as an empty array, never null, or it fails to sync. The limit counts VRChat's compressed size, and a save that would go over it fails with a logged error.
 - Player data stores `byte[]` directly with `SetBytes`, so recordings need no base64 there.
 - Keys can never be deleted. Use a fixed set of slot keys, such as `JetSimTacview-Recording-0` to `-3`, and overwrite the oldest.
 - Setting any key sends the player's whole player data to everyone in the instance. Save once when a recording stops, never during it.
@@ -167,7 +169,7 @@ Both stores are shared with everything else the world saves, so the world creato
 - **`maxPlayerDataBytes`** and **`maxPlayerObjectBytes`** on the component that saves recordings, 50 KB (51,200 bytes) and 0 by default. A build check fails if either is above 100,000 bytes. A world that saves nothing else can give recordings up to 200,000 bytes across the two.
 - Recordings are saved only while the bytes of every saved slot together fit in the budget. The format's size is known before saving, so the check needs no round trip to VRChat.
 - When a recording doesn't fit, the save panel shows its size and the space left, and offers to trim it or to overwrite older recordings.
-- Overwriting a slot with an empty array frees its space, since keys can't be deleted.
+- Overwriting a slot with an empty array frees its space, since keys can't be deleted. Never write null.
 
 At about 23 KB per 10 minutes of 4 jets, 50 KB holds about 21 minutes of flying, and 200,000 bytes about 85 minutes.
 
