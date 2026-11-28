@@ -36,6 +36,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _WIDTH_BITS = 6;
         private const int _CHANNELS = 8; // Position x, y, z; rotation x, y, z, w; speed.
         private const int _MAX_PASSES = 16;
+        private const float _REPEAT_WINDOW = 2f; // Seconds back to look for a bullet found twice.
 
         // Event kinds, as TV_Recorder stores them.
         private const int _EVENT_PILOT = 0;
@@ -202,7 +203,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Text(PilotAt(v, _shift));
             }
 
-            for (int f = 0; f < _frameCount; f++) _times[f] = Ms(frameTimes[first + f] - _shift);
+            // Frame times in hundredths of a second, as in Compact.
+            for (int f = 0; f < _frameCount; f++) _times[f] = Cs(frameTimes[first + f] - _shift);
             UInt(_frameCount);
             PredictedChannel(_times, _frameCount);
 
@@ -453,31 +455,68 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             int[] order = MergeOrder(sources, total, shift, end, true);
-            UInt(total);
-            int[] values = Scratch(total);
+            int count = DropRepeats(sources, order, total);
+            UInt(count);
+            int[] values = Scratch(count);
 
-            for (int field = 0; field < 11; field++)
+            // Sample times in milliseconds; spawn and death in hundredths of a second; whole metres and m/s. No IDs.
+            for (int field = 0; field < 10; field++)
             {
-                for (int i = 0; i < total; i++)
+                for (int i = 0; i < count; i++)
                 {
                     TV_BulletSource source = sources[order[2 * i]];
                     int b = order[2 * i + 1];
                     float sample = source.SpawnSampleTimes[b];
                     if (field == 0) values[i] = Ms(sample - shift);
-                    else if (field == 1) values[i] = Ms(sample - source.SpawnTimes[b]);
-                    else if (field == 2) values[i] = Ms(source.DeathTimes[b] - sample);
-                    else if (field == 3) values[i] = (int)source.SpawnIds[b];
-                    else if (field == 4) values[i] = Dm(source.SpawnPositions[b].x);
-                    else if (field == 5) values[i] = Dm(source.SpawnPositions[b].y);
-                    else if (field == 6) values[i] = Dm(source.SpawnPositions[b].z);
-                    else if (field == 7) values[i] = Dm(source.SpawnVelocities[b].x);
-                    else if (field == 8) values[i] = Dm(source.SpawnVelocities[b].y);
-                    else if (field == 9) values[i] = Dm(source.SpawnVelocities[b].z);
+                    else if (field == 1) values[i] = Cs(sample - source.SpawnTimes[b]);
+                    else if (field == 2) values[i] = Cs(source.DeathTimes[b] - sample);
+                    else if (field == 3) values[i] = Mathf.RoundToInt(source.SpawnPositions[b].x);
+                    else if (field == 4) values[i] = Mathf.RoundToInt(source.SpawnPositions[b].y);
+                    else if (field == 5) values[i] = Mathf.RoundToInt(source.SpawnPositions[b].z);
+                    else if (field == 6) values[i] = Mathf.RoundToInt(source.SpawnVelocities[b].x);
+                    else if (field == 7) values[i] = Mathf.RoundToInt(source.SpawnVelocities[b].y);
+                    else if (field == 8) values[i] = Mathf.RoundToInt(source.SpawnVelocities[b].z);
                     else values[i] = Mm(source.SpawnGravityScales[b]);
                 }
-                if (field == 1 || field == 2) Channel(values, total);
-                else DeltaChannel(values, total);
+                if (field == 1 || field == 2) Channel(values, count);
+                else DeltaChannel(values, count);
             }
+        }
+
+        /// <summary>
+        /// Drops bullets found twice, as Compact.WithoutRepeats does: one with the same ID as an earlier one, spawned within
+        /// a second of it. Only the last 2 seconds of samples are searched. Compacts the order in place and returns the count.
+        /// </summary>
+        private int DropRepeats(TV_BulletSource[] sources, int[] order, int total)
+        {
+            int count = 0;
+            for (int i = 0; i < total; i++)
+            {
+                TV_BulletSource source = sources[order[2 * i]];
+                int b = order[2 * i + 1];
+                uint id = source.SpawnIds[b];
+                float sample = source.SpawnSampleTimes[b];
+                float spawn = source.SpawnTimes[b];
+
+                bool repeat = false;
+                for (int k = count - 1; k >= 0; k--)
+                {
+                    TV_BulletSource keptSource = sources[order[2 * k]];
+                    int kept = order[2 * k + 1];
+                    if (keptSource.SpawnSampleTimes[kept] <= sample - _REPEAT_WINDOW) break;
+                    if (keptSource.SpawnIds[kept] == id && Mathf.Abs(spawn - keptSource.SpawnTimes[kept]) < 1f)
+                    {
+                        repeat = true;
+                        break;
+                    }
+                }
+                if (repeat) continue;
+
+                order[2 * count] = order[2 * i];
+                order[2 * count + 1] = b;
+                count++;
+            }
+            return count;
         }
 
         private void WriteHits(TV_BulletSource[] sources, float shift, float end)
@@ -499,11 +538,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 {
                     TV_BulletSource source = sources[order[2 * i]];
                     int h = order[2 * i + 1];
-                    if (field == 0) values[i] = Ms(source.HitTimes[h] - shift);
-                    else if (field == 1) values[i] = Dm(source.HitPositions[h].x);
-                    else if (field == 2) values[i] = Dm(source.HitPositions[h].y);
-                    else if (field == 3) values[i] = Dm(source.HitPositions[h].z);
-                    else values[i] = Dm(source.HitRadii[h]);
+                    // Hundredths of a second and whole metres.
+                    if (field == 0) values[i] = Cs(source.HitTimes[h] - shift);
+                    else if (field == 1) values[i] = Mathf.RoundToInt(source.HitPositions[h].x);
+                    else if (field == 2) values[i] = Mathf.RoundToInt(source.HitPositions[h].y);
+                    else if (field == 3) values[i] = Mathf.RoundToInt(source.HitPositions[h].z);
+                    else values[i] = Mathf.RoundToInt(source.HitRadii[h]);
                 }
                 if (field == 4) Channel(values, total);
                 else DeltaChannel(values, total);
@@ -760,8 +800,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region UNITS
 
         private static int Ms(float seconds) => Mathf.RoundToInt(seconds * 1000f);
+        private static int Cs(float seconds) => Mathf.RoundToInt(seconds * 100f);
         private static int Mm(float units) => Mathf.RoundToInt(units * 1000f);
-        private static int Dm(float metres) => Mathf.RoundToInt(metres * 10f);
 
         #endregion // UNITS
     }

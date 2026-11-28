@@ -131,7 +131,7 @@ The reference implementation is `Compact` in the converter. `TV_CompactWriter` (
 - **API:** `StartEncode(trimStart, trimEnd, listener, doneEvent)` and `StartDecode(data, listener, doneEvent)` work over several frames at about 2 ms a frame, then send the listener its event; `Encoded` and `HasRecording` give the result. `Encode` and `Decode` do it in one go, for small recordings and tests. The reader's arrays are laid out like the recorder's read API, indexed `[frame * VehicleCount + vehicle]`.
 - **Cost, headless on Unity 6, the 10-minute dogfight of 4 jets:** 27.0 KB, the same as the C# writer. Encoding takes about 400 ms of Udon in all, spread over 2.1 s of frames; decoding about 140 ms, over 0.4 s. An hour of 16 jets would be about 10 s of encoding, so the slicing matters: in one go it would hit Udon's 10-second limit.
 - **Checked:** the Udon round trip stays within 2.37 m and 2.25° on the dogfight. The C# reader decodes the Udon writer's bytes to the same frames, 0 mm apart, with rotations within 0.06° (Unity's and .NET's slerps differ that much). The sliced and one-go versions give the same bytes and frames.
-- **Not checked yet:** bullets and hits through the Udon writer and reader, since the harness has no guns. The C# path is checked on the sample log's bullets and hits.
+- **Bullets and hits** are checked with ones put into a gunless bullet source by hand, including a repeat, since the harness has no guns.
 - **Recording while encoding:** a new recording writes over the arrays the writer reads, so sharing has to wait for the writer, or stop recording first.
 
 ### Layout, version 1
@@ -148,21 +148,30 @@ In order:
 1. `JSTC` as 4 bytes, then the version as a uint.
 2. Reference latitude and longitude as ints in 1e-7 degrees, sea level as an int in millimetres. The start time as uint Unix seconds and uint milliseconds. Gravity as 3 ints in mm/s².
 3. The vehicle count (uint), then per vehicle 5 texts: type, object type, colour, callsign, and the pilot at the first frame.
-4. The frame count F (uint), then the frame times in milliseconds as a predicted channel.
+4. The frame count F (uint), then the frame times in hundredths of a second as a predicted channel.
 5. Per vehicle: the kept frame count K (uint), the kept frames as a channel of gaps (the first frame's index, then each one minus the last kept minus 1), then 8 predicted channels of K values: position x, y, z in metres, rotation x, y, z, w in 1/256 steps with the sign nearest the last kept frame's, and speed in m/s. The first and last frames are always kept.
-6. Bullets, sorted by sample time: the count (uint), then channels of that many values: sample time in ms (delta), sample time minus spawn time in ms, death time minus sample time in ms, ID (delta), position x, y, z in 0.1 m (delta), velocity x, y, z in 0.1 m/s (delta), gravity scale in 0.001 (delta).
-7. Hits, sorted by time: the count, then time in ms (delta), position x, y, z in 0.1 m (delta), radius in 0.1 m.
+6. Bullets, sorted by sample time, without repeats: the count (uint), then channels of that many values: sample time in ms (delta), sample time minus spawn time in hundredths of a second, death time minus sample time in hundredths, position x, y, z in metres (delta), velocity x, y, z in m/s (delta), gravity scale in 0.001 (delta). There are no IDs; readers number bullets in order.
+7. Hits, sorted by time: the count, then time in hundredths of a second (delta), position x, y, z in metres (delta), radius in metres.
 8. Events, sorted by time: the count, then per event: the time in ms minus the last event's (int), kind (uint), vehicle (int), other vehicle (int), text.
 
 Reading rebuilds every vehicle on all F frames, exactly as `TV_Player` plays a frame pair: a Hermite curve with Catmull-Rom tangents from the kept frames on either side, and a slerp between the normalized rotations. Speed is a straight line. Frames before the first kept frame or after the last hold.
 
 Writing picks the kept frames in two passes. A greedy pass skips ahead as far as it can, at most 32 frames, with tangents guessed from the recorded neighbours. Then every frame is rebuilt from the kept ones as a reader would, and any frame more than 2 m or 2° from its quantized value is kept, until none is. So the tolerance holds exactly, against the quantized frames; quantizing adds up to 0.87 m and about 0.5° more.
 
+**Units.** Size only matters for what goes through Udon sync, which is everything in this format, so each field is as coarse as it can be without showing:
+
+- **Frame times** are in hundredths of a second: about 3% smaller than milliseconds on the jittery sample log, and at most 5 ms off, so up to 1.25 m at 250 m/s.
+- **Bullets** dropped from 86 to 39 bits each on the sample log. The ID was 32 of those bits. It's the particle's random seed, and it was only there to drop the same bullet found twice at the edge of a check. The writer drops those itself now: a bullet with the same ID as one sampled in the 2 seconds before, spawned within a second of it. Sample times stay in milliseconds, since bullets found in the same check share them, so they're nearly free, and a bullet covers a metre a millisecond. Spawn and death times are in hundredths, and positions and velocities in whole metres and m/s, at most 1.7 m off along the path.
+- **Hits** dropped from 39 to 26 bits each, in hundredths of a second and whole metres. Their radii are 10 m or more.
+- **Event times** stay in milliseconds; there are few of them.
+
+On the sample log, that took the whole recording from 1,804 to 1,124 bytes. The simulated dogfight stays at 27.0 KB, since it has no bullets and no timing jitter.
+
 A trimmed recording keeps the frames from the last one at or before the trim start to the first one at or after its end, and its times start at the first kept frame. The start time moves by the same amount. Each vehicle's pilot is the pilot at that frame. A vehicle that's left gets a Left event at 0, and one still destroyed keeps its Destroyed event at its negative time, so it stays hidden until it respawns. Bullets alive in the range and the hits and events in it are kept.
 
 Events are stored as they are. A death is only the Destroyed event: the explosion and the fade-out are worked out from it on playback, so they cost nothing to store.
 
-Measured with the reference writer, on the simulated 10-minute dogfight of 4 jets in the converter tests: **27.0 KB**, with a worst error of 1.98 m and 2.26°. That's more than the estimate below, because the second pass keeps the frames the estimate's guessed tangents got wrong. The real sample log in the tests (2 jets, 28 seconds, 56 bullets, 189 hits) is 1,804 bytes, against 18 KB of export text.
+Measured with the reference writer, on the simulated 10-minute dogfight of 4 jets in the converter tests: **27.0 KB**, with a worst error of 1.98 m and 2.26°. That's more than the estimate below, because the second pass keeps the frames the estimate's guessed tangents got wrong. The real sample log in the tests (2 jets, 28 seconds, 56 bullets, 189 hits) is 1,124 bytes, against 18 KB of export text.
 
 The earlier estimates, on simulated dogfights, 10 minutes, 4 jets, 4 frames a second (2,500 samples per jet), with 0.3 m of noise per sample to stand in for network smoothing:
 
@@ -178,7 +187,7 @@ The earlier estimates, on simulated dogfights, 10 minutes, 4 jets, 4 frames a se
 - Bit-packing matches what deflate or LZMA gets from the same differences (within 10%), so VRChat's own compression adds little on top. The format's size is known before saving, which matters because the limit counts VRChat's compressed size and Udon can't predict that.
 - The coarser rotation steps save 12%. They saved 23% with every frame kept, but dropping frames already removes most of the smooth rotation they shrink.
 - These are simulated flights. The noise level decides how many frames step 2 can drop, so check the numbers against a real recording before settling the tolerances.
-- Bullets: the recorder already keeps every Nth one. They're quantized to 0.1 m and 0.1 m/s. Hits and events go in as they are.
+- Bullets: the recorder already keeps every Nth one. See "Units" for how they're quantized.
 
 Choosing the frames to drop at encode time turned out cheap enough once it's sliced, so the recorder doesn't do it as it captures.
 
@@ -262,7 +271,7 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 5. Done: `TV_PlaybackControls`: the synced clock and the lock. Tested headless in ClientSim with one player, so the networking itself isn't tested yet.
 6. Done: The local preview: when a recording stops, the recorder can open it on the table with unsynced controls, and go back to the shared replay. Tested headless in ClientSim.
 7. Done: Trim handles in the preview. Tested headless in ClientSim.
-8. Done: The compact format: the C# reference writer and reader in the converter, and the Udon writer and reader, sliced over frames. Bullets and hits through the Udon side aren't tested yet.
+8. Done: The compact format: the C# reference writer and reader in the converter, and the Udon writer and reader, sliced over frames.
 9. Play for everyone: the synced `byte[]`, decoding over several frames, late joiners and chunking.
 10. The log export button: the preview's trimmed recording, and compact recordings.
 11. Tracers, then events.

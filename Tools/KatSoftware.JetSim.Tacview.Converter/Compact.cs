@@ -20,6 +20,7 @@ public static class Compact
     public const float RotationTolerance = 2f; // Degrees.
     public const int MaxGap = 32; // Frames between kept frames, at most.
     public const float RotationScale = 256f;
+    public const float RepeatWindow = 2f; // Seconds back to look for a bullet found twice.
     private const int _BLOCK = 16;
     private const int _WIDTH_BITS = 6;
     private static readonly byte[] _magic = "JSTC"u8.ToArray();
@@ -67,9 +68,9 @@ public static class Compact
             w.Text(PilotAt(recording, v, shift));
         }
 
-        // Frame times.
+        // Frame times, in hundredths of a second: about 3% smaller than milliseconds, and at most 5 ms off.
         var times = new int[frameCount];
-        for (int f = 0; f < frameCount; f++) times[f] = Ms(frames[f].Time - shift);
+        for (int f = 0; f < frameCount; f++) times[f] = Cs(frames[f].Time - shift);
         w.UInt(frameCount);
         w.PredictedChannel(times, frameCount);
 
@@ -90,31 +91,32 @@ public static class Compact
             }
         }
 
-        // Bullets alive in the range, sorted by their sample time.
+        // Bullets alive in the range, sorted by their sample time, without repeats. They have no IDs: readers number them.
+        // The sample time stays in milliseconds, since bullets found in the same check share it, so it's nearly free, and
+        // a bullet covers a metre a millisecond. The rest is in hundredths of a second and whole metres.
         float end = frames.Length > 0 ? frames[^1].Time : 0f;
-        Recording.Bullet[] bullets = recording.Bullets.Where(b => b.DeathTime >= shift && b.SpawnTime <= end).OrderBy(b => b.SampleTime).ToArray();
+        Recording.Bullet[] bullets = WithoutRepeats(recording.Bullets.Where(b => b.DeathTime >= shift && b.SpawnTime <= end).OrderBy(b => b.SampleTime).ToArray());
         w.UInt(bullets.Length);
         int bulletCount = bullets.Length;
         w.DeltaChannel(bullets.Select(b => Ms(b.SampleTime - shift)).ToArray(), bulletCount);
-        w.Channel(bullets.Select(b => Ms(b.SampleTime - b.SpawnTime)).ToArray(), bulletCount);
-        w.Channel(bullets.Select(b => Ms(b.DeathTime - b.SampleTime)).ToArray(), bulletCount);
-        w.DeltaChannel(bullets.Select(b => (int)b.Id).ToArray(), bulletCount);
-        w.DeltaChannel(bullets.Select(b => Dm(b.Position.X)).ToArray(), bulletCount);
-        w.DeltaChannel(bullets.Select(b => Dm(b.Position.Y)).ToArray(), bulletCount);
-        w.DeltaChannel(bullets.Select(b => Dm(b.Position.Z)).ToArray(), bulletCount);
-        w.DeltaChannel(bullets.Select(b => Dm(b.Velocity.X)).ToArray(), bulletCount);
-        w.DeltaChannel(bullets.Select(b => Dm(b.Velocity.Y)).ToArray(), bulletCount);
-        w.DeltaChannel(bullets.Select(b => Dm(b.Velocity.Z)).ToArray(), bulletCount);
+        w.Channel(bullets.Select(b => Cs(b.SampleTime - b.SpawnTime)).ToArray(), bulletCount);
+        w.Channel(bullets.Select(b => Cs(b.DeathTime - b.SampleTime)).ToArray(), bulletCount);
+        w.DeltaChannel(bullets.Select(b => M(b.Position.X)).ToArray(), bulletCount);
+        w.DeltaChannel(bullets.Select(b => M(b.Position.Y)).ToArray(), bulletCount);
+        w.DeltaChannel(bullets.Select(b => M(b.Position.Z)).ToArray(), bulletCount);
+        w.DeltaChannel(bullets.Select(b => M(b.Velocity.X)).ToArray(), bulletCount);
+        w.DeltaChannel(bullets.Select(b => M(b.Velocity.Y)).ToArray(), bulletCount);
+        w.DeltaChannel(bullets.Select(b => M(b.Velocity.Z)).ToArray(), bulletCount);
         w.DeltaChannel(bullets.Select(b => Mm(b.GravityScale)).ToArray(), bulletCount);
 
-        // Hits in the range.
+        // Hits in the range, in hundredths of a second and whole metres. Their radii are 10 m or more.
         Recording.Hit[] hits = recording.Hits.Where(h => h.Time >= shift && h.Time <= end).OrderBy(h => h.Time).ToArray();
         w.UInt(hits.Length);
-        w.DeltaChannel(hits.Select(h => Ms(h.Time - shift)).ToArray(), hits.Length);
-        w.DeltaChannel(hits.Select(h => Dm(h.Position.X)).ToArray(), hits.Length);
-        w.DeltaChannel(hits.Select(h => Dm(h.Position.Y)).ToArray(), hits.Length);
-        w.DeltaChannel(hits.Select(h => Dm(h.Position.Z)).ToArray(), hits.Length);
-        w.Channel(hits.Select(h => Dm(h.Radius)).ToArray(), hits.Length);
+        w.DeltaChannel(hits.Select(h => Cs(h.Time - shift)).ToArray(), hits.Length);
+        w.DeltaChannel(hits.Select(h => M(h.Position.X)).ToArray(), hits.Length);
+        w.DeltaChannel(hits.Select(h => M(h.Position.Y)).ToArray(), hits.Length);
+        w.DeltaChannel(hits.Select(h => M(h.Position.Z)).ToArray(), hits.Length);
+        w.Channel(hits.Select(h => M(h.Radius)).ToArray(), hits.Length);
 
         // Events in the range, plus what the range starts with.
         List<Recording.VehicleEvent> events = EventsFrom(recording, shift, end);
@@ -234,6 +236,28 @@ public static class Compact
         return true;
     }
 
+    /// <summary>
+    /// Drops bullets found twice: one with the same ID as an earlier one, spawned within a second of it, is the same
+    /// bullet seen again at the edge of a check. Bullets come sorted by sample time, and repeats are sampled within a
+    /// check or two of the first, so only the last 2 seconds are searched.
+    /// </summary>
+    public static Recording.Bullet[] WithoutRepeats(Recording.Bullet[] bullets)
+    {
+        var kept = new List<Recording.Bullet>();
+        foreach (Recording.Bullet bullet in bullets)
+        {
+            bool repeat = false;
+            for (int k = kept.Count - 1; k >= 0 && kept[k].SampleTime > bullet.SampleTime - RepeatWindow; k--)
+                if (kept[k].Id == bullet.Id && Math.Abs(bullet.SpawnTime - kept[k].SpawnTime) < 1f)
+                {
+                    repeat = true;
+                    break;
+                }
+            if (!repeat) kept.Add(bullet);
+        }
+        return kept.ToArray();
+    }
+
     private static int[] Indices(bool[] keep) => Enumerable.Range(0, keep.Length).Where(f => keep[f]).ToArray();
 
     #endregion // ENCODING
@@ -301,23 +325,23 @@ public static class Compact
         {
             var frameStates = new Recording.VehicleState[vehicles.Length];
             for (int v = 0; v < vehicles.Length; v++) frameStates[v] = states[f, v];
-            frames[f] = new Recording.Frame(times[f] / 1000f, frameStates);
+            frames[f] = new Recording.Frame(times[f] / 100f, frameStates);
         }
 
         int bulletCount = r.UInt();
-        int[] sample = r.DeltaChannel(bulletCount), sinceSpawn = r.Channel(bulletCount), untilDeath = r.Channel(bulletCount), ids = r.DeltaChannel(bulletCount);
+        int[] sample = r.DeltaChannel(bulletCount), sinceSpawn = r.Channel(bulletCount), untilDeath = r.Channel(bulletCount);
         int[] px = r.DeltaChannel(bulletCount), py = r.DeltaChannel(bulletCount), pz = r.DeltaChannel(bulletCount);
         int[] vx = r.DeltaChannel(bulletCount), vy = r.DeltaChannel(bulletCount), vz = r.DeltaChannel(bulletCount);
         int[] gravityScales = r.DeltaChannel(bulletCount);
         var bullets = new Recording.Bullet[bulletCount];
         for (int i = 0; i < bulletCount; i++)
-            bullets[i] = new Recording.Bullet(sample[i] / 1000f, (sample[i] - sinceSpawn[i]) / 1000f, (sample[i] + untilDeath[i]) / 1000f, (uint)ids[i],
-                new Vector3(px[i], py[i], pz[i]) / 10f, new Vector3(vx[i], vy[i], vz[i]) / 10f, gravityScales[i] / 1000f);
+            bullets[i] = new Recording.Bullet(sample[i] / 1000f, sample[i] / 1000f - sinceSpawn[i] / 100f, sample[i] / 1000f + untilDeath[i] / 100f, (uint)i,
+                new Vector3(px[i], py[i], pz[i]), new Vector3(vx[i], vy[i], vz[i]), gravityScales[i] / 1000f);
 
         int hitCount = r.UInt();
         int[] ht = r.DeltaChannel(hitCount), hx = r.DeltaChannel(hitCount), hy = r.DeltaChannel(hitCount), hz = r.DeltaChannel(hitCount), radii = r.Channel(hitCount);
         var hits = new Recording.Hit[hitCount];
-        for (int i = 0; i < hitCount; i++) hits[i] = new Recording.Hit(ht[i] / 1000f, new Vector3(hx[i], hy[i], hz[i]) / 10f, radii[i] / 10f);
+        for (int i = 0; i < hitCount; i++) hits[i] = new Recording.Hit(ht[i] / 100f, new Vector3(hx[i], hy[i], hz[i]), radii[i]);
 
         var events = new Recording.VehicleEvent[r.UInt()];
         int time = 0;
@@ -431,8 +455,9 @@ public static class Compact
     #region UNITS
 
     private static int Ms(float seconds) => (int)MathF.Round(seconds * 1000f);
+    private static int Cs(float seconds) => (int)MathF.Round(seconds * 100f);
     private static int Mm(float units) => (int)MathF.Round(units * 1000f);
-    private static int Dm(float metres) => (int)MathF.Round(metres * 10f);
+    private static int M(float metres) => (int)MathF.Round(metres);
 
     #endregion // UNITS
 

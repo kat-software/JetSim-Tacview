@@ -197,7 +197,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             PredictedChannel(_times, frameCount);
             if (_failed) return false;
             _frameTimes = new float[frameCount];
-            for (int f = 0; f < frameCount; f++) _frameTimes[f] = _times[f] / 1000f;
+            for (int f = 0; f < frameCount; f++) _frameTimes[f] = _times[f] / 100f; // Hundredths of a second.
 
             _positions = new Vector3[frameCount * n];
             _rotations = new Quaternion[frameCount * n];
@@ -343,11 +343,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             DeltaChannel(values, count);
             for (int i = 0; i < count; i++) _bulletSampleTimes[i] = values[i] / 1000f;
             Channel(values, count);
-            for (int i = 0; i < count; i++) _bulletSpawnTimes[i] = _bulletSampleTimes[i] - values[i] / 1000f;
+            for (int i = 0; i < count; i++) _bulletSpawnTimes[i] = _bulletSampleTimes[i] - values[i] / 100f;
             Channel(values, count);
-            for (int i = 0; i < count; i++) _bulletDeathTimes[i] = _bulletSampleTimes[i] + values[i] / 1000f;
-            DeltaChannel(values, count);
-            for (int i = 0; i < count; i++) _bulletIds[i] = (uint)values[i];
+            for (int i = 0; i < count; i++) _bulletDeathTimes[i] = _bulletSampleTimes[i] + values[i] / 100f;
+            for (int i = 0; i < count; i++) _bulletIds[i] = (uint)i; // Not stored. Repeats are already gone, so order is enough.
 
             for (int vectors = 0; vectors < 2; vectors++)
             {
@@ -356,7 +355,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 DeltaChannel(y, count);
                 DeltaChannel(z, count);
                 Vector3[] target = vectors == 0 ? _bulletPositions : _bulletVelocities;
-                for (int i = 0; i < count; i++) target[i] = new Vector3(x[i], y[i], z[i]) / 10f;
+                for (int i = 0; i < count; i++) target[i] = new Vector3(x[i], y[i], z[i]);
             }
             DeltaChannel(values, count);
             for (int i = 0; i < count; i++) _bulletGravityScales[i] = values[i] / 1000f;
@@ -373,14 +372,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             int[] values = Residuals(count);
             DeltaChannel(values, count);
-            for (int i = 0; i < count; i++) _hitTimes[i] = values[i] / 1000f;
+            for (int i = 0; i < count; i++) _hitTimes[i] = values[i] / 100f;
             int[] x = Axis(0, count), y = Axis(1, count), z = Axis(2, count);
             DeltaChannel(x, count);
             DeltaChannel(y, count);
             DeltaChannel(z, count);
-            for (int i = 0; i < count; i++) _hitPositions[i] = new Vector3(x[i], y[i], z[i]) / 10f;
+            for (int i = 0; i < count; i++) _hitPositions[i] = new Vector3(x[i], y[i], z[i]);
             Channel(values, count);
-            for (int i = 0; i < count; i++) _hitRadii[i] = values[i] / 10f;
+            for (int i = 0; i < count; i++) _hitRadii[i] = values[i];
         }
 
         private void ReadEvents()

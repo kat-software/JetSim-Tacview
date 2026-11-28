@@ -28,22 +28,23 @@ public class CompactTests(ITestOutputHelper output)
         Assert.Equal(recording.Frames.Length, decoded.Frames.Length);
         AssertFramesClose(recording.Frames, decoded.Frames, 0f);
 
-        Assert.Equal(recording.Bullets.Length, decoded.Bullets.Length);
-        Recording.Bullet[] sorted = recording.Bullets.OrderBy(b => b.SampleTime).ToArray();
+        // Bullets come back in sample time order, numbered, in hundredths of a second and whole metres.
+        Recording.Bullet[] sorted = Compact.WithoutRepeats(recording.Bullets.OrderBy(b => b.SampleTime).ToArray());
+        Assert.Equal(sorted.Length, decoded.Bullets.Length);
         for (int i = 0; i < sorted.Length; i++)
         {
-            Assert.Equal(sorted[i].SampleTime, decoded.Bullets[i].SampleTime, 3);
-            Assert.Equal(sorted[i].SpawnTime, decoded.Bullets[i].SpawnTime, 2);
-            Assert.Equal(sorted[i].DeathTime, decoded.Bullets[i].DeathTime, 2);
-            Assert.Equal(sorted[i].Id, decoded.Bullets[i].Id);
-            Assert.True(Vector3.Distance(sorted[i].Position, decoded.Bullets[i].Position) < 0.1f);
-            Assert.True(Vector3.Distance(sorted[i].Velocity, decoded.Bullets[i].Velocity) < 0.1f);
+            Assert.True(Math.Abs(sorted[i].SampleTime - decoded.Bullets[i].SampleTime) < 0.00051f);
+            Assert.True(Math.Abs(sorted[i].SpawnTime - decoded.Bullets[i].SpawnTime) < 0.0056f);
+            Assert.True(Math.Abs(sorted[i].DeathTime - decoded.Bullets[i].DeathTime) < 0.0056f);
+            Assert.Equal((uint)i, decoded.Bullets[i].Id);
+            Assert.True(Vector3.Distance(sorted[i].Position, decoded.Bullets[i].Position) < 0.87f);
+            Assert.True(Vector3.Distance(sorted[i].Velocity, decoded.Bullets[i].Velocity) < 0.87f);
         }
         Assert.Equal(recording.Hits.Length, decoded.Hits.Length);
         Assert.Equal(recording.Events.Length, decoded.Events.Length);
 
-        // The ACMI from the compact recording has the same objects as the original's.
-        string[] Objects(Recording r) => AcmiWriter.Write(r).Split('\n').Where(l => l.Contains(",Type=")).Select(l => l.Split(',')[0]).Order().ToArray();
+        // The ACMI from the compact recording has the same kinds of objects as the original's. Bullet IDs are their order now.
+        string[] Objects(Recording r) => AcmiWriter.Write(r).Split('\n').Where(l => l.Contains(",Type=")).Select(l => l.Split(",Type=")[1].Split(',')[0]).Order().ToArray();
         Assert.Equal(Objects(recording), Objects(decoded));
     }
 
@@ -92,6 +93,20 @@ public class CompactTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Repeats_AreDropped_AndOnlyRepeats()
+    {
+        Recording.Bullet Bullet(float sample, float spawn, uint id) => new(sample, spawn, spawn + 2f, id, Vector3.Zero, Vector3.UnitZ * 1000f, 1f);
+        Recording.Bullet[] bullets =
+        [
+            Bullet(1.0f, 0.95f, 7),
+            Bullet(1.2f, 0.95f, 7), // The same bullet, found again by the next check.
+            Bullet(1.2f, 1.15f, 8),
+            Bullet(3.5f, 3.45f, 7), // Same seed, but seconds later, so another bullet.
+        ];
+        Assert.Equal([0.95f, 1.15f, 3.45f], Compact.WithoutRepeats(bullets).Select(b => b.SpawnTime));
+    }
+
+    [Fact]
     public void BitStream_RoundTripsEveryKindOfValue()
     {
         var w = new Compact.BitWriter();
@@ -124,7 +139,7 @@ public class CompactTests(ITestOutputHelper output)
         float worstPosition = 0f, worstRotation = 0f;
         for (int f = 0; f < original.Length; f++)
         {
-            Assert.Equal(original[f].Time - timeShift, decoded[f].Time, 2);
+            Assert.True(Math.Abs(original[f].Time - timeShift - decoded[f].Time) < 0.0051f, $"frame {f} at {decoded[f].Time}");
             for (int v = 0; v < original[f].States.Length; v++)
             {
                 Recording.VehicleState a = original[f].States[v], b = decoded[f].States[v];
