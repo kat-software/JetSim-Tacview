@@ -22,14 +22,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         [SerializeField, HideInInspector, FindObjectsOfType] private TV_VehicleRecorder[] vehicleDescriptors;
         [SerializeField, HideInInspector, FindObjectsOfType] private TV_BulletSource[] bulletSources;
-        [SerializeField, HideInInspector] private Rigidbody[] vehicleRigids;
+        [SerializeField, HideInInspector] private Transform[] vehicleTransforms;
 
         [RunOnBuild(1001)] // After field automation
         private void RunOnBuild()
         {
-            vehicleRigids = new Rigidbody[vehicleDescriptors.Length];
+            vehicleTransforms = new Transform[vehicleDescriptors.Length];
             for (int i = 0; i < vehicleDescriptors.Length; i++)
-                vehicleRigids[i] = vehicleDescriptors[i].GetComponentInChildren<Rigidbody>();
+                vehicleTransforms[i] = vehicleDescriptors[i].TrackedTransform;
         }
 
         #endregion // VRRefAssist
@@ -46,7 +46,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private double referenceLatitude;
         [Tooltip("Longitude of the world origin in degrees. Positive is east.")]
         [SerializeField] private double referenceLongitude;
-        [Tooltip("World height of sea level in meters. Match this to SeaLevel on your SaccAirVehicles.")]
+        [Tooltip("World height of sea level in meters. Match it to the sea level your flight system uses for altitude.")]
         [SerializeField] private float seaLevel = -10f;
         [Tooltip("A transform that stays where the world origin started, like the anchor on a floating origin manager. Positions are recorded relative to it, so a recording doesn't jump when the origin moves. Leave it empty if the world never moves.")]
         [SerializeField] private Transform originAnchor;
@@ -181,9 +181,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             for (int i = 0; i < _vehicleCount; i++)
             {
-                Rigidbody rb = vehicleRigids[i];
-                _positions[slot] = rb.position - originOffset;
-                _rotations[slot] = rb.rotation;
+                Transform tracked = vehicleTransforms[i];
+                _positions[slot] = tracked.position - originOffset;
+                _rotations[slot] = tracked.rotation;
                 _speeds[slot] = vehicleDescriptors[i].GetTrueAirSpeed();
                 slot++;
             }
@@ -227,15 +227,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             int count = vehicleDescriptors.Length;
             var descriptors = new TV_VehicleRecorder[count + 1];
-            var rigids = new Rigidbody[count + 1];
+            var transforms = new Transform[count + 1];
             vehicleDescriptors.CopyTo(descriptors, 0);
-            vehicleRigids.CopyTo(rigids, 0);
+            vehicleTransforms.CopyTo(transforms, 0);
             descriptors[count] = vehicle;
-            rigids[count] = vehicle.GetComponentInChildren<Rigidbody>();
+            transforms[count] = vehicle.TrackedTransform;
 
             // A recording in progress keeps using its first _vehicleCount slots, so the new one waits for the next recording.
             vehicleDescriptors = descriptors;
-            vehicleRigids = rigids;
+            vehicleTransforms = transforms;
         }
 
         private void UnregisterVehicle_Internal(TV_VehicleRecorder vehicle)
@@ -249,17 +249,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             int count = vehicleDescriptors.Length - 1;
             var descriptors = new TV_VehicleRecorder[count];
-            var rigids = new Rigidbody[count];
+            var transforms = new Transform[count];
             for (int i = 0, j = 0; i <= count; i++)
             {
                 if (i == index) continue;
                 descriptors[j] = vehicleDescriptors[i];
-                rigids[j] = vehicleRigids[i];
+                transforms[j] = vehicleTransforms[i];
                 j++;
             }
 
             vehicleDescriptors = descriptors;
-            vehicleRigids = rigids;
+            vehicleTransforms = transforms;
         }
 
         private void AddVehicleEvent(int kind, TV_VehicleRecorder vehicle, TV_VehicleRecorder other, string text)

@@ -26,6 +26,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         [SerializeField] private string callsign = "Alpha 1-1";
 
+        [Tooltip("What the recorder follows. Leave it empty to use the Rigidbody under this object, or this object if there's none.")]
+        [SerializeField] private Transform trackedTransform;
+
         private int _recordingIndex = -1;
 
         #endregion // PRIVATE FIELDS
@@ -38,6 +41,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public string ObjectType => objectType;
         public string ColorName => color.UdonEnumToString();
         public string Callsign => callsign;
+
+        /// <summary>The transform whose position and rotation get recorded.</summary>
+        public Transform TrackedTransform
+        {
+            get
+            {
+                if (trackedTransform) return trackedTransform;
+                Rigidbody body = GetComponentInChildren<Rigidbody>();
+                return body ? body.transform : transform;
+            }
+        }
 
         /// <summary>Who's flying it right now, or an empty string. Defaults to the owner.</summary>
         public virtual string PilotName
