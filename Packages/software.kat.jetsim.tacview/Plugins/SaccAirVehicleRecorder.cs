@@ -104,8 +104,10 @@ namespace KatSoftware.JetSim.Tacview.Plugins
         }
 
         /// <summary>
-        /// Points a TV_ParticleBulletSource under this vehicle at SaccFlight's guns, if it doesn't have any yet.
-        /// GunParticle_pilot fires for the pilot and GunParticle_other for everyone else. The hit system under it is a death sub-emitter.
+        /// Points a TV_ParticleBulletSource under this vehicle at SaccFlight's tracers, if it doesn't have any guns yet.
+        /// GunParticle_other plays for everyone, the pilot included, so every player records the same bullets.
+        /// GunParticle_pilot also fires for the pilot, so recording it too would count the pilot's bullets twice.
+        /// It's only used for TV_BulletHitRelay, since it's the one that sends collision messages.
         /// </summary>
         [RunOnBuild(1001)] // Before the bullet source sets up its markers.
         private void FillInGuns()
@@ -117,7 +119,7 @@ namespace KatSoftware.JetSim.Tacview.Plugins
             var hits = new System.Collections.Generic.List<ParticleSystem>();
             foreach (ParticleSystem system in GetComponentsInChildren<ParticleSystem>(true))
             {
-                if (system.name != "GunParticle_pilot" && system.name != "GunParticle_other") continue;
+                if (system.name != "GunParticle_other") continue;
                 guns.Add(system);
 
                 ParticleSystem.SubEmittersModule subEmitters = system.subEmitters;

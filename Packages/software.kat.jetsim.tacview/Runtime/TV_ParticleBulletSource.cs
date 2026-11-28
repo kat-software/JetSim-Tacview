@@ -22,7 +22,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     {
         #region PRIVATE FIELDS
 
-        [Tooltip("The vehicle's gun particle systems. In SaccFlight that's GunParticle_pilot and GunParticle_other, which the SaccFlight integration fills in on build when this is empty.")]
+        [Tooltip("The particle systems that show every player the vehicle's bullets. Don't add a second system that fires the same bullets for one player, or that player records them twice. In SaccFlight that's GunParticle_other only, which the SaccFlight integration fills in on build when this is empty.")]
         [SerializeField] private ParticleSystem[] gunParticles;
         [Tooltip("Sub-emitters that spawn where a bullet dies, like SaccFlight's hit system under GunParticle_other. They show where bullets hit moving vehicles.")]
         [SerializeField] private ParticleSystem[] hitParticles;

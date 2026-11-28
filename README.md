@@ -89,7 +89,7 @@ If the world uses a floating origin, drag its anchor into **Origin Anchor** on t
 
 `TV_ParticleBulletSource` records guns that fire particles, in any flight system. It records only when each bullet spawns and where it hits, and the converter works out the flight in between. Put one on each vehicle:
 
-* **Gun Particles**: the gun particle systems. With SaccFlight, leave it empty and it fills in `GunParticle_pilot` and `GunParticle_other` on build.
+* **Gun Particles**: the particle systems that show every player the vehicle's bullets. Don't add a second system that fires the same bullets for one player, or that player records them twice. With SaccFlight, leave it empty and it fills in `GunParticle_other` on build. That's the tracer system that plays for everyone, the pilot included; `GunParticle_pilot` only fires for the pilot.
 * **Hit Particles**: death sub-emitters, which show where bullets hit vehicles. With SaccFlight, that's the `hit` system under `GunParticle_other`, also filled in on build.
 * **Record Every Nth Bullet**: 4 by default, like tracers in an ammo belt.
 
