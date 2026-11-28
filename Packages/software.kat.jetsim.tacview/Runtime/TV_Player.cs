@@ -203,6 +203,31 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Load();
         }
 
+        /// <summary>Puts a decoded compact recording on the table, such as one shared with everyone, paused at the start.</summary>
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal void _LoadDecoded(TV_CompactReader reader)
+        {
+            if (!reader.HasRecording || reader.FrameCount == 0)
+            {
+                Unload_Internal();
+                return;
+            }
+
+            _vehicleCount = reader.VehicleCount;
+            _frameCount = reader.FrameCount;
+            _frameTimes = reader.FrameTimes;
+            _positions = reader.Positions;
+            _rotations = reader.Rotations;
+            _vehicleTypes = reader.VehicleNames;
+            _callsigns = reader.VehicleCallsigns;
+            _pilots = reader.VehiclePilots;
+            _eventCount = reader.EventCount;
+            _eventTimes = reader.EventTimes;
+            _eventKinds = reader.EventKinds;
+            _eventVehicles = reader.EventVehicles;
+            Load();
+        }
+
         private void Load()
         {
             if (_propertyBlock == null) _propertyBlock = new MaterialPropertyBlock(); // Loading can come before Start.

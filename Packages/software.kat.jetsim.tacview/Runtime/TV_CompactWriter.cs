@@ -142,6 +142,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [JetBrains.Annotations.PublicAPI]
         public bool IsEncoding => _phase != _PHASE_IDLE;
 
+        /// <summary>Stops an encoding started with StartEncode. The listener doesn't hear about it.</summary>
+        [JetBrains.Annotations.PublicAPI]
+        public void CancelEncode()
+        {
+            _phase = _PHASE_IDLE;
+            enabled = false;
+        }
+
         /// <summary>The last finished encoding. Empty, never null, before the first.</summary>
         [JetBrains.Annotations.PublicAPI]
         public byte[] Encoded => _encoded;
