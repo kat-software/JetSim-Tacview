@@ -217,6 +217,42 @@ public class ConverterTests
     }
 
     [Fact]
+    public void Death_FadesThePlane_AndExplodes_UntilItRespawns()
+    {
+        // Frames each second. Vehicle 0 flies along +Z at 100 m/s, is shot down at 1.5 s and respawns 50 km away at 4 s.
+        static string State(float z) => $"0 1000 {z.ToString(CultureInfo.InvariantCulture)} 0 0 0 1 100 ";
+        string parked = "0 0 0 0 0 0 1 0 ";
+        string frames = "0 " + State(0) + parked + "1 " + State(100) + parked + "2 " + State(200) + parked
+            + "3 " + State(300) + parked + "4 " + State(50000) + parked;
+        string payload = "JSTV 3 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 "
+            + "OBJ 2 SF-1 Air+FixedWing Red Bravo%201-1 %00 SF-1 Air+FixedWing Blue Alpha%201-1 %00 "
+            + "FRAMES 5 " + frames + "SPAWNS 0 HITS 0 EVENTS 1 1.5 1 0 1 %00 END";
+
+        Recording recording = Recording.Parse(payload);
+        Deaths.Death death = Assert.Single(Deaths.Infer(recording));
+        Assert.Equal(150f, death.Position.Z, 3);
+        Assert.Equal(4f, death.RespawnTime);
+        Assert.True(death.Teleported);
+
+        string[] lines = AcmiWriter.Write(recording).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        string LineAt(string time, string prefix) => lines.Skip(Array.IndexOf(lines, "#" + time) + 1).TakeWhile(l => !l.StartsWith('#')).Single(l => l.StartsWith(prefix));
+
+        // The plane fades over a second and comes back when it respawns.
+        Assert.Equal("1,Visible=0.5", LineAt("2", "1,Visible"));
+        Assert.Equal("1,Visible=0", LineAt("2.5", "1,Visible"));
+        Assert.Equal("1,Visible=1", LineAt("4", "1,Visible"));
+
+        // The explosion appears where it died, grows to 60 m while fading, then goes.
+        Assert.StartsWith("200000000,T=", LineAt("1.5", "200000000"));
+        Assert.Contains(",Type=Misc+Explosion,Radius=0,Visible=1", LineAt("1.5", "200000000"));
+        Assert.Equal("200000000,Radius=60,Visible=0", LineAt("3", "200000000,"));
+        Assert.Equal("-200000000", LineAt("3", "-200000000"));
+        double[] radii = lines.Where(l => l.StartsWith("200000000,")).Select(l => double.Parse(l.Split("Radius=")[1].Split(',')[0], CultureInfo.InvariantCulture)).ToArray();
+        Assert.Equal(radii.OrderBy(r => r), radii);
+        Assert.Equal(16, radii.Length);
+    }
+
+    [Fact]
     public void Version2_StillParses()
     {
         Recording recording = Recording.Parse(LogReader.Read(SampleLog).Complete[0].Payload);

@@ -73,11 +73,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject labelPrefab;
         [Tooltip("How far above its model a label sits, in map root units.")]
         [SerializeField] private float labelHeight = 0.02f;
+        [Tooltip("Shown where a vehicle was destroyed, growing and fading out. A sphere 1 unit across with a transparent material. Leave it empty for no explosions.")]
+        [SerializeField] private GameObject explosionPrefab;
+        [Tooltip("The colour property that fades destroyed models and explosions. Their materials need to be transparent for it to show.")]
+        [SerializeField] private string fadeColorProperty = "_Color";
 
         private const float _MIN_SPEED = 0.25f;
         private const float _MAX_SPEED = 8f;
 
         private VRCPlayerApi _localPlayer;
+        private MaterialPropertyBlock _propertyBlock;
 
         private bool _isLoaded;
         private bool _isPlaying;
@@ -105,6 +110,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private GameObject[] _modelSources = new GameObject[0];
         private Transform[] _labels = new Transform[0];
         private TextMeshPro[] _labelTexts = new TextMeshPro[0];
+        private Renderer[][] _modelRenderers = new Renderer[0][];
+        private Color[] _modelColors = new Color[0];
+        private bool[] _modelFades = new bool[0]; // Whether the model's material has the fade colour property.
+        private float[] _modelAlpha = new float[0];
+        private bool[] _onMap = new bool[0];
         private bool[] _visible = new bool[0];
 
         // The frame pair the clock is between, with each vehicle's curve through it in map root space.
@@ -182,11 +192,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _vehicleTypes = recorder_Singleton.VehicleNames;
             _callsigns = recorder_Singleton.VehicleCallsigns;
             _pilots = recorder_Singleton.VehiclePilots;
+            _eventCount = recorder_Singleton.EventCount;
+            _eventTimes = recorder_Singleton.EventTimes;
+            _eventKinds = recorder_Singleton.EventKinds;
+            _eventVehicles = recorder_Singleton.EventVehicles;
             Load();
         }
 
         private void Load()
         {
+            if (_propertyBlock == null) _propertyBlock = new MaterialPropertyBlock(); // Loading can come before Start.
             _mapRoot = table.MapRoot;
             _worldCentre = table.WorldCentre;
             _inverseScale = 1f / table.Scale;
@@ -199,7 +214,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _m1 = new Vector3[_vehicleCount];
             _q0 = new Quaternion[_vehicleCount];
             _q1 = new Quaternion[_vehicleCount];
+            _planeAlpha = new float[_vehicleCount];
+            _fullAlpha = new float[_vehicleCount];
+            for (int i = 0; i < _vehicleCount; i++) _fullAlpha[i] = 1f;
             PrepareModels();
+            PrepareDeaths();
 
             _isLoaded = true;
             _pair = -1;
@@ -216,6 +235,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _frameCount = 0;
             for (int i = 0; i < _models.Length; i++)
                 SetVisible(i, false);
+            for (int i = 0; i < _explosions.Length; i++)
+                SetExplosionActive(i, false);
         }
 
         /// <summary>Makes sure each vehicle slot has the right model and a label, reusing the ones from earlier recordings.</summary>
@@ -237,8 +258,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     model.SetActive(false);
                     _models[i] = model.transform;
                     _modelSources[i] = prefab;
+
+                    Renderer[] renderers = model.GetComponentsInChildren<Renderer>(true);
+                    Material material = renderers.Length > 0 ? renderers[0].sharedMaterial : null;
+                    _modelRenderers[i] = renderers;
+                    _modelFades[i] = material && material.HasProperty(fadeColorProperty);
+                    _modelColors[i] = _modelFades[i] ? material.GetColor(fadeColorProperty) : Color.white;
+                    _modelAlpha[i] = 1f;
                 }
                 _models[i].SetParent(_mapRoot, false);
+                if (_modelAlpha[i] != 1f) SetModelAlpha(i, 1f);
 
                 if (!labelPrefab) continue;
                 if (!_labels[i])
@@ -260,8 +289,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             var sources = new GameObject[_vehicleCount];
             var labels = new Transform[_vehicleCount];
             var labelTexts = new TextMeshPro[_vehicleCount];
+            var modelRenderers = new Renderer[_vehicleCount][];
+            var modelColors = new Color[_vehicleCount];
+            var modelFades = new bool[_vehicleCount];
+            var modelAlpha = new float[_vehicleCount];
+            var onMap = new bool[_vehicleCount];
             var visible = new bool[_vehicleCount];
             _models.CopyTo(models, 0);
+            _modelRenderers.CopyTo(modelRenderers, 0);
+            _modelColors.CopyTo(modelColors, 0);
+            _modelFades.CopyTo(modelFades, 0);
+            _modelAlpha.CopyTo(modelAlpha, 0);
             _modelSources.CopyTo(sources, 0);
             _labels.CopyTo(labels, 0);
             _labelTexts.CopyTo(labelTexts, 0);
@@ -270,6 +308,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _modelSources = sources;
             _labels = labels;
             _labelTexts = labelTexts;
+            _modelRenderers = modelRenderers;
+            _modelColors = modelColors;
+            _modelFades = modelFades;
+            _modelAlpha = modelAlpha;
+            _onMap = onMap;
             _visible = visible;
         }
 
@@ -333,6 +376,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     pair++;
 
             if (pair != _pair) SetPair(pair);
+            ApplyDeaths();
 
             float s = _pairLength > 0f ? Mathf.Clamp01((_time - _pairStart) / _pairLength) : 0f;
             float s2 = s * s;
@@ -348,7 +392,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             for (int i = 0; i < _vehicleCount; i++)
             {
-                if (!_visible[i]) continue;
+                float alpha = _planeAlpha[i];
+                bool visible = _onMap[i] && alpha > 0f;
+                SetVisible(i, visible);
+                if (!visible) continue;
+                if (_modelAlpha[i] != alpha) SetModelAlpha(i, alpha);
+
                 Vector3 position = h00 * _p0[i] + h10 * _m0[i] + h01 * _p1[i] + h11 * _m1[i];
                 Transform model = _models[i];
                 model.localPosition = position;
@@ -410,7 +459,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _q0[i] = _rotations[pair * n + i];
                 _q1[i] = _rotations[next * n + i];
 
-                SetVisible(i, IsOnMap(world0) || IsOnMap(world1));
+                _onMap[i] = IsOnMap(world0) || IsOnMap(world1);
             }
         }
 

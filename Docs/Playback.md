@@ -54,7 +54,7 @@ Recordings are 4 frames a second, so models are interpolated between frames:
 - **Frame pair:** step on from the last pair instead of searching, which is at most one step per frame while playing. Scrubbing does one binary search.
 - **Position:** cubic Hermite between the two frames, with tangents from the neighbouring frames. A straight line would cut the corner of every turn: a jet at 250 m/s covers about 60 m between frames, which is noticeable even on a table.
 - **Rotation:** `Quaternion.Slerp`, one extern call, then rotate by the table's rotation.
-- **Cost:** measured headless on Unity 6 in ClientSim with 16 jets: about 31 µs per Update while playing (50 µs in one slower run), and about 85 µs for a seek, which works out the curves for a new frame pair. Playing works out a new pair 4 times a second. With labels, a playing Update costs 49 to 90 µs, a seek about 105 µs, and a paused Update, which only turns the labels, about 13 µs.
+- **Cost:** measured headless on Unity 6 in ClientSim with 16 jets: about 31 µs per Update while playing (50 µs in one slower run), and about 85 µs for a seek, which works out the curves for a new frame pair. Playing works out a new pair 4 times a second. With labels, a playing Update costs 49 to 90 µs, a seek about 105 µs, and a paused Update, which only turns the labels, about 13 µs. With labels and deaths (one in the recording), a playing Update costs about 58 µs and a seek about 124 µs.
 
 ## Tracers
 
@@ -67,7 +67,12 @@ Bullets fly in a straight line plus gravity, so a replay doesn't need to move th
 
 ## Events
 
-- **Destroyed:** a small burst on the model, and a kill-feed line naming the killer.
+- **Destroyed:** done for the table and Tacview. Recordings only store the event; the rest is worked out from it the same way in `TV_Player` and the converter's `Deaths` class:
+  - The plane fades out over 1 second, then stays hidden until it respawns. A respawn is the first frame it moves faster than 1,500 m/s, or its object turning back on.
+  - An explosion appears where it died, between the frames on either side. It grows to 60 m across in world terms, slowing as it grows, and fades out over 1.5 seconds.
+  - On the table this needs an explosion prefab (a sphere 1 unit across with a transparent material), and fades through a colour property, `_Color` by default. Models with opaque materials don't fade; they vanish when the fade ends.
+  - In Tacview the plane gets `Visible` steps every 0.1 s, and the explosion is a `Misc+Explosion` object with `Radius` and `Visible` steps, removed when it's done.
+  - Still to come: a kill-feed line naming the killer.
 - **Left and returned:** hide and show the model.
 - **Pilot:** update the label.
 - **Take-off and landing:** timeline marks only.
@@ -91,6 +96,8 @@ The export text averages about 8 bytes per number, which is far too big for pers
 1. **Quantize:** positions to whole metres, quaternion components to steps of 1/256 (about 0.45°, too small to see on the table), speed to 1 m/s. On a 1:2000 table a metre is half a millimetre.
 2. **Drop frames the player can rebuild:** keep a frame only when the Hermite curve through the kept frames would miss it by more than 2 m or 2°. Each vehicle keeps its own frames, with the gaps between them stored as small numbers.
 3. **Predict and bit-pack:** store each value's difference from a constant-velocity guess (`2 * previous - the one before`), so most differences are a few units. Each channel is written in blocks of 16 differences: a 5-bit width, then the 16 values at that width.
+
+Events are stored as they are. A death is only the Destroyed event: the explosion and the fade-out are worked out from it on playback, so they cost nothing to store.
 
 Measured on simulated dogfights, 10 minutes, 4 jets, 4 frames a second (2,500 samples per jet), with 0.3 m of noise per sample to stand in for network smoothing:
 

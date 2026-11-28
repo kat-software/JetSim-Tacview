@@ -12,6 +12,12 @@ public static class AcmiWriter
     /// <summary>Bullet ids start above 32 bits so they can't collide with the vehicle ids, which count up from 1.</summary>
     private const ulong _BULLET_ID_OFFSET = 0x100000000UL;
 
+    /// <summary>Explosion ids start above the bullet ids.</summary>
+    private const ulong _EXPLOSION_ID_OFFSET = 0x200000000UL;
+
+    /// <summary>How often a fading plane or a growing explosion gets a new Visible and Radius.</summary>
+    private const float _EFFECT_STEP = 0.1f;
+
     public static string FileName(Recording recording) =>
         $"VRChat-{recording.StartUtc.ToString("yyyy-MM-dd'T'HH-mm-ss'Z'", CultureInfo.InvariantCulture)}.zip.acmi";
 
@@ -103,6 +109,10 @@ public static class AcmiWriter
         foreach (Recording.VehicleEvent vehicleEvent in recording.Events)
             AddEventLines(lines, recording, vehicleEvent);
 
+        List<Deaths.Death> deaths = Deaths.Infer(recording);
+        for (int i = 0; i < deaths.Count; i++)
+            AddDeathLines(lines, deaths[i], Id(_EXPLOSION_ID_OFFSET + (ulong)i), projection);
+
         float[] frameTimes = recording.Frames.Select(frame => frame.Time).ToArray();
         foreach (BulletPath bullet in BulletPath.Resolve(recording))
             bullet.AddLines(lines, frameTimes, projection);
@@ -160,6 +170,36 @@ public static class AcmiWriter
                 lines.Add(new TimedLine(vehicleEvent.Time, 0, "0,Event=Landed|" + id + "|" + Escape(name + " has landed")));
                 break;
         }
+    }
+
+    /// <summary>
+    /// The plane fades out and stays hidden until it respawns, and an explosion grows and fades where it died.
+    /// Tacview doesn't animate these itself, so they're written in small steps.
+    /// </summary>
+    private static void AddDeathLines(List<TimedLine> lines, Deaths.Death death, string explosionId, FlatWorldProjection projection)
+    {
+        string planeId = Id((ulong)death.Vehicle + 1);
+        int planeSteps = (int)Math.Round(Deaths.PlaneFade / _EFFECT_STEP);
+        for (int k = 1; k <= planeSteps; k++)
+        {
+            float since = k * _EFFECT_STEP;
+            if (death.Time + since >= Math.Min(death.RespawnTime, death.LeftTime)) break;
+            lines.Add(new TimedLine(death.Time + since, 0, planeId + ",Visible=" + Format(Deaths.PlaneVisible(since), "0.##")));
+        }
+
+        // A plane that turned back on comes back as a new object, which is visible already.
+        if (death.Teleported) lines.Add(new TimedLine(death.RespawnTime, 0, planeId + ",Visible=1"));
+
+        int explosionSteps = (int)Math.Round(Deaths.ExplosionDuration / _EFFECT_STEP);
+        for (int k = 0; k <= explosionSteps; k++)
+        {
+            float since = k * _EFFECT_STEP;
+            (float radius, float visible) = Deaths.Explosion(since);
+            string line = explosionId + (k == 0 ? ",T=" + projection.SimpleTransform(death.Position) + ",Type=Misc+Explosion" : "")
+                + ",Radius=" + Format(radius, "0.#") + ",Visible=" + Format(visible, "0.##");
+            lines.Add(new TimedLine(death.Time + since, 0, line));
+        }
+        lines.Add(new TimedLine(death.Time + Deaths.ExplosionDuration, 1, "-" + explosionId));
     }
 
     /// <summary>The vehicle's pilot at a time: the last pilot event up to then, or the pilot it started with.</summary>
