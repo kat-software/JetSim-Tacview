@@ -88,6 +88,10 @@ A save that doesn't fit in the budget isn't saved; the status says how big it is
 
 The UI is optional: texts for the owner, the selected slot, the storage used and the status, and buttons for `_Save`, `_Load`, `_Clear` and `_Copy`, with `_PreviousSlot`, `_NextSlot`, `_PreviousOwner` and `_NextOwner` to pick a slot and whose slots to show.
 
+### Loading from a URL
+
+The converter also writes a `.jstc` file next to each `.zip.acmi`: the recording in the compact format, about 21 KB per 10 minutes of 4 jets. Host it somewhere VRChat loads strings from, and a `TV_UrlLoader` (with a `TV_CompactReader` on the same object) loads it onto the table's preview: from a `VRCUrlInputField` on `_LoadFromField`, from its preset URLs with `LoadPreset`, or with `LoadUrl`. From the preview it can be played for everyone or saved like any other.
+
 ---
 
 ## Exporting a recording

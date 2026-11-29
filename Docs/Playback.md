@@ -354,6 +354,17 @@ A button on the table exports the recording on the table to the log, for the con
 
 A recording hosted somewhere VRChat can load strings from. The converter writes the compact bytes as they are next to each `.acmi` file, ready to upload. `VRCStringDownloader` hands back the download as bytes too (`ResultBytes`), so there's no base64: about 21 KB for 10 minutes of 4 jets. Decoding runs in slices over several frames, and the recording opens in the preview, like a saved one.
 
+### Built
+
+- **Converter:** writes `<name>.jstc` beside each `.zip.acmi`. A compact export (shared or saved) is written as the bytes it was logged as, so it isn't thinned twice; a text export is encoded by the C# writer. A text export has no player name, so its file's header has none.
+- **`TV_UrlLoader`,** with a `TV_CompactReader` on the same object: `LoadUrl(url)`, `LoadPreset(index)` for URLs the world creator sets, or a `VRCUrlInputField` on `_LoadFromField`. Only the player who loads it downloads it. It decodes `ResultBytes` and opens the recording in the preview, where it can be trimmed, played for everyone, exported or saved, like a saved one. A failed download, an empty one, or bytes that aren't a recording each say so in the status.
+- **Tested headless in ClientSim,** with the download stood in for so nothing goes online: the `.jstc` the C# converter wrote from the harness's own text export opens in the preview with all 16 vehicles and 13 frames. Garbage bytes and a failed download give their messages, and an empty URL isn't loaded.
+
+### Still to check
+
+- A real download in the client: which hosts work without untrusted URLs turned on, and that `ResultBytes` really is the file's bytes for a binary file, rather than text decoded and encoded again.
+- VRChat allows one string download every 5 seconds, so a second load in that time waits in VRChat's queue.
+
 ## To verify before building on it
 
 1. **Persistence:** how long 100 KB of player data or player object data takes to reach the other players (at the measured 8 KB a second, about 12 s), and whether a late joiner gets it before they open the table. ClientSim doesn't sync, so this needs two real clients.
@@ -377,4 +388,4 @@ A recording hosted somewhere VRChat can load strings from. The converter writes 
 11. Done: Tracers, then events: pilots on the labels, leaving and returning, the kill feed, timeline marks, and jumping to kills.
 12. Done: Missiles and bombs: recording, the Tacview export, the compact format and the table.
 13. Done: The save flow: persistence with the storage budget, copying other players' recordings, and trimming saved ones. Tested headless in ClientSim; two real clients still need checking.
-14. VRCUrl loading.
+14. Done: VRCUrl loading. Tested headless in ClientSim with the download stood in for; a real download still needs checking.
