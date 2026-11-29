@@ -123,7 +123,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int ReceivedCount(int shareId, int total)
         {
             int count = 0;
-            for (int i = 0; i < total && i < chunks.Length; i++)
+            int end = Mathf.Min(total, chunks.Length);
+            for (int i = 0; i < end; i++)
                 if (chunks[i]._GetShareId() == shareId && chunks[i]._GetIndex() == i) count++;
             return count;
         }

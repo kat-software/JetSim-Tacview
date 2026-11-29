@@ -88,7 +88,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             _hitSpaces = new Transform[hitParticles.Length];
-            for (int h = 0; h < hitParticles.Length; h++)
+            int hitSystemCount = hitParticles.Length;
+            for (int h = 0; h < hitSystemCount; h++)
                 _hitSpaces[h] = GetSimulationSpace(hitParticles[h]);
 
             _lastSpawnCheck = RecordingTime;
@@ -118,7 +119,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float window = now - _lastSpawnCheck;
             _lastSpawnCheck = now;
 
-            for (int g = 0; g < gunParticles.Length; g++)
+            int gunCount = gunParticles.Length;
+            for (int g = 0; g < gunCount; g++)
                 FindNewBullets(g, now, window);
 
             _spawnLoop = VRCTween.DelayedCall(this, nameof(_SpawnLoop), _SPAWN_CHECK_INTERVAL);
@@ -138,7 +140,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float window = now - _lastHitCheck;
             _lastHitCheck = now;
 
-            for (int h = 0; h < hitParticles.Length; h++)
+            int hitSystemCount = hitParticles.Length;
+            for (int h = 0; h < hitSystemCount; h++)
                 FindNewHits(h, now, window);
 
             SendCustomEventDelayedFrames(nameof(_HitLoop), 1);
@@ -251,7 +254,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bulletMarkers = new ParticleSystem[gunParticles.Length];
             float probability = 1f / recordEveryNthBullet;
 
-            for (int g = 0; g < gunParticles.Length; g++)
+            int gunCount = gunParticles.Length;
+            for (int g = 0; g < gunCount; g++)
             {
                 ParticleSystem gun = gunParticles[g];
                 if (!gun) continue;
@@ -319,7 +323,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             ParticleSystem.SubEmittersModule subEmitters = gun.subEmitters;
             subEmitters.enabled = true;
 
-            for (int i = 0; i < subEmitters.subEmittersCount; i++)
+            int subEmitterCount = subEmitters.subEmittersCount;
+            for (int i = 0; i < subEmitterCount; i++)
             {
                 if (subEmitters.GetSubEmitterSystem(i) != markers) continue;
                 subEmitters.SetSubEmitterType(i, ParticleSystemSubEmitterType.Birth);

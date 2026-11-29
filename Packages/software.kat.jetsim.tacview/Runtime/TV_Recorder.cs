@@ -31,7 +31,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void RunOnBuild()
         {
             vehicleTransforms = new Transform[vehicleDescriptors.Length];
-            for (int i = 0; i < vehicleDescriptors.Length; i++)
+            int descriptorCount = vehicleDescriptors.Length;
+            for (int i = 0; i < descriptorCount; i++)
                 vehicleTransforms[i] = vehicleDescriptors[i].TrackedTransform;
         }
 
@@ -281,7 +282,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_isRecording) return;
 
             int index = -1;
-            for (int i = 0; i < vehicleDescriptors.Length; i++)
+            int descriptorCount = vehicleDescriptors.Length;
+            for (int i = 0; i < descriptorCount; i++)
                 if (vehicleDescriptors[i] == vehicle) index = i;
             if (index < 0) return;
 

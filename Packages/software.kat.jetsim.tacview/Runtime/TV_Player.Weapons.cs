@@ -274,7 +274,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 var grown = new Transform[pool.Length + 4];
                 pool.CopyTo(grown, 0);
-                for (int i = pool.Length; i < grown.Length; i++)
+                int grownCount = grown.Length;
+                for (int i = pool.Length; i < grownCount; i++)
                 {
                     GameObject model = Instantiate(bomb ? bombModel : missileModel);
                     model.name = bomb ? "Replay Bomb " + i : "Replay Missile " + i;
@@ -299,7 +300,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 var renderers = new Renderer[grown.Length];
                 _bursts.CopyTo(grown, 0);
                 _burstRenderers.CopyTo(renderers, 0);
-                for (int i = _bursts.Length; i < grown.Length; i++)
+                int grownCount = grown.Length;
+                for (int i = _bursts.Length; i < grownCount; i++)
                 {
                     GameObject burst = Instantiate(explosionPrefab);
                     burst.name = "Replay Weapon Explosion " + i;
@@ -324,7 +326,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Turns off the pooled objects that were shown last time but aren't now.</summary>
         private static void HidePooled(Transform[] pool, int shown, int shownBefore)
         {
-            for (int i = shown; i < shownBefore && i < pool.Length; i++)
+            int end = Mathf.Min(shownBefore, pool.Length);
+            for (int i = shown; i < end; i++)
                 pool[i].gameObject.SetActive(false);
         }
 

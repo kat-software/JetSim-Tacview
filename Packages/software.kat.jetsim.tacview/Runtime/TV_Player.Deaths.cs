@@ -74,7 +74,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 d++;
             }
 
-            for (int i = 0; i < _explosions.Length; i++)
+            int explosionCount = _explosions.Length;
+            for (int i = 0; i < explosionCount; i++)
                 SetExplosionActive(i, false);
         }
 

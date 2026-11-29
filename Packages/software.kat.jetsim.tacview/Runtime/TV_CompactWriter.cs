@@ -815,7 +815,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 TV_BulletSource source = sources[s];
                 float[] spawns = source.SpawnTimes;
                 float[] deaths = source.DeathTimes;
-                for (int i = 0; i < source.SpawnCount; i++)
+                int spawnCount = source.SpawnCount;
+                for (int i = 0; i < spawnCount; i++)
                     if (deaths[i] >= shift && spawns[i] <= end) total++;
             }
 
@@ -958,10 +959,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void WriteHits(TV_BulletSource[] sources, float shift, float end)
         {
             int total = 0;
-            for (int s = 0; s < sources.Length; s++)
+            int sourceCount = sources.Length;
+            for (int s = 0; s < sourceCount; s++)
             {
                 float[] times = sources[s].HitTimes;
-                for (int i = 0; i < sources[s].HitCount; i++)
+                int hitCount = sources[s].HitCount;
+                for (int i = 0; i < hitCount; i++)
                     if (times[i] >= shift && times[i] <= end) total++;
             }
 

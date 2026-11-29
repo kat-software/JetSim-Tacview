@@ -280,9 +280,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             SetPlaying(false);
             _vehicleCount = 0;
             _frameCount = 0;
-            for (int i = 0; i < _models.Length; i++)
+            int modelCount = _models.Length;
+            for (int i = 0; i < modelCount; i++)
                 SetVisible(i, false);
-            for (int i = 0; i < _explosions.Length; i++)
+            int explosionCount = _explosions.Length;
+            for (int i = 0; i < explosionCount; i++)
                 SetExplosionActive(i, false);
             ClearTracers();
             ClearWeapons();
@@ -293,7 +295,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_models.Length < _vehicleCount) GrowSlots();
 
-            for (int i = 0; i < _models.Length; i++)
+            int modelCount = _models.Length;
+            for (int i = 0; i < modelCount; i++)
                 SetVisible(i, false);
 
             for (int i = 0; i < _vehicleCount; i++)

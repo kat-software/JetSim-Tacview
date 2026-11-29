@@ -113,7 +113,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // Gravity is in world units, so each system's is the bullet's scale over the table's.
             float physicsGravity = Physics.gravity.magnitude;
             float ratio = physicsGravity > 0f ? _bulletGravity.magnitude / physicsGravity : 0f;
-            for (int s = 0; s < _tracerSystems.Length; s++)
+            int systemCount = _tracerSystems.Length;
+            for (int s = 0; s < systemCount; s++)
             {
                 ParticleSystem.MainModule main = _tracerSystems[s].main;
                 main.gravityModifierMultiplier = _tracerScales[s] * ratio * _inverseScale;
@@ -126,7 +127,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private int TracerSystemFor(float gravityScale)
         {
-            for (int s = 0; s < _tracerScales.Length; s++)
+            int scaleCount = _tracerScales.Length;
+            for (int s = 0; s < scaleCount; s++)
                 if (Mathf.Approximately(_tracerScales[s], gravityScale)) return s;
 
             int count = _tracerSystems.Length;
@@ -159,7 +161,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float time = _time;
             if (_tracersStale || time < _tracerTime || time - _tracerTime > _CATCH_UP)
             {
-                for (int s = 0; s < _tracerSystems.Length; s++) _tracerSystems[s].Clear();
+                int systemCount = _tracerSystems.Length;
+                for (int s = 0; s < systemCount; s++) _tracerSystems[s].Clear();
 
                 // The first bullet that spawns after now, then back over the ones that may still be alive.
                 int next = FirstBulletAfter(time);
@@ -216,7 +219,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void UpdateTracerSpeed()
         {
             float speed = _isPlaying ? _speed : 0f;
-            for (int s = 0; s < _tracerSystems.Length; s++)
+            int systemCount = _tracerSystems.Length;
+            for (int s = 0; s < systemCount; s++)
             {
                 ParticleSystem.MainModule main = _tracerSystems[s].main;
                 main.simulationSpeed = speed;
@@ -226,7 +230,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void ClearTracers()
         {
             _bulletCount = 0;
-            for (int s = 0; s < _tracerSystems.Length; s++) _tracerSystems[s].Clear();
+            int systemCount = _tracerSystems.Length;
+            for (int s = 0; s < systemCount; s++) _tracerSystems[s].Clear();
         }
 
         #endregion // TRACERS

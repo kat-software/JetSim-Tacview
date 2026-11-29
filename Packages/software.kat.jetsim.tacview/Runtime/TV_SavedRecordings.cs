@@ -297,7 +297,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (!IsList(data)) return -1;
             int at = _HEADER;
-            for (int i = 0; at < data.Length; i++)
+            int length = data.Length;
+            for (int i = 0; at < length; i++)
             {
                 int size = EntrySize(data, at);
                 if (size < 0) return -1;
@@ -383,7 +384,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (!IsList(data)) return;
             int at = _HEADER;
-            for (int ordinal = 0; at < data.Length; ordinal++)
+            int length = data.Length;
+            for (int ordinal = 0; at < length; ordinal++)
             {
                 int size = EntrySize(data, at);
                 if (size < 0 || at + size > data.Length) return;
@@ -857,7 +859,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 }
                 _rows = rows;
             }
-            for (int i = 0; i < _rows.Length; i++)
+            int rowCount = _rows.Length;
+            for (int i = 0; i < rowCount; i++)
             {
                 bool shown = i < _entryCount;
                 _rows[i].gameObject.SetActive(shown);

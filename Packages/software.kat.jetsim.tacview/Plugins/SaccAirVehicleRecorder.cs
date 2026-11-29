@@ -126,7 +126,8 @@ namespace KatSoftware.JetSim.Tacview.Plugins
                 guns.Add(system);
 
                 ParticleSystem.SubEmittersModule subEmitters = system.subEmitters;
-                for (int i = 0; i < subEmitters.subEmittersCount; i++)
+                int subEmitterCount = subEmitters.subEmittersCount;
+                for (int i = 0; i < subEmitterCount; i++)
                     if (subEmitters.GetSubEmitterType(i) == ParticleSystemSubEmitterType.Death && subEmitters.GetSubEmitterSystem(i))
                         hits.Add(subEmitters.GetSubEmitterSystem(i));
             }
