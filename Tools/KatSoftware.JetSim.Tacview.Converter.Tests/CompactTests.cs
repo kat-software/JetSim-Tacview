@@ -28,17 +28,19 @@ public class CompactTests(ITestOutputHelper output)
         Assert.Equal(recording.Frames.Length, decoded.Frames.Length);
         AssertFramesClose(recording.Frames, decoded.Frames, 0f);
 
-        // Bullets come back in sample time order, numbered, in hundredths of a second and whole metres.
-        Recording.Bullet[] sorted = Compact.WithoutRepeats(recording.Bullets.OrderBy(b => b.SampleTime).ToArray());
+        // Bullets come back by sample time and then age, numbered, with spawn and death in hundredths of a second, position
+        // in 2 m and velocity in 4 m/s.
+        Recording.Bullet[] sorted = Compact.WithoutRepeats(recording.Bullets.OrderBy(b => b.SampleTime).ToArray())
+            .OrderBy(b => MathF.Round(b.SampleTime * 1000f)).ThenBy(b => MathF.Round((b.SampleTime - b.SpawnTime) * 100f)).ToArray();
         Assert.Equal(sorted.Length, decoded.Bullets.Length);
         for (int i = 0; i < sorted.Length; i++)
         {
             Assert.True(Math.Abs(sorted[i].SampleTime - decoded.Bullets[i].SampleTime) < 0.00051f);
             Assert.True(Math.Abs(sorted[i].SpawnTime - decoded.Bullets[i].SpawnTime) < 0.0056f);
-            Assert.True(Math.Abs(sorted[i].DeathTime - decoded.Bullets[i].DeathTime) < 0.0056f);
+            Assert.True(Math.Abs(sorted[i].DeathTime - decoded.Bullets[i].DeathTime) < 0.0106f);
             Assert.Equal((uint)i, decoded.Bullets[i].Id);
-            Assert.True(Vector3.Distance(sorted[i].Position, decoded.Bullets[i].Position) < 0.87f);
-            Assert.True(Vector3.Distance(sorted[i].Velocity, decoded.Bullets[i].Velocity) < 0.87f);
+            Assert.True(Vector3.Distance(sorted[i].Position, decoded.Bullets[i].Position) < 1.74f);
+            Assert.True(Vector3.Distance(sorted[i].Velocity, decoded.Bullets[i].Velocity) < 3.47f);
         }
         Assert.Equal(recording.Hits.Length, decoded.Hits.Length);
         Assert.Equal(recording.Events.Length, decoded.Events.Length);
@@ -59,6 +61,53 @@ public class CompactTests(ITestOutputHelper output)
         Assert.Equal(recording.Frames.Length, decoded.Frames.Length);
         AssertFramesClose(recording.Frames, decoded.Frames, 0f);
         Assert.True(data.Length < 40_000, $"{data.Length} bytes");
+    }
+
+    [Fact]
+    public void BothCoders_DecodeTheSame()
+    {
+        Recording recording = Dogfight(jets: 4, seconds: 120, seed: 12);
+        byte[] range = Compact.Encode(recording);
+        byte[] huffman = Compact.Encode(recording, coder: Compact.Coder.Huffman);
+        output.WriteLine($"Dogfight, 4 jets, 2 minutes: range coder {range.Length} bytes, Huffman {huffman.Length} bytes.");
+
+        Assert.Equal(Compact.Coder.Range, Compact.CoderOf(range));
+        Assert.Equal(Compact.Coder.Huffman, Compact.CoderOf(huffman));
+        Recording a = Compact.Decode(range), b = Compact.Decode(huffman);
+        Assert.Equal(a.Frames.Length, b.Frames.Length);
+        for (int f = 0; f < a.Frames.Length; f++)
+            for (int v = 0; v < a.Vehicles.Length; v++) Assert.Equal(a.Frames[f].States[v], b.Frames[f].States[v]);
+        Assert.True(huffman.Length > range.Length);
+    }
+
+    [Fact]
+    public void Version2_StillDecodes()
+    {
+        Recording recording = Sample();
+        byte[] old = CompactV2.Encode(recording);
+        Recording viaNew = Compact.Decode(old), viaOld = CompactV2.Decode(old);
+        Assert.Equal(viaOld.Frames.Length, viaNew.Frames.Length);
+        Assert.Equal(viaOld.Bullets, viaNew.Bullets);
+        Assert.Equal(viaOld.RecordedBy, Compact.Peek(old).RecordedBy);
+    }
+
+    [Fact]
+    public void Version3_IsSmallerThanVersion2()
+    {
+        Recording recording = Dogfight(jets: 4, seconds: 600, seed: 4191);
+        int v2 = CompactV2.Encode(recording).Length, v3 = Compact.Encode(recording).Length;
+        output.WriteLine($"Dogfight, 4 jets, 10 minutes: version 2 {v2} bytes, version 3 {v3} bytes.");
+        Assert.True(v3 < v2 * 0.65, $"{v3} against {v2}");
+    }
+
+    [Fact]
+    public void SineTable_MatchesSine()
+    {
+        for (int k = -600; k < 1200; k++)
+        {
+            Assert.True(Math.Abs(CompactCoding.Sine(k) - 16384 * Math.Sin(2 * Math.PI * k / 512)) <= 0.5, $"step {k}");
+            Assert.True(Math.Abs(CompactCoding.Cosine(k) - 16384 * Math.Cos(2 * Math.PI * k / 512)) <= 0.5, $"step {k}");
+        }
     }
 
     [Fact]
@@ -275,7 +324,7 @@ public class CompactTests(ITestOutputHelper output)
     [Fact]
     public void BitStream_RoundTripsEveryKindOfValue()
     {
-        var w = new Compact.BitWriter();
+        var w = new CompactV2.BitWriter();
         int[] values = [0, 1, -1, 1000, -1000, int.MaxValue / 2, int.MinValue / 2, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
         w.UInt(0);
         w.UInt(127);
@@ -287,7 +336,7 @@ public class CompactTests(ITestOutputHelper output)
         w.PredictedChannel(values, values.Length);
         w.DeltaChannel(values, values.Length);
 
-        var r = new Compact.BitReader(w.ToArray());
+        var r = new CompactV2.BitReader(w.ToArray());
         Assert.Equal(0, r.UInt());
         Assert.Equal(127, r.UInt());
         Assert.Equal(128, r.UInt());
