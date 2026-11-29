@@ -128,32 +128,38 @@ Recorded alongside the aircraft, exported to Tacview, sent in the compact format
 - `DFUNC_AAM`, `DFUNC_AGM` and `DFUNC_Bomb` keep a pool of inactive copies of their weapon under themselves. A launch reparents one, places it at the launch point and turns it on. Every client runs the launch, like the guns, so every client can record the weapons.
 - Each weapon has a `SAV_AAMController`, `SAV_AGMController` or `SAV_BombController`, whose launcher field (`AAMLauncherControl` and so on) leads to the vehicle's `SaccEntity`.
 - The flight ends in `Explode()`, which sets the controller's public `Exploding`. The object stays on for the explosion (`ExplosionLifeTime`, 10 s by default) before `MoveBackToPool` turns it off. So the end of the flight is `Exploding`, not the object turning off.
+- A bomb (`SAV_BombController`) is a rigidbody falling with gravity and linear drag. Its `FixedUpdate` adds a torque that turns its nose into the airflow and a small drag across the nose (`AirPhysicsStrength`). With the nose following the velocity, that cross drag stays near zero, so gravity and drag describe its fall closely. That's the model the CCIP trajectory predictor (`TrajectoryPredictor`) uses too. A bomb set up as a torpedo levels out and runs straight once it hits the water, which this model doesn't cover.
 
 ### Recording
 
-- **`TV_WeaponRecorder`**, flight-system agnostic, goes on a weapon object. Turning on starts a track, turning off ends it, and a subclass can end it sooner. It names its kind (missile or bomb), a display name such as "AIM-9", and the vehicle that launched it.
-- **`SaccWeaponRecorder`** ends the track when the controller's `Exploding` turns true. The SaccFlight vehicle recorder's build step adds one to each of its launchers' weapon objects, with the launcher's vehicle filled in. Copies made from the weapon object keep those references.
-- **`TV_Recorder`** keeps the weapons in flight. While any are, it samples their positions and rotations 10 times a second, plus at launch and at the end, with the floating origin offset removed. A weapon already in flight when a recording starts isn't recorded. Stopping the recording ends the tracks still in flight.
-- **Data:** per track the kind, name, launcher slot, start and end times, and whether it exploded. Samples are time, track, position and rotation, in time order.
+Guided weapons (missiles, AGMs) fly where their seeker takes them, so they're sampled. Unguided bombs fall with gravity and drag, so like bullets they're only recorded where they start and where they end, and the fall in between is worked out.
+
+- **`TV_WeaponRecorder`**, flight-system agnostic, goes on a weapon object. Turning on starts a track, turning off ends it, and a subclass can end it sooner. It names its kind (guided or a bomb), a display name such as "AIM-9", and the vehicle that launched it.
+- **`SaccWeaponRecorder`** ends the track when the controller's `Exploding` turns true. The SaccFlight vehicle recorder's build step adds one to each of its launchers' weapon objects, with the launcher's vehicle filled in. Copies made from the weapon object keep those references. `DFUNC_AAM` and `DFUNC_AGM` weapons are guided; `DFUNC_Bomb` weapons are bombs.
+- **Guided:** `TV_Recorder` samples them 10 times a second while they fly, plus at launch and at the end, with the floating origin offset removed. The samples are thinned like aircraft frames: the writer keeps only the ones the curve through the others would miss by more than the tolerance, so a missile's hard turns keep the samples they need and its straight runs keep few.
+- **Bombs:** the release, taken on the first frame after the bomb turns on so its launch velocity is in: time, position, velocity, the rigidbody's drag, and `Time.fixedDeltaTime`, which VRChat changes with the headset's refresh rate. Then the end time and where it ended. Between them the position is Unity's drag step, `v = (v + g·dt)·(1 − drag·dt)`, solved for any number of steps, as in `TrajectoryPredictor`. A torpedo's run after it hits the water isn't covered.
+- A weapon already in flight when a recording starts isn't recorded. Stopping the recording ends the tracks still in flight.
+- **Data:** per track the kind, name, launcher slot, start and end times, whether it exploded, and its end position. Guided samples are time, track, position and rotation, in time order. Bombs add the release state.
 
 ### Tacview
 
 - Text export version 5 adds `WEAPONS` (the tracks) and `WSAMPLES` (the samples), before `TRIM` and `END`.
-- Each track is an object from launch to its end: `Weapon+Missile` or `Weapon+Bomb`, with its name, and its launcher as `Parent`. One that exploded gets a small explosion where it ended.
+- Each track is an object from launch to its end: `Weapon+Missile` or `Weapon+Bomb`, with its name, and its launcher as `Parent`. One that exploded gets a small explosion where it ended. A bomb's fall is written as steps worked out from the release, like a bullet's.
 
 ### Compact format
 
-- After the events: the track count, then per track its kind, launcher, name, start and length in hundredths of a second, and whether it exploded, then its samples as predicted channels: times in hundredths, positions in whole metres, rotations in 1/256 steps. Missiles turn hard, so their samples aren't dropped the way aircraft frames are.
+- After the events: the track count, then per track its kind, launcher, name, start and length in hundredths of a second, whether it exploded, and its end position. A guided weapon then has its kept samples as predicted channels, thinned the same way as aircraft frames: times in hundredths, positions in whole metres, rotations in 1/256 steps. A bomb has its release position and velocity in metres and m/s, its drag in thousandths, and the fixed timestep in tenths of a millisecond.
 - Trimming keeps the tracks that overlap the range, cut to it.
 
 ### Table
 
-- Optional `missileModel` and `bombModel` prefabs on the player, in map root units, moved along their samples: a straight line between positions and a slerp between rotations. A weapon is shown from launch to its end, and an exploded one gets a small explosion.
+- Optional `missileModel` and `bombModel` prefabs on the player, in map root units. A guided weapon moves along its samples on the same curve as the aircraft; a bomb along its worked-out fall, nose along its velocity. A weapon is shown from launch to its end, and an exploded one gets a small explosion.
 
 ### Still to check
 
-- How many samples a dogfight's missiles add, and so how much bigger a shared recording gets.
-- Whether 10 samples a second is enough for a missile's last turns in Tacview.
+- How many samples a dogfight's missiles keep after thinning, and so how much bigger a shared recording gets.
+- Whether 10 samples a second is enough for a missile's last turns.
+- How far a real SaccFlight bomb ends from where gravity and drag put it, given the cross drag the model leaves out.
 
 ## Controls and the lock
 
