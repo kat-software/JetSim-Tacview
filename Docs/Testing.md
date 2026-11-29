@@ -42,4 +42,5 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 ## SaccFlight
 
 21. A real dogfight: guns, a missile and a bomb that hit, a kill, a respawn, a take-off and a landing. In Tacview and on the table: tracers, the missile's path and the bomb's fall, the explosions, the kill on the timeline, and the respawned plane coming back.
-22. Send that log, so the frame-thinning tolerances can be checked against real noise.
+22. Export that fight's preview and its shared recording. In Tacview the preview's bullets are the real ones, and the g, throttle, gear, flaps, hook, air brakes, height above ground and trigger match what happened, for your own jet and for another player's. On the table, the shared recording's tracers leave each gun where it fired, at the right angle. Try an angled gun and a turret if you have them.
+23. Send that log, so the frame-thinning tolerances can be checked against real noise.

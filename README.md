@@ -65,6 +65,8 @@ Every vehicle needs a vehicle recorder:
 
 Missiles and bombs are recorded too. Put a `TV_WeaponRecorder` on the weapon object: turning on starts its flight, and turning off ends it. Set it to guided for missiles, which are sampled 10 times a second, or to a bomb, which only needs its rigidbody: the fall is worked out from the release with gravity and drag. SaccFlight's `DFUNC_AAM`, `DFUNC_AGM` and `DFUNC_Bomb` weapons get a `SaccWeaponRecorder` on build, which ends the flight when the weapon explodes. In Tacview they're missiles and bombs with their launcher as parent.
 
+For Tacview, a vehicle recorder also has a **Registration**, **Group**, **Coalition** and **Country**, and the `TV_Recorder` a **Title** and **Comments**, all optional. SaccFlight vehicles also record vertical g, throttle, afterburner, gear, flaps, air brakes, tailhook, health, and fuel if you set **Full Fuel Kilograms**. Another flight system can fill those in by overriding `GetTelemetry`. Heights above ground are measured against the recorder's **Ground Layers**. All of it is only in the full log export.
+
 Vehicles in the scene are found on build. Call `RegisterVehicle` for one spawned later; it joins from the next recording on. A vehicle whose object is turned off leaves Tacview until it's turned back on.
 
 In Tacview, pilots show up as pilot names, and the rest as TakenOff, Landed and Destroyed events. A kill also gets a message naming both aircraft, since ACMI has no killer field.
@@ -114,8 +116,8 @@ The converter also writes a `.jstc` file next to each `.zip.acmi`: the recording
 
 Exporting writes a recording to the VRChat log as `[JetSimTacview]` lines, a few at a time over the next couple of seconds. Wait until it's done before leaving the world. A recording isn't exported when it stops:
 
-* **Your own recording:** call `ExportLastRecording(trimStart, trimEnd)` on the `TV_Recorder`, or use the playback controls' export button in the preview. It's exported at full rate, and the converter cuts it to the trim times.
-* **A shared recording:** the playback controls' export button outside the preview exports the recording everyone is watching, in the compact format, so it's within a couple of metres of the original. `ExportCompact(data, recordingId)` exports any compact recording.
+* **Your own recording, at full quality:** call `ExportLastRecording(trimStart, trimEnd)` on the `TV_Recorder`, or use the playback controls' export button in the preview. It has every recorded frame, bullet and hit, at full precision, and everything else the recorder knows. The converter cuts it to the trim times.
+* **A shared recording:** the playback controls' export button outside the preview exports the recording everyone is watching, in the compact format, so it's within about 3 m and 2.5° of the original, with bullets made up from when each gun fired. `ExportCompact(data, recordingId)` exports any compact recording.
 
 * **A saved recording:** load it into the preview, then use the export button. It's exported in the compact format, trimmed if you trimmed it.
 
@@ -140,6 +142,8 @@ If the world uses a floating origin, drag its anchor into **Origin Anchor** on t
 * **Gun Particles**: the particle systems that show every player the vehicle's bullets. Don't add a second system that fires the same bullets for one player, or that player records them twice. With SaccFlight, leave it empty and it fills in `GunParticle_other` on build. That's the tracer system that plays for everyone, the pilot included; `GunParticle_pilot` only fires for the pilot.
 * **Hit Particles**: death sub-emitters, which show where bullets hit vehicles. With SaccFlight, that's the `hit` system under `GunParticle_other`, also filled in on build.
 * **Record Every Nth Bullet**: 4 by default, like tracers in an ammo belt.
+
+Shared and saved recordings store when each gun fired instead of every bullet, and the table makes the tracers up from that, for about half the size of a gunfight. Angled guns and turrets need no setup. To store every recorded bullet instead, set **Bullet Detail** on the `TV_CompactWriter` to All. The log export always has every recorded bullet and hit.
 
 For a gun that already sends collision messages, add `TV_BulletHitRelay` and point it at the bullet source. It records that gun's bullets hitting vehicles. With SaccFlight, it's added to `GunParticle_pilot` on build. Don't turn collision messages on for a gun that doesn't send them already: flight systems like SaccFlight would apply the damage twice.
 

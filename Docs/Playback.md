@@ -143,7 +143,7 @@ Guided weapons (missiles, AGMs) fly where their seeker takes them, so they're sa
 
 ### Tacview
 
-- Text export version 5 adds `WEAPONS` (the tracks) and `WSAMPLES` (the samples), before `TRIM` and `END`.
+- Text export version 5 added `WEAPONS` (the tracks) and `WSAMPLES` (the samples), before `TRIM` and `END`.
 - Each track is an object from launch to its end: `Weapon+Missile` or `Weapon+Bomb`, with its name, and its launcher as `Parent`. One that exploded gets a small explosion where it ended. A bomb's fall is written as steps worked out from the release, like a bullet's.
 
 ### Compact format
@@ -206,14 +206,34 @@ Sending, saving and exporting a recording all use the compact format. The export
 The reference implementation is `Compact` and `CompactCoding` in the converter. `TV_CompactWriter` (a singleton next to the recorder) and `TV_CompactReader` follow it in Udon:
 
 - **API:** `StartEncode(trimStart, trimEnd, listener, doneEvent)` and `StartDecode(data, listener, doneEvent)` work over several frames at about 2 ms a frame, then send the listener its event; `Encoded` and `HasRecording` give the result. `Encode` and `Decode` do it in one go, for small recordings and tests. The reader's arrays are laid out like the recorder's read API, indexed `[frame * VehicleCount + vehicle]`. The writer's `coder` field (or its `Coder` property) picks the range coder, the default, or Huffman.
-- **Cost, headless on Unity 6, the harness's 10-minute dogfight of 4 jets:** 9.0 KB, down from 27.0 KB in version 2. Encoding takes about 950 ms of Udon in all, spread over 2.5 s of frames; decoding about 580 ms, over 1.4 s. Version 2 took 400 and 140 ms: the range coder costs more per value, and the writer now does a coding pass after picking the frames.
-- **Checked:** the Udon round trip stays within 2.37 m and 2.45° on the dogfight. The Udon reader rebuilds the C# writer's files, in both coders, exactly as the C# reader does: 0 mm apart on every frame, weapon sample, bullet and hit. Both coders decode to the same frames. The sliced and one-go versions give the same bytes and frames.
+- **Cost, headless on Unity 6, the harness's 10-minute dogfight of 4 jets:** 9.0 KB, down from 27.0 KB in version 2. Encoding takes about 690 to 950 ms of Udon in all, spread over 2.5 s of frames; decoding about 350 to 580 ms, over 1.4 s, from run to run. Version 2 took 400 and 140 ms: the range coder costs more per value, and the writer now does a coding pass after picking the frames.
+- **Bullets:** the writer's `bulletDetail` field (or its `BulletDetail` property) picks bursts, the default, or every recorded bullet. See "Bursts" below.
+- **Checked:** the Udon round trip stays within 2.37 m and 2.45° on the dogfight. The Udon reader rebuilds the C# writer's files, in both coders, exactly as the C# reader does: 0 mm apart on every frame, weapon sample, bullet and hit of the harness's own 13-frame recording, and the C# reader rebuilds the Udon writer's 2,400-frame dogfight as the Udon reader does (0 mm and 0.08° apart). Both coders decode to the same frames. The sliced and one-go versions give the same bytes and frames.
 - **Bullets and hits** are checked with ones put into a gunless bullet source by hand, including a repeat, since the harness has no guns.
 - **Recording while encoding:** the recorder won't start a new recording while the writer is encoding, so it never writes over the arrays the writer reads.
 
-### Layout, version 3
+### Bursts
 
-Version 3 predicts every value from the ones before it and codes the differences with a range coder, or with Huffman codes when the header says so. See Compression.md for why. The converter still reads versions 1 and 2; the Udon reader reads version 3 only.
+A gunfight's bullets and hits are about half its size, and on the table they only show as tracers. So instead of bullets, the compact format can store when each gun fired: a burst's start and length, how many recorded bullets it had, how long they lived, and where the gun aimed. Readers make the bullets up from that and the vehicle's flight, so `TV_Player` draws them like any others.
+
+- **The recorder still keeps every bullet.** The bursts come from them while encoding, so the preview of your own recording and the text export have the real ones. A compact recording can't give them back.
+- **No gun settings:** each gun's place on the vehicle, its direction, speed, spread, gravity and lifetime come from its bullets, relative to the vehicle's position, rotation and velocity at the moment it fired. So an angled gun, wing guns and a gun on the ground need nothing. A bullet source knows its vehicle from the `TV_VehicleRecorder` above it, and which of its guns fired.
+- **Turrets:** the aim is stored at 1 to 33 evenly spaced moments of a burst, the fewest that follow the shots (least squares). A fixed gun has one. A burst's shots are split where a gun paused for over a second.
+- **What's lost:** which bullet hit what, the hits, and the exact moment of each bullet. They're spread evenly over the burst with the gun's spread, and all live as long as the burst's average, so a burst into the ground still ends there.
+- **Size, the converter's writer on simulated 10-minute gunfights:** 4 jets with 82 bursts, 30.2 to 15.3 KB; 16 jets with 318 bursts, 127.1 to 62.8 KB. Bullets come back pointing 0.5° off at the median and 1.3° to 1.7° at the 95th percentile, and 45 ms and 160 ms off in time, because the recorder keeps a random one in four.
+- **Tested headless:** a tilted gun and a sweeping turret on a jet of the dogfight, 212 bullets in five bursts, with one found twice. All come back, spawning within 1 ms and 1.4 m of where they did. The sliced and one-go versions give the same bytes and bullets, both coders decode the same, trimming a decoded recording cuts its bursts, and a cut off file doesn't read. The C# reader makes the same bullets from the Udon writer's bytes, within 2.2 mm.
+- **Not tested:** a real gun in the client.
+
+### Layout, version 4
+
+Version 4 added bursts to version 3: a uint in the header, right after the coder, that's 0 for every bullet and 1 for bursts, and 9 more contexts. Both readers still read version 3, which has neither. Everything else below is the same.
+
+With bursts, these are in place of 3 and 4 below:
+
+1. The gun count, then per gun its vehicle (or -1 for one in the world's axes), place in decimetres (x, y, z), speed in m/s, spread in 1/1000 rad and gravity scale in thousandths.
+2. The burst count, then per burst by start time: its start in hundredths of a second minus the last one's, length in hundredths, gun, bullet count, life in hundredths minus the same gun's last, and a code for how many aims follow (0 for 1, else 2^(code-1) + 1, up to 6). Each aim is yaw and pitch in 1/2048 turns, relative to the vehicle, minus the gun's last aim.
+
+Version 3 predicts every value from the ones before it and codes the differences with a range coder, or with Huffman codes when the header says so. See Compression.md for why. The converter still reads versions 1 and 2; the Udon reader reads versions 3 and 4.
 
 **The header** is one bit stream, filled from each byte's lowest bit, so a saved recording can be listed without decoding it:
 
@@ -221,9 +241,9 @@ Version 3 predicts every value from the ones before it and codes the differences
 - **int:** zigzagged (`(v << 1) ^ (v >> 31)`), then a uint.
 - **text:** a uint byte count, then the UTF-8 bytes, 8 bits each.
 
-In order: `JSTC` as 4 bytes, the version (3) and the coder (0 for the range coder, 1 for Huffman) as uints. Reference latitude and longitude as ints in 1e-7 degrees, sea level as an int in millimetres. The start time as uint Unix seconds and uint milliseconds. The length in hundredths of a second. Gravity as 3 ints in mm/s². The display name of the player who recorded it. The vehicle count, then per vehicle 5 texts: type, object type, colour, callsign, and the pilot at the first frame.
+In order: `JSTC` as 4 bytes, the version, the coder (0 for the range coder, 1 for Huffman) and, from version 4, the bullet detail (0 for every bullet, 1 for bursts) as uints. Reference latitude and longitude as ints in 1e-7 degrees, sea level as an int in millimetres. The start time as uint Unix seconds and uint milliseconds. The length in hundredths of a second. Gravity as 3 ints in mm/s². The display name of the player who recorded it. The vehicle count, then per vehicle 5 texts: type, object type, colour, callsign, and the pilot at the first frame.
 
-**The values** start at the next whole byte. Each is an int with a context, one of 39, that says what it is; the coder keeps separate statistics per context. A value `v` is zigzagged to `u`, and `n` is the bit length of `u` (0 for 0):
+**The values** start at the next whole byte. Each is an int with a context, one of 48 (39 in version 3), that says what it is; the coder keeps separate statistics per context. A value `v` is zigzagged to `u`, and `n` is the bit length of `u` (0 for 0):
 
 - **Range coder:** LZMA's binary range coder (11-bit probabilities, shift 5). `n` is one symbol from an adaptive frequency table per context: 33 counts starting at 1, each use adds 24, and all are halved, rounding up, once the total passes 65,536. Then the two bits under `u`'s leading one, each with its own adaptive probability per context and `n`. Then the rest of `u`'s bits, plain, in groups of up to 16, top group first. The stream ends with 5 flush bytes.
 - **Huffman:** first a table per context: 1 bit for whether it's used, then the highest `n` in 6 bits, then a 4-bit code length for each `n` up to it. Codes are canonical, at most 15 bits. Each value is then its code, top bit first, then the `n − 1` bits under the leading one, lowest first.
@@ -354,10 +374,14 @@ Any player can copy a recording into their own storage:
 
 A button on the table exports the recording on the table to the log, for the converter to turn into a `.acmi` file, the same as the live export:
 
-- **Your own recording, in the preview:** the text export from the recorder's full-rate arrays (now version 4), ending with `TRIM <start> <end>` when it's trimmed. The converter cuts it with the same `Trimming` the compact writer uses, so Udon doesn't need to trim it. Its log ID gets `-trimmed`.
+- **Your own recording, in the preview:** the text export from the recorder's full-rate arrays (now version 6), ending with `TRIM <start> <end>` when it's trimmed. The converter cuts it with the same `Trimming` the compact writer uses, so Udon doesn't need to trim it. Its log ID gets `-trimmed`.
 - **A shared, saved or loaded recording:** the compact bytes, base64 encoded, in the same chunked log lines after `JSTVC 1`, one line a frame. Its log ID gets `-shared`. At 27 KB per 10 minutes of 4 jets that's about 36 KB of text, a fraction of the text export, so it takes a few frames instead of seconds.
+- **The text export is the full quality recording:** every recorded frame, bullet and hit, with positions to a millimetre, times to 0.1 ms and rotations to a float's own precision. `TV_Recorder`'s EXPORT region has the layout. Recording times come from `Time.timeAsDouble`: a float clock would be 4 ms coarse after 9 hours in an instance, a metre of flight.
+- **Version 6 added what Tacview can show beyond the flight:** who recorded it, the world's title and comments, each vehicle's registration, group, coalition and country, vertical g, throttle and height above ground on every frame, and the afterburner, gear, flaps, air brakes, tailhook, on the ground, health and fuel weight as they change. Bullets say which vehicle and gun fired them. Values a recorder doesn't know are left out.
+- **In Tacview** that's `Author`, `Title`, `Comments` (with the recording's quality), `Registration`, `Group`, `Coalition`, `Country`, `VerticalGForce`, `Throttle`, `AGL`, `Afterburner`, `LandingGear`, `Flaps`, `AirBrakes`, `Tailhook`, `OnGround`, `Health` and `FuelWeight`. A destroyed vehicle is `Disabled` until it respawns. `TriggerPressed` follows the recorded bullets. Bullets and weapons get their vehicle as `Parent` and its colour and coalition. Positions are written to a millimetre, angles to 0.001° and times to 1 ms.
+- **Left out on purpose:** SaccFlight's angle of attack, which other clients only get as the larger of its two parts without a sign; indicated airspeed and Mach, which would be guesses about the air; and fuel unless **Full Fuel Kilograms** is set, since SaccFlight's has no unit. On a client that isn't flying it, SaccFlight's airspeed is ground speed, since wind isn't synced.
 - The converter decodes the compact format itself, a C# port of the Udon reader, and rebuilds the dropped frames with the same Hermite curve as the table. Its tests check that the C# and Udon readers give the same frames.
-- Tacview gets the compact recording's accuracy: within 2 m and about 0.5° of the original.
+- Tacview gets the compact recording's accuracy: within about 3 m and 2.5° of the original, and bullets made up from bursts unless the writer stored them all. The file's comments say so.
 
 ## VRCUrl
 
