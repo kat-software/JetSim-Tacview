@@ -210,7 +210,9 @@ The reference implementation is `Compact` in the converter. `TV_CompactWriter` (
 - **Bullets and hits** are checked with ones put into a gunless bullet source by hand, including a repeat, since the harness has no guns.
 - **Recording while encoding:** the recorder won't start a new recording while the writer is encoding, so it never writes over the arrays the writer reads.
 
-### Layout, version 1
+### Layout, version 2
+
+Version 2 added the length and who recorded it to the header, so a saved recording can be listed from its header alone. Readers still read version 1, which has neither.
 
 One bit stream, filled from each byte's lowest bit. All values are integers:
 
@@ -222,7 +224,7 @@ One bit stream, filled from each byte's lowest bit. All values are integers:
 In order:
 
 1. `JSTC` as 4 bytes, then the version as a uint.
-2. Reference latitude and longitude as ints in 1e-7 degrees, sea level as an int in millimetres. The start time as uint Unix seconds and uint milliseconds. Gravity as 3 ints in mm/s².
+2. Reference latitude and longitude as ints in 1e-7 degrees, sea level as an int in millimetres. The start time as uint Unix seconds and uint milliseconds. The length in hundredths of a second (uint). Gravity as 3 ints in mm/s². The display name of the player who recorded it (text). The Tacview export makes it the file's author.
 3. The vehicle count (uint), then per vehicle 5 texts: type, object type, colour, callsign, and the pilot at the first frame.
 4. The frame count F (uint), then the frame times in hundredths of a second as a predicted channel.
 5. Per vehicle: the kept frame count K (uint), the kept frames as a channel of gaps (the first frame's index, then each one minus the last kept minus 1), then 8 predicted channels of K values: position x, y, z in metres, rotation x, y, z, w in 1/256 steps with the sign nearest the last kept frame's, and speed in m/s. The first and last frames are always kept.
@@ -317,6 +319,28 @@ Any player can copy a recording into their own storage:
 - It works only while the other player is in the instance, because their player data leaves with them.
 - Each saved recording keeps the name of the player who recorded it, so a copy still says whose it was.
 
+### Built
+
+`TV_SavedRecordings`, with a `TV_CompactReader` on the same object, and `TV_RecordingSlot`s in the player object prefab:
+
+- **Slots:** `playerDataSlots` keys in player data (`JetSimTacview-Recording-0` and on), then one slot per `TV_RecordingSlot`. A slot holds the compact bytes and nothing else: version 2's header has who recorded it, when, and how long it is, so the list reads the header alone (`Peek`) and decodes nothing.
+- **Finding player object slots:** nothing searches the player objects. Every player's copy of a `TV_RecordingSlot` keeps the scene copy's VRRefAssist reference to `TV_SavedRecordings`, and registers itself, with its owner and its slot number from the build, once its owner's data has loaded. A player leaving takes their entries with them. This is how JetSim-FloatingOrigin's player stations reach the manager.
+- **Budget:** `maxPlayerDataBytes` (51,200) and `maxPlayerObjectBytes` (0), each counting the recordings' bytes in that store. A save that doesn't fit isn't written, and the status says how big it is and how much is free, and to trim it or clear another slot. With no player object budget there are no player object slots.
+- **Saving** takes what's on the table, through the controls' table encode, which sharing and exporting use too: your own preview is encoded at its trim; a saved one in the preview is used as it is if it isn't trimmed, or encoded from its reader if it is; the shared recording is used as it was sent.
+- **Loading** a slot, yours or anyone's, decodes it and opens it in the preview. From there it can be trimmed, played for everyone, exported (with `-saved`), or saved again. A new recording doesn't close a saved preview, since it doesn't read the recorder's arrays.
+- **Trimming a saved one** is loading it, trimming it and saving it. `TV_CompactWriter.StartEncodeDecoded` encodes a decoded recording: each vehicle keeps the frames the reader kept, and the check pass adds only frames the cut moved past the tolerance, near the new ends.
+- **Copying** writes another player's slot bytes to your first free slot, byte for byte, so it costs what the original does.
+- **Writes:** player data with `SetBytes`, an empty array to clear, since keys can't be deleted. A player object slot waits while the network is clogged before it serializes, and tries again a second after a failed serialization, like the chunks. Nothing is written before the local player's data has loaded.
+- **Build checks:** each budget from 0 to 100,000 bytes, each slot in a `VRCPlayerObject` with a `VRCEnablePersistence` on its own object, the controls set, and slots present if there's a player object budget. The build numbers the slots in hierarchy order.
+- **Tested headless in ClientSim,** with 2 player data slots in 30,000 bytes and 1 player object slot in 25,000: the 10-minute recording of 4 jets (20.8 KB) saves to player data byte for byte, a second copy is refused as over budget with 9.2 KB free, and it fits in the player object slot. Peeking, loading into the preview, clearing, copying, saving the shared recording, and playing an untrimmed saved one for everyone without encoding all work. Trimming the saved one to 1 to 3 minutes gives 3.0 KB; it keeps 355 frames where the recording had 349 in that range, 6 of them new, and stays within 2.12 m of the original, so the error didn't add up. The build refuses a slot without persistence and a budget over 100,000.
+
+### Still to check
+
+- Two real clients: another player's player data and player object slots arriving, copying from them, and a slot leaving with its player.
+- How long a 50 KB player data save takes to reach the others, since setting a key sends the player's whole player data.
+- Whether VRChat's compressed size, which the real limit counts, is much below the raw bytes the budget counts. The compact format is close to random bits, so probably not.
+- The save panel doesn't show a trimmed size as the handles move; it shows the size once it's encoded for saving.
+
 ## Exporting through the log
 
 A button on the table exports the recording on the table to the log, for the converter to turn into a `.acmi` file, the same as the live export:
@@ -352,5 +376,5 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 10. Done: The log export button: the preview's trimmed recording at full rate, and the shared recording in the compact format. Progress for every slow step. Tested headless, and with the converter on the harness's own log.
 11. Done: Tracers, then events: pilots on the labels, leaving and returning, the kill feed, timeline marks, and jumping to kills.
 12. Done: Missiles and bombs: recording, the Tacview export, the compact format and the table.
-13. The save flow: persistence with the storage budget, copying other players' recordings, and trimming saved ones.
+13. Done: The save flow: persistence with the storage budget, copying other players' recordings, and trimming saved ones. Tested headless in ClientSim; two real clients still need checking.
 14. VRCUrl loading.

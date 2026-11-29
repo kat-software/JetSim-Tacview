@@ -20,6 +20,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public bool IsPreviewing => _previewing;
 
+        /// <summary>Whether the preview shows a saved recording, loaded by TV_SavedRecordings, rather than your last one.</summary>
+        [PublicAPI]
+        public bool IsPreviewingSaved => _previewing && _previewSaved;
+
         /// <summary>Whether the local player has a finished recording to preview.</summary>
         [PublicAPI]
         public bool CanLocalPlayerPreview => CanPreview();

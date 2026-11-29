@@ -71,6 +71,25 @@ In Tacview, pilots show up as pilot names, and the rest as TakenOff, Landed and 
 
 ---
 
+## Saving recordings
+
+A `TV_SavedRecordings` saves recordings to persistence slots, so players keep them between sessions. Point its **Controls** at the table's `TV_PlaybackControls`, and the controls' **Saved Recordings** back at it. It needs a `TV_CompactReader` on the same object.
+
+* **Saving** takes what's on the table: the preview, trimmed, or the recording shared with everyone. Recordings are saved in the compact format, about 27 KB per 10 minutes of 4 jets.
+* **Loading** a slot opens it in the preview, where it can be trimmed, played for everyone, exported, or saved again. Saving a trimmed one back to its slot is how to shorten it; the frames it dropped stay dropped.
+* **Copying** saves another player's recording to your own slots, byte for byte. It works while they're in the instance.
+
+Each player has 100,000 bytes of player data and another 100,000 of player object data in a world. Recordings share them with everything else the world saves, so set how much they may use:
+
+* **Max Player Data Bytes**, 51,200 by default, over **Player Data Slots** slots.
+* **Max Player Object Bytes**, 0 by default. To use it, put a `TV_RecordingSlot` on an object in your `VRCPlayerObject` prefab, with a `VRCEnablePersistence` on the same object: one per slot. They're numbered on build, and each player's copies register themselves once that player's data has loaded.
+
+A save that doesn't fit in the budget isn't saved; the status says how big it is and how much is free. The build fails if a budget is over 100,000 bytes, or a slot can't persist.
+
+The UI is optional: texts for the owner, the selected slot, the storage used and the status, and buttons for `_Save`, `_Load`, `_Clear` and `_Copy`, with `_PreviousSlot`, `_NextSlot`, `_PreviousOwner` and `_NextOwner` to pick a slot and whose slots to show.
+
+---
+
 ## Exporting a recording
 
 Exporting writes a recording to the VRChat log as `[JetSimTacview]` lines, a few at a time over the next couple of seconds. Wait until it's done before leaving the world. A recording isn't exported when it stops:
@@ -78,7 +97,9 @@ Exporting writes a recording to the VRChat log as `[JetSimTacview]` lines, a few
 * **Your own recording:** call `ExportLastRecording(trimStart, trimEnd)` on the `TV_Recorder`, or use the playback controls' export button in the preview. It's exported at full rate, and the converter cuts it to the trim times.
 * **A shared recording:** the playback controls' export button outside the preview exports the recording everyone is watching, in the compact format, so it's within a couple of metres of the original. `ExportCompact(data, recordingId)` exports any compact recording.
 
-Trimmed and shared exports get `-trimmed` and `-shared` after their file names, so they don't overwrite the full one.
+* **A saved recording:** load it into the preview, then use the export button. It's exported in the compact format, trimmed if you trimmed it.
+
+Trimmed, shared and saved exports get `-trimmed`, `-shared` and `-saved` after their file names, so they don't overwrite the full one. A compact export names who recorded it as the Tacview file's author.
 
 The converter turns those lines into a `.zip.acmi` file Tacview opens. Download `JetSimTacview-<version>.exe` from the [latest release](https://github.com/kat-software/JetSim-Tacview/releases/latest) and double-click it after you leave VRChat. It needs nothing else installed.
 

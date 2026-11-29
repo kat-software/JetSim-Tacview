@@ -39,6 +39,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TV_Player player;
         [Tooltip("Sends the recording played for everyone, and decodes it on each client.")]
         [SerializeField] private TV_SharedRecording share;
+        [Tooltip("Saves what's on this table to persistence slots, and loads them back. Optional.")]
+        [SerializeField] private TV_SavedRecordings savedRecordings;
 
         [Header("Lock")]
         [Tooltip("Whether the controls start locked.")]
@@ -109,6 +111,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _loadedShareId; // The share the player last loaded, to catch new ones.
         private bool _previewing;
         private bool _sharing; // Encoding the preview to play it for everyone.
+        private bool _previewSaved; // The preview shows a saved recording, from _previewReader, rather than the local player's last.
+        private TV_CompactReader _previewReader;
+        private byte[] _previewBytes = new byte[0];
+        private bool _tableEncoding; // Encoding what's on the table for a listener: to share, save or export it.
+        private UdonSharpBehaviour _tableListener;
+        private string _tableEvent;
+        private byte[] _tableEncoded = new byte[0];
         private string _status = "";
         private const float _PROGRESS_INTERVAL = 0.1f;
         private const float _KILL_LEAD = 2f; // Seconds before a kill that jumping to it lands, to see it coming.
@@ -307,6 +316,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_previewing || !CanPreview()) return;
             _previewing = true;
+            _previewSaved = false;
             player.LoadLastRecording();
             player.SetSpeed(1f);
             StartTimers();
@@ -333,6 +343,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (!_previewing) return;
             _previewing = false;
+            _previewSaved = false;
             _loadedShareId = 0; // The preview replaced what the player had loaded.
             ApplyState();
             UpdateTrimUI();
@@ -345,20 +356,26 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void PlayForEveryone_Internal()
         {
             if (!_previewing || !CanControl() || _sharing) return;
-            if (!compactWriter_Singleton.StartEncode(player.TrimStart, player.TrimEnd, this, nameof(_OnShareEncoded))) return;
+            // Set first: an untrimmed saved recording needs no encoding, so the listener runs straight away.
             _sharing = true;
             _status = "Getting the recording ready to send…";
+            if (!_StartTableEncode(this, nameof(_OnShareEncoded)))
+            {
+                _sharing = false;
+                _status = "";
+                return;
+            }
             UpdateStatusUI();
             StartProgress();
         }
 
-        /// <remarks>Public due to TV_CompactWriter's listener event. Don't call this.</remarks>
+        /// <remarks>Public due to the table encode's listener event. Don't call this.</remarks>
         public void _OnShareEncoded()
         {
             _sharing = false;
             if (!CanControl()) return; // Locked while it encoded.
 
-            byte[] data = compactWriter_Singleton.Encoded;
+            byte[] data = _tableEncoded;
             int shareId = share._Send(data);
             if (shareId == 0)
             {
@@ -384,8 +401,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// </summary>
         private void ExportToLog_Internal()
         {
+            if (!CanExport()) return;
             bool started;
-            if (_previewing) started = recorder_Singleton.ExportLastRecording(player.TrimStart, player.TrimEnd);
+            if (_previewing && !_previewSaved) started = recorder_Singleton.ExportLastRecording(player.TrimStart, player.TrimEnd);
+            else if (_previewing) started = _StartTableEncode(this, nameof(_OnExportEncoded)); // A saved recording, trimmed.
             else if (_syncedShown && share._IsDecoded(_syncedShareId))
             {
                 string id = share._GetReader().StartUtc.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture) + "-shared";
@@ -395,9 +414,83 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (started) StartProgress();
         }
 
-        private bool CanExport() => !recorder_Singleton.IsExporting && (_previewing || (_syncedShown && share._IsDecoded(_syncedShareId)));
+        /// <remarks>Public due to the table encode's listener event. Don't call this.</remarks>
+        public void _OnExportEncoded()
+        {
+            string id = _previewReader.StartUtc.AddSeconds(player.TrimStart).ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture) + "-saved";
+            if (recorder_Singleton.ExportCompact(_tableEncoded, id)) StartProgress();
+        }
+
+        private bool CanExport() => !recorder_Singleton.IsExporting && !_tableEncoding && _CanEncodeTable();
+
+        /// <summary>Puts a decoded saved recording on the table, just for the local player, paused at the start.</summary>
+        private void OpenDecodedPreview(TV_CompactReader reader, byte[] data)
+        {
+            if (_tableEncoding || !reader.HasRecording) return;
+            _previewing = true;
+            _previewSaved = true;
+            _previewReader = reader;
+            _previewBytes = data;
+            player._LoadDecoded(reader);
+            player.SetSpeed(1f);
+            StartTimers();
+            UpdatePermissionUI();
+            UpdateTrimUI();
+            UpdateMarks();
+        }
+
+        private bool IsTrimmed() => player.TrimStart > 0f || player.TrimEnd < player.Duration;
 
         #endregion // PREVIEW
+
+        #region TABLE ENCODING
+
+        /// <summary>Whether there's a recording on the table to share, save or export: the preview, or a decoded shared recording.</summary>
+        /// <remarks>Called by TV_SavedRecordings.</remarks>
+        internal bool _CanEncodeTable() => _previewing || (_syncedShown && share._IsDecoded(_syncedShareId));
+
+        /// <summary>
+        /// Gets what's on the table in the compact format, then sends the listener the event, and _GetTableEncoded has it.
+        /// The preview is encoded at its trim, over a few frames. An untrimmed saved recording and the shared recording
+        /// are already encoded, so the event comes straight away. Returns false if it can't start.
+        /// </summary>
+        /// <remarks>Called by TV_SavedRecordings.</remarks>
+        internal bool _StartTableEncode(UdonSharpBehaviour listener, string doneEvent)
+        {
+            if (_tableEncoding || compactWriter_Singleton.IsEncoding || !_CanEncodeTable()) return false;
+            if (!_previewing || (_previewSaved && !IsTrimmed()))
+            {
+                _tableEncoded = _previewing ? _previewBytes : share._GetDecodedData();
+                listener.SendCustomEvent(doneEvent);
+                return true;
+            }
+
+            bool started = _previewSaved
+                ? compactWriter_Singleton.StartEncodeDecoded(_previewReader, player.TrimStart, player.TrimEnd, this, nameof(_OnTableEncoded))
+                : compactWriter_Singleton.StartEncode(player.TrimStart, player.TrimEnd, this, nameof(_OnTableEncoded));
+            if (!started) return false;
+            _tableEncoding = true;
+            _tableListener = listener;
+            _tableEvent = doneEvent;
+            StartProgress();
+            return true;
+        }
+
+        /// <remarks>Public due to TV_CompactWriter's listener event. Don't call this.</remarks>
+        public void _OnTableEncoded()
+        {
+            _tableEncoding = false;
+            _tableEncoded = compactWriter_Singleton.Encoded;
+            _tableListener.SendCustomEvent(_tableEvent);
+        }
+
+        /// <remarks>Called by TV_SavedRecordings.</remarks>
+        internal byte[] _GetTableEncoded() => _tableEncoded;
+
+        /// <remarks>Called by TV_SavedRecordings.</remarks>
+        internal void _OpenDecodedPreview(TV_CompactReader reader, byte[] data) => OpenDecodedPreview(reader, data);
+
+        #endregion // TABLE ENCODING
 
         #region PROGRESS
 
@@ -405,6 +498,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private string GetProgressStage()
         {
             if (_sharing) return "Getting it ready to send";
+            if (_tableEncoding) return "Getting the recording ready";
             if (share.IsSending) return "Sending to everyone";
             if (share.IsReceiving) return "Receiving the shared recording";
             if (share.IsDecoding) return "Loading the shared recording";
@@ -414,7 +508,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private float ProgressValue()
         {
-            if (_sharing) return compactWriter_Singleton.Progress;
+            if (_sharing || _tableEncoding) return compactWriter_Singleton.Progress;
             if (share.IsSending) return share.SendProgress;
             if (share.IsReceiving) return share.ReceiveProgress;
             if (share.IsDecoding) return share.DecodeProgress;
@@ -521,8 +615,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by TV_Recorder.</remarks>
         internal void _OnRecordingStarted()
         {
-            // The recorder doesn't start one while the writer is encoding, so a share in progress is never lost.
-            ClosePreview_Internal();
+            // The recorder doesn't start one while the writer is encoding, so a share in progress is never lost. A
+            // saved recording in the preview doesn't read the recorder's arrays, so it stays.
+            if (!_previewSaved) ClosePreview_Internal();
             UpdatePermissionUI();
         }
 
@@ -687,6 +782,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (previewButton) previewButton.interactable = _previewing || CanPreview();
             if (exportButton) exportButton.interactable = CanExport();
             UpdateStatusUI();
+            if (savedRecordings) savedRecordings._OnTableChanged();
         }
 
         private void UpdateStatusUI()
