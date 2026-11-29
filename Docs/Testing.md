@@ -20,8 +20,8 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 
 ## Saved recordings
 
-9. A clicks **Save Here** on slot 1. On B, **Player >** shows A's recordings, with slot 1 naming A as the recorder. Time how long it takes to appear for B.
-10. B loads A's slot 1, then clicks **Copy to Mine**. B's slot 1 now holds it, and it plays the same.
+9. A clicks **Save To Slot** on slot 1. On B, **Player >** shows A's recordings, with slot 1 naming A as the recorder. Time how long it takes to appear for B.
+10. B clicks **Load Slot** on A's slot 1, then **Copy to Mine**. B's slot 1 now holds it, and it plays the same.
 11. A leaves and rejoins. A's slot 1 is still there. B saw A's slots go when A left.
 12. A saves until the budget is full. The next save says it's too big, with the space left, and nothing is overwritten.
 13. A loads a saved recording, trims it, and saves it to the same slot. It's smaller, and it plays the same over the part that was kept.

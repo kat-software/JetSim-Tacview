@@ -196,9 +196,9 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI slot = MakeText(c, "Slot", "", 790f, 116f, 390f, 92f, 22f);
             MakeButton(c, "< Slot", 790f, 212f, 190f, 44f, saving, "_PreviousSlot");
             MakeButton(c, "Slot >", 990f, 212f, 190f, 44f, saving, "_NextSlot");
-            Button save = MakeButton(c, "Save Here", 790f, 264f, 190f, 50f, saving, "_Save");
-            Button load = MakeButton(c, "Load", 990f, 264f, 190f, 50f, saving, "_Load");
-            Button clear = MakeButton(c, "Clear", 790f, 322f, 190f, 50f, saving, "_Clear");
+            Button save = MakeButton(c, "Save To Slot", 790f, 264f, 190f, 50f, saving, "_Save");
+            Button load = MakeButton(c, "Load Slot", 990f, 264f, 190f, 50f, saving, "_Load");
+            Button clear = MakeButton(c, "Clear Slot", 790f, 322f, 190f, 50f, saving, "_Clear");
             Button copy = MakeButton(c, "Copy to Mine", 990f, 322f, 190f, 50f, saving, "_Copy");
             TextMeshProUGUI storage = MakeText(c, "Storage", "", 790f, 380f, 390f, 52f, 20f);
             TextMeshProUGUI saveStatus = MakeText(c, "Save Status", "", 790f, 432f, 390f, 52f, 20f);
