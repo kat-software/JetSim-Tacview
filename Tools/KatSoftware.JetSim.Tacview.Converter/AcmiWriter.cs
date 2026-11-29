@@ -66,6 +66,13 @@ public static class AcmiWriter
             .ToArray();
         var present = new bool[recording.Vehicles.Length];
         var written = new bool[recording.Vehicles.Length]; // Whether Tacview has the vehicle right now.
+        // What Tacview last got for each vehicle, so a line only has what changed. A frame where nothing changed gets no
+        // line, and the last such frame is written once the vehicle changes again, so Tacview doesn't interpolate across
+        // the still stretch.
+        var lastParts = new string[recording.Vehicles.Length][];
+        var lastSpeed = new string[recording.Vehicles.Length];
+        var stillTime = new double[recording.Vehicles.Length];
+        var still = new bool[recording.Vehicles.Length];
         int presenceIndex = 0;
         Array.Fill(present, true);
 
@@ -90,14 +97,39 @@ public static class AcmiWriter
                         lines.Add(new TimedLine(frame.Time, 0, "0,Event=LeftArea|" + leftId + "|"));
                         lines.Add(new TimedLine(frame.Time, 1, "-" + leftId));
                         written[v] = false;
+                        still[v] = false;
                     }
                     continue;
                 }
 
                 Recording.VehicleState state = frame.States[v];
+                string[] parts = projection.VehicleTransform(state.Position, state.Rotation).Split('|');
+                string speed = Format(state.TrueAirSpeed, "0.#");
                 var line = new StringBuilder();
-                line.Append(Id((ulong)v + 1)).Append(",T=").Append(projection.VehicleTransform(state.Position, state.Rotation));
-                line.Append(",TAS=").Append(Format(state.TrueAirSpeed, "0.#"));
+                line.Append(Id((ulong)v + 1));
+
+                if (written[v])
+                {
+                    bool changed = speed != lastSpeed[v];
+                    for (int i = 0; i < parts.Length && !changed; i++) changed = parts[i] != lastParts[v][i];
+                    if (!changed)
+                    {
+                        still[v] = true;
+                        stillTime[v] = frame.Time;
+                        continue;
+                    }
+                    if (still[v])
+                    {
+                        lines.Add(new TimedLine(stillTime[v], 0, Id((ulong)v + 1) + ",T=" + string.Join('|', lastParts[v])));
+                        still[v] = false;
+                    }
+                    if (!parts.SequenceEqual(lastParts[v]))
+                        line.Append(",T=").Append(string.Join('|', parts.Select((part, i) => part == lastParts[v][i] ? "" : part)));
+                    if (speed != lastSpeed[v]) line.Append(",TAS=").Append(speed);
+                }
+                else line.Append(",T=").Append(string.Join('|', parts)).Append(",TAS=").Append(speed);
+                lastParts[v] = parts;
+                lastSpeed[v] = speed;
 
                 // A removed object comes back as a new one, so it needs all its properties again.
                 if (!written[v])

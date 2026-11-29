@@ -191,6 +191,41 @@ public class ConverterTests
     }
 
     [Fact]
+    public void StillVehicle_GetsNoLines_UntilItMoves()
+    {
+        // Frames at 0 to 4 s. The jet sits still until 2 s, then flies east at 100 m/s.
+        string Frame(int time, int x) => $"{time} {x} 0 0 0 0 0 1 {(x == 0 ? 0 : 100)} ";
+        string payload = "JSTV 3 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 "
+            + "OBJ 1 SF-1 Air+FixedWing Red Bravo%201-1 %00 "
+            + "FRAMES 5 " + Frame(0, 0) + Frame(1, 0) + Frame(2, 0) + Frame(3, -100) + Frame(4, -200)
+            + "SPAWNS 0 HITS 0 EVENTS 0 END";
+
+        string[] lines = AcmiWriter.Write(Recording.Parse(payload)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        string[] At(string time)
+        {
+            int start = Array.IndexOf(lines, "#" + time);
+            if (start < 0) return [];
+            int end = Array.FindIndex(lines, start + 1, l => l.StartsWith('#'));
+            return lines[(start + 1)..(end < 0 ? lines.Length : end)].Where(l => l.StartsWith("1,")).ToArray();
+        }
+
+        // Nothing at 1 s. At 2 s, the last still frame, its whole transform again, so Tacview holds it there until then.
+        Assert.Empty(At("1"));
+        string kept = Assert.Single(At("2"));
+        Assert.Equal(At("0")[0].Split(',')[1], kept.Split(',')[1]);
+        // Moving east only changes its longitude, its native U and the speed; the rest of the transform is left empty.
+        // The fields are longitude, latitude, altitude, roll, pitch, yaw, U, V and heading.
+        string moved = Assert.Single(At("3"));
+        string[] transform = moved.Split(',')[1]["T=".Length..].Split('|');
+        Assert.Equal(9, transform.Length);
+        for (int i = 0; i < transform.Length; i++)
+            if (i == 0 || i == 6) Assert.NotEqual("", transform[i]);
+            else Assert.Equal("", transform[i]);
+        Assert.Contains(",TAS=100", moved);
+        Assert.DoesNotContain("TAS", Assert.Single(At("4")));
+    }
+
+    [Fact]
     public void TurnedOffVehicle_LeavesAndComesBack()
     {
         // Frames at 0, 1, 2 and 3 s. Vehicle 0 gets a pilot at 0.5, turns off at 1 and back on at 3. Vehicle 1 starts turned off.
