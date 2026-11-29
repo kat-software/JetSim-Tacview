@@ -1,0 +1,344 @@
+
+using UnityEngine;
+
+namespace KatSoftware.JetSim.Tacview.Runtime
+{
+    /// <remarks>
+    /// Missiles and bombs on the table, from launch to where they ended. A guided weapon moves along its samples on the
+    /// same curve as the aircraft. A bomb follows its fall, worked out from its release with gravity and drag, nose along
+    /// its velocity. One that exploded gets a small explosion. Models come from a pool per kind, so only the weapons in
+    /// the air at the clock's time have one.
+    /// </remarks>
+    public partial class TV_Player
+    {
+        #region WEAPONS
+
+        private const int _WEAPON_BOMB = 1;
+        private const float _WEAPON_EXPLOSION_RADIUS = 15f; // World metres.
+        private const float _WEAPON_EXPLOSION_SECONDS = 1f;
+
+        private int _trackCount;
+        private int[] _trackKinds = new int[0];
+        private float[] _trackStarts = new float[0];
+        private float[] _trackEnds = new float[0];
+        private bool[] _trackExploded = new bool[0];
+        private Vector3[] _trackEndPositions = new Vector3[0];
+        private float[] _trackReleaseTimes = new float[0];
+        private Vector3[] _trackReleasePositions = new Vector3[0];
+        private Vector3[] _trackReleaseVelocities = new Vector3[0];
+        private float[] _trackDrags = new float[0];
+        private float[] _trackFixedSteps = new float[0];
+        private Vector3 _weaponGravity;
+
+        // Guided weapons' samples, grouped by track.
+        private int[] _trackSampleStarts = new int[0];
+        private int[] _trackSampleCounts = new int[0];
+        private float[] _weaponTimes = new float[0];
+        private Vector3[] _weaponPositions = new Vector3[0];
+        private Quaternion[] _weaponRotations = new Quaternion[0];
+
+        // Pools, kept between recordings.
+        private Transform[] _missiles = new Transform[0];
+        private Transform[] _bombs = new Transform[0];
+        private Transform[] _bursts = new Transform[0];
+        private Renderer[] _burstRenderers = new Renderer[0];
+        private int _missilesShown;
+        private int _bombsShown;
+        private int _burstsShown;
+
+        private void GatherRecorderWeapons()
+        {
+            TV_Recorder r = recorder_Singleton;
+            CopyTracks(r.TrackCount, r.TrackKinds, r.TrackStarts, r.TrackEnds, r.TrackExploded, r.TrackEndPositions, r.TrackReleaseTimes,
+                r.TrackReleasePositions, r.TrackReleaseVelocities, r.TrackDrags, r.TrackFixedSteps);
+            _weaponGravity = Physics.gravity;
+
+            // The recorder's samples are in time order among all weapons, so group them by track.
+            int samples = r.WeaponSampleCount;
+            int[] tracks = r.WeaponSampleTracks;
+            for (int t = 0; t < _trackCount; t++) _trackSampleCounts[t] = 0;
+            for (int i = 0; i < samples; i++) _trackSampleCounts[tracks[i]]++;
+            int offset = 0;
+            for (int t = 0; t < _trackCount; t++)
+            {
+                _trackSampleStarts[t] = offset;
+                offset += _trackSampleCounts[t];
+            }
+
+            AllocateWeaponSamples(samples);
+            var filled = new int[_trackCount];
+            float[] times = r.WeaponSampleTimes;
+            Vector3[] positions = r.WeaponSamplePositions;
+            Quaternion[] rotations = r.WeaponSampleRotations;
+            for (int i = 0; i < samples; i++)
+            {
+                int t = tracks[i];
+                int slot = _trackSampleStarts[t] + filled[t]++;
+                _weaponTimes[slot] = times[i];
+                _weaponPositions[slot] = positions[i];
+                _weaponRotations[slot] = rotations[i];
+            }
+        }
+
+        private void GatherReaderWeapons(TV_CompactReader reader)
+        {
+            CopyTracks(reader.TrackCount, reader.TrackKinds, reader.TrackStarts, reader.TrackEnds, reader.TrackExploded, reader.TrackEndPositions,
+                reader.TrackReleaseTimes, reader.TrackReleasePositions, reader.TrackReleaseVelocities, reader.TrackDrags, reader.TrackFixedSteps);
+            _weaponGravity = reader.Gravity;
+            System.Array.Copy(reader.TrackSampleStarts, _trackSampleStarts, _trackCount);
+            System.Array.Copy(reader.TrackSampleCounts, _trackSampleCounts, _trackCount);
+            int samples = reader.WeaponSampleCount;
+            AllocateWeaponSamples(samples);
+            System.Array.Copy(reader.WeaponSampleTimes, _weaponTimes, samples);
+            System.Array.Copy(reader.WeaponSamplePositions, _weaponPositions, samples);
+            System.Array.Copy(reader.WeaponSampleRotations, _weaponRotations, samples);
+        }
+
+        private void CopyTracks(int count, int[] kinds, float[] starts, float[] ends, bool[] exploded, Vector3[] endPositions, float[] releaseTimes,
+            Vector3[] releasePositions, Vector3[] releaseVelocities, float[] drags, float[] steps)
+        {
+            if (_trackKinds.Length < count)
+            {
+                _trackKinds = new int[count];
+                _trackStarts = new float[count];
+                _trackEnds = new float[count];
+                _trackExploded = new bool[count];
+                _trackEndPositions = new Vector3[count];
+                _trackReleaseTimes = new float[count];
+                _trackReleasePositions = new Vector3[count];
+                _trackReleaseVelocities = new Vector3[count];
+                _trackDrags = new float[count];
+                _trackFixedSteps = new float[count];
+                _trackSampleStarts = new int[count];
+                _trackSampleCounts = new int[count];
+            }
+            _trackCount = count;
+            System.Array.Copy(kinds, _trackKinds, count);
+            System.Array.Copy(starts, _trackStarts, count);
+            System.Array.Copy(ends, _trackEnds, count);
+            System.Array.Copy(exploded, _trackExploded, count);
+            System.Array.Copy(endPositions, _trackEndPositions, count);
+            System.Array.Copy(releaseTimes, _trackReleaseTimes, count);
+            System.Array.Copy(releasePositions, _trackReleasePositions, count);
+            System.Array.Copy(releaseVelocities, _trackReleaseVelocities, count);
+            System.Array.Copy(drags, _trackDrags, count);
+            System.Array.Copy(steps, _trackFixedSteps, count);
+        }
+
+        private void AllocateWeaponSamples(int count)
+        {
+            if (_weaponTimes.Length >= count) return;
+            _weaponTimes = new float[count];
+            _weaponPositions = new Vector3[count];
+            _weaponRotations = new Quaternion[count];
+        }
+
+        /// <summary>Shows the weapons in the air at the clock's time, and the explosions of the ones that just hit.</summary>
+        private void ApplyWeapons()
+        {
+            int missiles = 0;
+            int bombs = 0;
+            int bursts = 0;
+            float time = _time;
+            for (int t = 0; t < _trackCount; t++)
+            {
+                float start = _trackStarts[t];
+                float end = _trackEnds[t];
+                if (time < start) continue;
+
+                if (time < end)
+                {
+                    bool isBomb = _trackKinds[t] == _WEAPON_BOMB;
+                    GameObject prefab = isBomb ? bombModel : missileModel;
+                    if (!prefab) continue;
+
+                    Vector3 position;
+                    Quaternion rotation;
+                    if (isBomb)
+                    {
+                        float since = Mathf.Max(time - _trackReleaseTimes[t], 0f);
+                        position = BombPosition(t, since);
+                        rotation = Quaternion.LookRotation(BombVelocity(t, since), Vector3.up);
+                    }
+                    else if (!GuidedPose(t, time, out position, out rotation)) continue;
+
+                    Transform model = isBomb ? PooledWeapon(true, bombs++) : PooledWeapon(false, missiles++);
+                    model.localPosition = (position - _worldCentre) * _inverseScale;
+                    model.localRotation = rotation;
+                    continue;
+                }
+
+                if (!_trackExploded[t] || time >= end + _WEAPON_EXPLOSION_SECONDS || !explosionPrefab) continue;
+                float s = (time - end) / _WEAPON_EXPLOSION_SECONDS;
+                Transform burst = PooledBurst(bursts);
+                burst.localPosition = (_trackEndPositions[t] - _worldCentre) * _inverseScale;
+                burst.localScale = Vector3.one * (2f * _WEAPON_EXPLOSION_RADIUS * _inverseScale * (1f - (1f - s) * (1f - s)));
+                Renderer burstRenderer = _burstRenderers[bursts];
+                if (burstRenderer)
+                {
+                    Color color = _explosionColor;
+                    color.a *= 1f - s;
+                    _propertyBlock.SetColor(fadeColorProperty, color);
+                    burstRenderer.SetPropertyBlock(_propertyBlock);
+                }
+                bursts++;
+            }
+
+            HidePooled(_missiles, missiles, _missilesShown);
+            HidePooled(_bombs, bombs, _bombsShown);
+            HidePooled(_bursts, bursts, _burstsShown);
+            _missilesShown = missiles;
+            _bombsShown = bombs;
+            _burstsShown = bursts;
+        }
+
+        /// <summary>A guided weapon between its samples, on a Hermite curve with tangents from the samples on either side.</summary>
+        private bool GuidedPose(int track, float time, out Vector3 position, out Quaternion rotation)
+        {
+            int first = _trackSampleStarts[track];
+            int count = _trackSampleCounts[track];
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
+            if (count == 0) return false;
+
+            int last = first + count - 1;
+            if (time <= _weaponTimes[first] || count == 1)
+            {
+                position = _weaponPositions[first];
+                rotation = _weaponRotations[first];
+                return true;
+            }
+            if (time >= _weaponTimes[last])
+            {
+                position = _weaponPositions[last];
+                rotation = _weaponRotations[last];
+                return true;
+            }
+
+            // The last sample at or before the time.
+            int low = first;
+            int high = last;
+            while (low < high)
+            {
+                int middle = (low + high + 1) / 2;
+                if (_weaponTimes[middle] <= time) low = middle;
+                else high = middle - 1;
+            }
+            int a = low;
+            int b = a + 1;
+            int before = a > first ? a - 1 : a;
+            int after = b < last ? b + 1 : b;
+            float t0 = _weaponTimes[a];
+            float t1 = _weaponTimes[b];
+            float length = t1 - t0;
+            float s = length > 0f ? (time - t0) / length : 0f;
+            Vector3 p0 = _weaponPositions[a];
+            Vector3 p1 = _weaponPositions[b];
+            float spanIn = t1 - _weaponTimes[before];
+            float spanOut = _weaponTimes[after] - t0;
+            Vector3 m0 = spanIn > 0f ? (p1 - _weaponPositions[before]) * (length / spanIn) : Vector3.zero;
+            Vector3 m1 = spanOut > 0f ? (_weaponPositions[after] - p0) * (length / spanOut) : Vector3.zero;
+            float s2 = s * s;
+            float s3 = s2 * s;
+            position = (2f * s3 - 3f * s2 + 1f) * p0 + (s3 - 2f * s2 + s) * m0 + (3f * s2 - 2f * s3) * p1 + (s3 - s2) * m1;
+            rotation = Quaternion.Slerp(_weaponRotations[a], _weaponRotations[b], s);
+            return true;
+        }
+
+        /// <summary>Unity's drag step solved for a number of steps, as the converter's Weapons class and SaccFlight's CCIP predictor do.</summary>
+        private Vector3 BombPosition(int track, float since)
+        {
+            float dt = _trackFixedSteps[track] > 0f ? _trackFixedSteps[track] : 0.02f;
+            float n = since / dt;
+            float a = 1f - _trackDrags[track] * dt;
+            Vector3 v0 = _trackReleaseVelocities[track];
+            if (Mathf.Abs(1f - a) < 1e-7f) return _trackReleasePositions[track] + dt * (n * v0 + _weaponGravity * (dt * n * (n + 1f) / 2f));
+            float sum = a * (1f - Mathf.Pow(a, n)) / (1f - a);
+            return _trackReleasePositions[track] + dt * (v0 * sum + _weaponGravity * (dt * a / (1f - a) * (n - sum)));
+        }
+
+        private Vector3 BombVelocity(int track, float since)
+        {
+            float dt = _trackFixedSteps[track] > 0f ? _trackFixedSteps[track] : 0.02f;
+            float n = since / dt;
+            float a = 1f - _trackDrags[track] * dt;
+            Vector3 v0 = _trackReleaseVelocities[track];
+            if (Mathf.Abs(1f - a) < 1e-7f) return v0 + _weaponGravity * (dt * n);
+            return v0 * Mathf.Pow(a, n) + _weaponGravity * (dt * a * (1f - Mathf.Pow(a, n)) / (1f - a));
+        }
+
+        private Transform PooledWeapon(bool bomb, int index)
+        {
+            Transform[] pool = bomb ? _bombs : _missiles;
+            if (index >= pool.Length)
+            {
+                var grown = new Transform[pool.Length + 4];
+                pool.CopyTo(grown, 0);
+                for (int i = pool.Length; i < grown.Length; i++)
+                {
+                    GameObject model = Instantiate(bomb ? bombModel : missileModel);
+                    model.name = bomb ? "Replay Bomb " + i : "Replay Missile " + i;
+                    model.transform.SetParent(_mapRoot, false);
+                    model.SetActive(false);
+                    grown[i] = model.transform;
+                }
+                pool = grown;
+                if (bomb) _bombs = pool;
+                else _missiles = pool;
+            }
+            Transform pooled = pool[index];
+            if (!pooled.gameObject.activeSelf) pooled.gameObject.SetActive(true);
+            return pooled;
+        }
+
+        private Transform PooledBurst(int index)
+        {
+            if (index >= _bursts.Length)
+            {
+                var grown = new Transform[_bursts.Length + 4];
+                var renderers = new Renderer[grown.Length];
+                _bursts.CopyTo(grown, 0);
+                _burstRenderers.CopyTo(renderers, 0);
+                for (int i = _bursts.Length; i < grown.Length; i++)
+                {
+                    GameObject burst = Instantiate(explosionPrefab);
+                    burst.name = "Replay Weapon Explosion " + i;
+                    burst.transform.SetParent(_mapRoot, false);
+                    burst.SetActive(false);
+                    grown[i] = burst.transform;
+                    renderers[i] = burst.GetComponentInChildren<Renderer>(true);
+                }
+                _bursts = grown;
+                _burstRenderers = renderers;
+
+                // The same colour deaths fade from, in case there's been no death to set it.
+                Renderer first = renderers.Length > 0 ? renderers[0] : null;
+                if (first && first.sharedMaterial && first.sharedMaterial.HasProperty(fadeColorProperty))
+                    _explosionColor = first.sharedMaterial.GetColor(fadeColorProperty);
+            }
+            Transform pooled = _bursts[index];
+            if (!pooled.gameObject.activeSelf) pooled.gameObject.SetActive(true);
+            return pooled;
+        }
+
+        /// <summary>Turns off the pooled objects that were shown last time but aren't now.</summary>
+        private static void HidePooled(Transform[] pool, int shown, int shownBefore)
+        {
+            for (int i = shown; i < shownBefore && i < pool.Length; i++)
+                pool[i].gameObject.SetActive(false);
+        }
+
+        private void ClearWeapons()
+        {
+            _trackCount = 0;
+            HidePooled(_missiles, 0, _missilesShown);
+            HidePooled(_bombs, 0, _bombsShown);
+            HidePooled(_bursts, 0, _burstsShown);
+            _missilesShown = 0;
+            _bombsShown = 0;
+            _burstsShown = 0;
+        }
+
+        #endregion // WEAPONS
+    }
+}

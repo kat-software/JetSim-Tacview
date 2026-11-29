@@ -79,6 +79,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private string fadeColorProperty = "_Color";
         [Tooltip("Shows the bullets in flight. A particle system that simulates in local space, emits nothing by itself, and has room for every bullet in the air at once. Leave it empty for no tracers.")]
         [SerializeField] private ParticleSystem tracerPrefab;
+        [Tooltip("Shown for each missile in the air, in map root units, nose along +Z. Leave it empty for no missiles.")]
+        [SerializeField] private GameObject missileModel;
+        [Tooltip("Shown for each bomb in the air, in map root units, nose along +Z. Leave it empty for no bombs.")]
+        [SerializeField] private GameObject bombModel;
         [Tooltip("Lists the kills of the last few seconds as the replay plays, such as a TextMeshPro beside the table. Optional.")]
         [SerializeField] private TMP_Text killFeedText;
 
@@ -207,6 +211,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _eventOthers = recorder_Singleton.EventOthers;
             _eventTexts = recorder_Singleton.EventTexts;
             GatherRecorderBullets();
+            GatherRecorderWeapons();
             Load();
         }
 
@@ -235,6 +240,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _eventOthers = reader.EventOthers;
             _eventTexts = reader.EventTexts;
             GatherReaderBullets(reader);
+            GatherReaderWeapons(reader);
             Load();
         }
 
@@ -279,6 +285,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < _explosions.Length; i++)
                 SetExplosionActive(i, false);
             ClearTracers();
+            ClearWeapons();
         }
 
         /// <summary>Makes sure each vehicle slot has the right model and a label, reusing the ones from earlier recordings.</summary>
@@ -433,6 +440,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             ApplyEvents();
             ApplyDeaths();
             ApplyTracers();
+            ApplyWeapons();
 
             float s = _pairLength > 0f ? Mathf.Clamp01((_time - _pairStart) / _pairLength) : 0f;
             float s2 = s * s;

@@ -63,6 +63,8 @@ Every vehicle needs a vehicle recorder:
 * **SaccFlight:** `SaccAirVehicleRecorder` also records pilots, take-offs, landings and kills. It adds itself to its SaccEntity's extensions on build. It only turns on when SaccFlight is in the project, so the package still compiles without it.
 * **Another flight system:** subclass `TV_VehicleRecorder`, return the speed, and call `RecordPilot`, `RecordTakeOff`, `RecordLanding`, `RecordDestroyed` and `RecordRespawned` from its events. A destroyed vehicle stays hidden in replays until `RecordRespawned`.
 
+Missiles and bombs are recorded too. Put a `TV_WeaponRecorder` on the weapon object: turning on starts its flight, and turning off ends it. Set it to guided for missiles, which are sampled 10 times a second, or to a bomb, which only needs its rigidbody: the fall is worked out from the release with gravity and drag. SaccFlight's `DFUNC_AAM`, `DFUNC_AGM` and `DFUNC_Bomb` weapons get a `SaccWeaponRecorder` on build, which ends the flight when the weapon explodes. In Tacview they're missiles and bombs with their launcher as parent.
+
 Vehicles in the scene are found on build. Call `RegisterVehicle` for one spawned later; it joins from the next recording on. A vehicle whose object is turned off leaves Tacview until it's turned back on.
 
 In Tacview, pilots show up as pilot names, and the rest as TakenOff, Landed and Destroyed events. A kill also gets a message naming both aircraft, since ACMI has no killer field.

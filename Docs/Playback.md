@@ -155,11 +155,22 @@ Guided weapons (missiles, AGMs) fly where their seeker takes them, so they're sa
 
 - Optional `missileModel` and `bombModel` prefabs on the player, in map root units. A guided weapon moves along its samples on the same curve as the aircraft; a bomb along its worked-out fall, nose along its velocity. A weapon is shown from launch to its end, and an exploded one gets a small explosion.
 
+### Built
+
+All of the above is built and tested headless:
+
+- **Recording:** a missile flown by hand and a bomb dropped with Unity's physics. Gravity and drag put the bomb 0.24 to 0.57 m from where physics did after a 407 m fall over 2.3 s; the rest comes from the release being taken in `Update`, between physics steps. The converter's tests also check the closed form against Unity's step loop, to within 5 cm after 10 s, for drags of 0, 0.1 and 2 and both 50 and 90 Hz.
+- **Tacview:** version 5 exports, and the converter on the harness's own log, with the trimmed export starting a bomb partway through its fall.
+- **Compact:** a 10 s missile weaving 25 g turns, sampled 10 times a second, and a bomb add 269 bytes, and the missile comes back within 1.8 m and 2.1°. The C# and Udon readers decode the same bytes to the same samples.
+- **Table:** a missile between its samples, a bomb on its fall nose first, and an exploded weapon's burst.
+- **SaccFlight:** the build step's lookup finds each test vehicle's AAM and AGM (guided) and bomb as scene objects. The step itself wasn't run in the open editor, since it adds components to the scene.
+- **Unity 6:** a rigidbody's `velocity` and `drag` are `linearVelocity` and `linearDamping` there, and Udon only has the new names, so `TV_WeaponRecorder` picks by `UNITY_6000_0_OR_NEWER`.
+
 ### Still to check
 
-- How many samples a dogfight's missiles keep after thinning, and so how much bigger a shared recording gets.
-- Whether 10 samples a second is enough for a missile's last turns.
-- How far a real SaccFlight bomb ends from where gravity and drag put it, given the cross drag the model leaves out.
+- A real SaccFlight launch and hit in the client: the end at `Exploding`, the launcher, and how far a real bomb lands from its worked-out fall, given the cross drag the model leaves out.
+- How many samples a real dogfight's missiles keep after thinning.
+- A torpedo's run after it hits the water isn't covered.
 
 ## Controls and the lock
 
@@ -340,6 +351,6 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 9. Done: Play for everyone: chunks of synced `byte[]`, decoding over several frames, and the shared replay loading once it's decoded. Tested headless in ClientSim; real networking isn't tested yet.
 10. Done: The log export button: the preview's trimmed recording at full rate, and the shared recording in the compact format. Progress for every slow step. Tested headless, and with the converter on the harness's own log.
 11. Done: Tracers, then events: pilots on the labels, leaving and returning, the kill feed, timeline marks, and jumping to kills.
-12. Missiles and bombs: recording, the Tacview export, the compact format and the table.
+12. Done: Missiles and bombs: recording, the Tacview export, the compact format and the table.
 13. The save flow: persistence with the storage budget, copying other players' recordings, and trimming saved ones.
 14. VRCUrl loading.
