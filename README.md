@@ -65,7 +65,7 @@ Every vehicle needs a vehicle recorder:
 
 Missiles and bombs are recorded too. Put a `TV_WeaponRecorder` on the weapon object: turning on starts its flight, and turning off ends it. Set it to guided for missiles, which are sampled 10 times a second, or to a bomb, which only needs its rigidbody: the fall is worked out from the release with gravity and drag. SaccFlight's `DFUNC_AAM`, `DFUNC_AGM` and `DFUNC_Bomb` weapons get a `SaccWeaponRecorder` on build, which ends the flight when the weapon explodes. In Tacview they're missiles and bombs with their launcher as parent.
 
-For Tacview, a vehicle recorder also has a **Registration**, **Group**, **Coalition** and **Country**, and the `TV_Recorder` a **Title** and **Comments**, all optional. SaccFlight vehicles also record vertical g, throttle, afterburner, gear, flaps, air brakes, tailhook, health and fuel. Tacview only shows fuel by weight, so set **Full Fuel Kilograms** to see it there. Another flight system can fill those in by overriding `GetTelemetry`. Heights above ground are measured against the recorder's **Ground Layers**. Health and fuel are in shared and saved recordings too; the rest is only in the full log export.
+For Tacview, a vehicle recorder also has a **Registration**, **Group**, **Coalition** and **Country**, and the `TV_Recorder` a **Title** and **Comments**, all optional. SaccFlight vehicles also record vertical g, throttle, afterburner, gear, flaps, air brakes, tailhook, health and fuel. Tacview only shows fuel by weight, so set **Full Fuel Kilograms** to see it there. Another flight system can fill those in by overriding `GetTelemetry`. Health and fuel are in shared and saved recordings too; the rest is only in the full log export.
 
 Vehicles in the scene are found on build. Call `RegisterVehicle` for one spawned later; it joins from the next recording on. A vehicle whose object is turned off leaves Tacview until it's turned back on.
 
@@ -79,6 +79,7 @@ Drop the `Tacview Table` prefab into the world, next to the `Tacview` prefab. It
 
 * **The map:** put your map model under **Table/Map**, and set the `TV_Table`'s **World Centre**, **Scale** (world metres per map unit, 12,500 by default, so the 1.6 m table shows 20 km) and **Map Half Size**.
 * **Models:** give each vehicle recorder a **Table Model**. Vehicles without one use the fallback model under **Player/Templates**, where the label, explosion, tracer, missile and bomb templates are too.
+* **The zone:** the table only does anything for players inside its **Zone** trigger, so resize it to where people watch from. Outside it, the UI and replay are off, and a shared recording isn't decoded until they come.
 * **The lock:** add display names to the controls' **Allow List** to let them use the controls while they're locked, besides the instance owner and the master.
 
 The UI is a plain starting point; restyle or replace it, keeping the buttons' events. **KatSoftware/JetSim/Tacview/Rebuild Table Prefab** rebuilds the prefab from code.

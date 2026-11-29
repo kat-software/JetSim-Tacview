@@ -42,6 +42,15 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 ## SaccFlight
 
 21. A real dogfight: guns, a missile and a bomb that hit, a kill, a respawn, a take-off and a landing. In Tacview and on the table: tracers, the missile's path and the bomb's fall, the explosions, the kill on the timeline, and the respawned plane coming back.
-22. Export that fight's preview and its shared recording. In Tacview the preview's bullets are the real ones, and the g, throttle, gear, flaps, hook, air brakes, height above ground and trigger match what happened, for your own jet and for another player's. On the table, the shared recording's tracers leave each gun where it fired, at the right angle. Try an angled gun and a turret if you have them.
+22. Export that fight's preview and its shared recording. In Tacview the preview's bullets are the real ones, and the g, throttle, gear, flaps, hook, air brakes and trigger match what happened, for your own jet and for another player's. On the table, the shared recording's tracers leave each gun where it fired, at the right angle. Try an angled gun and a turret if you have them.
 23. In the full log export of that fight, another player's jet flies as smoothly as your own, with no stepping between frames.
 24. Send that log, so the frame-thinning tolerances can be checked against real noise.
+
+## Walking away
+
+25. Outside the table's zone, its UI is off and nothing on it moves. Walking in turns it on, with the shared recording at the same time as everyone else's.
+26. A plays a recording for everyone while B is away. B's table decodes it only when B walks up, and is in step.
+27. B walks off during a replay, gets into a jet parked inside the zone and flies away, and comes back in it or on foot. The table is off while B is away and on when B is back.
+28. A starts a share and walks away while it's being sent. B still gets it.
+29. With a frame time graph open: nobody recording and nobody at the table looks the same as a world without Tacview.
+
