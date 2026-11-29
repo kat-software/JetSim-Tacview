@@ -403,16 +403,17 @@ public static class CompactV2
         var gravity = new Vector3(r.Int() / 1000f, r.Int() / 1000f, r.Int() / 1000f);
         string recordedBy = version >= 2 ? r.Text() : "";
 
-        var vehicles = new Recording.Vehicle[r.UInt()];
+        var vehicles = new Recording.Vehicle[r.Count()];
         for (int v = 0; v < vehicles.Length; v++)
             vehicles[v] = new Recording.Vehicle(r.Text(), r.Text(), r.Text(), r.Text(), r.Text());
 
-        int frameCount = r.UInt();
+        int frameCount = r.Count();
+        if ((long)frameCount * vehicles.Length > Compact.MaxCount) throw new FormatException("More frames than a recording could hold.");
         int[] times = r.PredictedChannel(frameCount);
         var states = new Recording.VehicleState[frameCount, vehicles.Length];
         for (int v = 0; v < vehicles.Length; v++)
         {
-            int keptCount = r.UInt();
+            int keptCount = r.Count();
             int[] gaps = r.Channel(keptCount);
             var kept = new int[keptCount];
             for (int k = 0; k < keptCount; k++) kept[k] = k == 0 ? gaps[0] : kept[k - 1] + gaps[k] + 1;
@@ -451,7 +452,7 @@ public static class CompactV2
             frames[f] = new Recording.Frame(times[f] / 100f, frameStates);
         }
 
-        int bulletCount = r.UInt();
+        int bulletCount = r.Count();
         int[] sample = r.DeltaChannel(bulletCount), sinceSpawn = r.Channel(bulletCount), untilDeath = r.Channel(bulletCount);
         int[] px = r.DeltaChannel(bulletCount), py = r.DeltaChannel(bulletCount), pz = r.DeltaChannel(bulletCount);
         int[] vx = r.DeltaChannel(bulletCount), vy = r.DeltaChannel(bulletCount), vz = r.DeltaChannel(bulletCount);
@@ -461,12 +462,12 @@ public static class CompactV2
             bullets[i] = new Recording.Bullet(sample[i] / 1000f, sample[i] / 1000f - sinceSpawn[i] / 100f, sample[i] / 1000f + untilDeath[i] / 100f, (uint)i,
                 new Vector3(px[i], py[i], pz[i]), new Vector3(vx[i], vy[i], vz[i]), gravityScales[i] / 1000f);
 
-        int hitCount = r.UInt();
+        int hitCount = r.Count();
         int[] ht = r.DeltaChannel(hitCount), hx = r.DeltaChannel(hitCount), hy = r.DeltaChannel(hitCount), hz = r.DeltaChannel(hitCount), radii = r.Channel(hitCount);
         var hits = new Recording.Hit[hitCount];
         for (int i = 0; i < hitCount; i++) hits[i] = new Recording.Hit(ht[i] / 100f, new Vector3(hx[i], hy[i], hz[i]), radii[i]);
 
-        var events = new Recording.VehicleEvent[r.UInt()];
+        var events = new Recording.VehicleEvent[r.Count()];
         int time = 0;
         for (int i = 0; i < events.Length; i++)
         {
@@ -498,7 +499,7 @@ public static class CompactV2
     /// <summary>Missiles and bombs. A guided weapon's samples are rebuilt on all its sample times, the same way as a vehicle's frames.</summary>
     private static (Recording.WeaponTrack[], Recording.WeaponSample[]) ReadWeapons(BitReader r)
     {
-        var tracks = new Recording.WeaponTrack[r.UInt()];
+        var tracks = new Recording.WeaponTrack[r.Count()];
         var samples = new List<Recording.WeaponSample>();
         for (int t = 0; t < tracks.Length; t++)
         {
@@ -521,9 +522,9 @@ public static class CompactV2
             }
 
             tracks[t] = new Recording.WeaponTrack(kind, name, launcher, start / 100f, end / 100f, exploded, endPosition, 0f, Vector3.Zero, Vector3.Zero, 0f, 0f);
-            int count = r.UInt();
+            int count = r.Count();
             int[] times = r.PredictedChannel(count);
-            int keptCount = r.UInt();
+            int keptCount = r.Count();
             int[] gaps = r.Channel(keptCount);
             var kept = new int[keptCount];
             for (int k = 0; k < keptCount; k++) kept[k] = k == 0 ? gaps[0] : kept[k - 1] + gaps[k] + 1;
@@ -711,11 +712,19 @@ public static class CompactV2
             }
         }
 
+        /// <summary>A count, which can't be more than a recording could hold, so damage can't ask for gigabytes.</summary>
+        public int Count()
+        {
+            int count = UInt();
+            if (count < 0 || count > Compact.MaxCount) throw new FormatException($"A count of {count}.");
+            return count;
+        }
+
         public int Int() => Unzigzag((uint)UInt());
 
         public string Text()
         {
-            var utf8 = new byte[UInt()];
+            var utf8 = new byte[Count()];
             for (int i = 0; i < utf8.Length; i++) utf8[i] = (byte)Bits(8);
             return Encoding.UTF8.GetString(utf8);
         }

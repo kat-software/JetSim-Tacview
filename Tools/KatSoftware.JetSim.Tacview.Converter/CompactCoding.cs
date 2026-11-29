@@ -1,7 +1,7 @@
 namespace KatSoftware.JetSim.Tacview.Converter;
 
 /// <summary>
-/// The coding under compact format versions 3 to 5: every value after the header is an integer with a context, coded either by
+/// The coding under compact format versions 3 to 6: every value after the header is an integer with a context, coded either by
 /// an adaptive range coder or by Huffman-coded bit lengths. TV_CompactWriter and TV_CompactReader do the same in Udon, so
 /// everything a prediction depends on is integer arithmetic that both sides get exactly the same.
 /// </summary>
@@ -271,7 +271,14 @@ public static class CompactCoding
             for (int i = 0; i < 5; i++) _code = (_code << 8) | Next();
         }
 
-        uint Next() => _position < _data.Length ? _data[_position++] : 0u;
+        uint Next()
+        {
+            // The coder reads a few bytes past its last value. More than that, and the recording was cut off.
+            if (_position >= _data.Length + 16) throw new FormatException("The compact recording ended early.");
+            uint next = _position < _data.Length ? _data[_position] : 0u;
+            _position++;
+            return next;
+        }
 
         void Normalize()
         {

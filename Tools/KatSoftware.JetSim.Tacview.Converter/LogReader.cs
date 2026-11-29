@@ -25,8 +25,7 @@ public static partial class LogReader
             if (!match.Success) continue;
 
             string id = match.Groups[1].Value;
-            int index = int.Parse(match.Groups[2].Value);
-            int total = int.Parse(match.Groups[3].Value);
+            if (!int.TryParse(match.Groups[2].Value, out int index) || !int.TryParse(match.Groups[3].Value, out int total) || index < 1 || index > total) continue;
 
             // Recording again in the same second would reuse the id, so a new first chunk starts over.
             if (index == 1 || !chunks.ContainsKey(id))

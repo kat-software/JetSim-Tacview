@@ -74,7 +74,8 @@ static int Convert(string[] args)
             File.WriteAllBytes(compactPath, Recording.CompactFromLog(logRecording.Payload) ?? Compact.Encode(recording));
             Console.WriteLine($"Wrote {compactPath} ({new FileInfo(compactPath).Length / 1000f:F1} KB, for loading in the world from a URL)");
         }
-        catch (FormatException e)
+        // One that can't be read or written mustn't stop the others.
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
             failures++;
             Console.Error.WriteLine($"Couldn't read recording {logRecording.Id}: {e.Message}");

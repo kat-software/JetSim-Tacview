@@ -6,7 +6,7 @@ using UnityEngine;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
-    /// Reads a compact recording, versions 3 to 5, into the same arrays TV_Recorder keeps, with every vehicle rebuilt on the full
+    /// Reads a compact recording, versions 3 to 6, into the same arrays TV_Recorder keeps, with every vehicle rebuilt on the full
     /// frame grid.
     /// </summary>
     /// <remarks>
@@ -22,7 +22,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region PRIVATE FIELDS
 
         private const int _OLDEST_VERSION = 3;
-        private const int _VERSION = 5; // 4 added bursts, 5 health and fuel.
+        private const int _VERSION = 6; // 4 added bursts, 5 health and fuel, 6 the checksum.
         private const int _STEPS = 512; // Rotation steps per turn.
         private const float _DEGREES_PER_STEP = 360f / _STEPS;
         private const float _SPEED_UNIT = 2f;
@@ -153,6 +153,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _SECTION_BURSTS = 7; // Instead of bullets and hits.
         private const int _SECTION_LEVELS = 8; // Health and fuel.
         private const int _SECTION_TABLES = 9; // Before the times, for Huffman.
+        private const int _SECTION_CHECK = 10; // The first, from version 6.
+        private const int _CHECK_CHUNK = 128; // Words of 8 bytes.
+        private const int _CHECKSUM_BYTES = 4;
+        private ulong _checksum;
+        private int _dataLength; // Without the checksum.
         private const int _BURST_CHUNK = 4;
         private const int _BULLET_CHUNK = 16; // Bullets to make up between clock checks.
         private System.Diagnostics.Stopwatch _watch;
@@ -368,7 +373,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             get
             {
                 if (!_decoding) return 1f;
-                if (_section == _SECTION_TIMES || _section == _SECTION_TABLES) return 0f;
+                if (_section == _SECTION_TIMES || _section == _SECTION_TABLES || _section == _SECTION_CHECK) return 0f;
                 if (_section > _SECTION_VEHICLES || _vehicleCount == 0) return 0.95f;
                 float within = _segment < 0 ? 0f : 0.5f + 0.5f * (_keptCount > 1 ? (float)_segment / (_keptCount - 1) : 1f);
                 return 0.95f * Mathf.Clamp01((_vehicle + within) / _vehicleCount);
@@ -398,6 +403,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _huffman = _peekHuffman;
             _hasBursts = _peekBursts;
             _version = _peekVersion;
+            _dataLength = _version >= 6 ? data.Length - _CHECKSUM_BYTES : data.Length;
 
             int n = UInt();
             if (_failed || n > _data.Length) return false;
@@ -408,7 +414,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _vehicleCallsigns = new string[n];
             _vehiclePilots = new string[n];
             _vehicleFullFuels = new float[n];
-            for (int v = 0; v < n; v++)
+            for (int v = 0; v < n && !_failed; v++)
             {
                 _vehicleNames[v] = Text();
                 _vehicleObjectTypes[v] = Text();
@@ -421,7 +427,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             // The header ends partway through a byte; the coded values start at the next.
             int start = _position - _bitCount / 8;
-            _payloadLength = _data.Length - start;
+            _payloadLength = _dataLength - start;
             if (_payloadLength < 0) return false;
             if (_payload.Length < _payloadLength + _PADDING) _payload = new byte[_payloadLength + _PADDING];
             Array.Copy(_data, start, _payload, 0, _payloadLength);
@@ -431,7 +437,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             else StartRange();
             if (_failed) return false;
 
-            NextSection(_huffman ? _SECTION_TABLES : _SECTION_TIMES);
+            NextSection(_version >= 6 ? _SECTION_CHECK : _huffman ? _SECTION_TABLES : _SECTION_TIMES);
+            _checksum = TV_Checksum._START;
             _vehicle = 0;
             _frameCount = 0;
             _bulletCount = 0;
@@ -508,6 +515,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 else if (_section == _SECTION_LEVELS) StepLevels();
                 else if (_section == _SECTION_EVENTS) StepEvents();
                 else if (_section == _SECTION_TABLES) StepTables();
+                else if (_section == _SECTION_CHECK) StepCheck();
                 else StepWeapons();
                 if (_failed)
                 {
@@ -519,6 +527,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _decoding = false;
             _hasRecording = true;
             return true;
+        }
+
+        /// <summary>A chunk of the checksum over everything before it. A recording that doesn't match is damaged, so it isn't read.</summary>
+        private void StepCheck()
+        {
+            int words = _dataLength / 8;
+            int end = _cursor + _CHECK_CHUNK < words ? _cursor + _CHECK_CHUNK : words;
+            _checksum = TV_Checksum.Add(_checksum, _data, _cursor, end);
+            _cursor = end;
+            if (_cursor < words) return;
+            if (TV_Checksum.Finish(_checksum, _data, _dataLength) != BitConverter.ToUInt32(_data, _dataLength))
+            {
+                _failed = true;
+                return;
+            }
+            NextSection(_huffman ? _SECTION_TABLES : _SECTION_TIMES);
         }
 
         /// <summary>A count, which can't be more values than the payload could hold.</summary>
@@ -1923,7 +1947,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int length = UInt();
             if (_failed || length > _data.Length) return "";
             // Everything in the header is whole bytes, so none are left over in the bits.
-            if (length < 0 || _position + length > _data.Length)
+            if (length < 0 || length > _data.Length - _position)
             {
                 _failed = true;
                 return "";

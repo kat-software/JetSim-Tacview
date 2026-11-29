@@ -25,7 +25,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     }
 
     /// <summary>
-    /// Writes the recorder's last recording in the compact format, version 5, for sharing, saving and exporting.
+    /// Writes the recorder's last recording in the compact format, version 6, for sharing, saving and exporting.
     /// </summary>
     /// <remarks>
     /// Follows the converter's Compact and CompactCoding classes, the reference implementation, value for value. See
@@ -54,7 +54,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region PRIVATE FIELDS
 
-        private const int _VERSION = 5;
+        private const int _VERSION = 6;
         private const float _POSITION_TOLERANCE = 2f; // Metres.
         private const float _ROTATION_TOLERANCE = 2f; // Degrees.
         private const int _MAX_GAP = 32;
@@ -319,6 +319,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _PHASE_LEVELS = 7; // Health and fuel.
         private const int _PHASE_TIMES = 8; // The first: frame times.
         private const int _PHASE_HITS = 9;
+        private const int _PHASE_CHECK = 10; // The last: the checksum.
+        private const int _CHECK_CHUNK = 128; // Words of 8 bytes.
+        private ulong _checksum;
         private const int _STAGE_QUANTIZE = 0;
         private const int _STAGE_GREEDY = 1;
         private const int _STAGE_VERIFY = 2;
@@ -800,6 +803,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 {
                     if (StepEvents(_shift, _end)) BeginWeapons();
                 }
+                else if (_phase == _PHASE_CHECK) StepCheck();
                 else StepCode();
                 // Done beats out of time, or Update would find it idle and never send the event.
                 if (budgeted && _phase != _PHASE_IDLE && _watch.Elapsed.TotalMilliseconds > _STEP_MILLISECONDS) return false;
@@ -2461,7 +2465,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _cursor = end;
                 if (_cursor < count) return;
                 for (int i = 0; i < 5; i++) ShiftLow();
-                _phase = _PHASE_IDLE;
+                BeginCheck();
                 return;
             }
 
@@ -2498,6 +2502,26 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _cursor = end;
             if (_cursor < count) return;
             if (_bitCount > 0) Push((byte)(_bits & 0xFF));
+            BeginCheck();
+        }
+
+        private void BeginCheck()
+        {
+            _phase = _PHASE_CHECK;
+            _cursor = 0;
+            _checksum = TV_Checksum._START;
+        }
+
+        /// <summary>A chunk of the checksum over everything before it, then the checksum, lowest byte first.</summary>
+        private void StepCheck()
+        {
+            int words = _length / 8;
+            int end = _cursor + _CHECK_CHUNK < words ? _cursor + _CHECK_CHUNK : words;
+            _checksum = TV_Checksum.Add(_checksum, _buffer, _cursor, end);
+            _cursor = end;
+            if (_cursor < words) return;
+            uint sum = TV_Checksum.Finish(_checksum, _buffer, _length);
+            for (int shift = 0; shift < 32; shift += 8) Push((byte)((sum >> shift) & 0xFFu));
             _phase = _PHASE_IDLE;
         }
 

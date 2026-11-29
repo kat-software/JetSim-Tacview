@@ -108,6 +108,18 @@ public sealed class Recording
     /// <summary>Parses the token stream TV_Recorder writes. See the EXPORT region there for the layout.</summary>
     public static Recording Parse(string payload)
     {
+        try
+        {
+            return ParseTokens(payload);
+        }
+        catch (Exception e) when (e is IndexOutOfRangeException or ArgumentException or OverflowException or DivideByZeroException or OutOfMemoryException)
+        {
+            throw new FormatException($"The recording is damaged: {e.Message}", e);
+        }
+    }
+
+    static Recording ParseTokens(string payload)
+    {
         var tokens = new TokenReader(payload);
 
         tokens.Expect("JSTV");
@@ -124,7 +136,7 @@ public sealed class Recording
         string recordedBy = version >= 6 ? tokens.Text() : "", title = version >= 6 ? tokens.Text() : "", comments = version >= 6 ? tokens.Text() : "";
 
         tokens.Expect("OBJ");
-        var vehicles = new Vehicle[tokens.Int()];
+        var vehicles = new Vehicle[tokens.Count()];
         for (int i = 0; i < vehicles.Length; i++)
         {
             vehicles[i] = new Vehicle(tokens.Text(), tokens.Text(), tokens.Text(), tokens.Text(), tokens.Text());
@@ -135,7 +147,7 @@ public sealed class Recording
         }
 
         tokens.Expect("FRAMES");
-        var frames = new Frame[tokens.Int()];
+        var frames = new Frame[tokens.Count()];
         for (int f = 0; f < frames.Length; f++)
         {
             float time = tokens.Float();
@@ -144,6 +156,7 @@ public sealed class Recording
             {
                 var position = new Vector3(tokens.Float(), tokens.Float(), tokens.Float());
                 var rotation = new Quaternion(tokens.Float(), tokens.Float(), tokens.Float(), tokens.Float());
+                if (!float.IsFinite(position.LengthSquared()) || !float.IsFinite(rotation.LengthSquared())) throw new FormatException($"Vehicle {v} is nowhere in frame {f}.");
                 float speed = tokens.Float();
                 float[]? telemetry = null;
                 if (version >= 6)
@@ -162,7 +175,7 @@ public sealed class Recording
         if (version >= 6)
         {
             tokens.Expect("CHANGES");
-            int changes = tokens.Int();
+            int changes = tokens.Count();
             var last = new float[vehicles.Length * TelemetryIndex.Count];
             Array.Fill(last, float.NaN);
             int filled = 0; // Frames whose values are final.
@@ -186,7 +199,7 @@ public sealed class Recording
         }
 
         tokens.Expect("SPAWNS");
-        var bullets = new Bullet[tokens.Int()];
+        var bullets = new Bullet[tokens.Count()];
         for (int i = 0; i < bullets.Length; i++)
         {
             float sampleTime = tokens.Float();
@@ -200,7 +213,7 @@ public sealed class Recording
         }
 
         tokens.Expect("HITS");
-        var hits = new Hit[tokens.Int()];
+        var hits = new Hit[tokens.Count()];
         for (int i = 0; i < hits.Length; i++)
         {
             float time = tokens.Float();
@@ -213,7 +226,7 @@ public sealed class Recording
         if (version >= 3)
         {
             tokens.Expect("EVENTS");
-            events = new VehicleEvent[tokens.Int()];
+            events = new VehicleEvent[tokens.Count()];
             for (int i = 0; i < events.Length; i++)
                 events[i] = new VehicleEvent(tokens.Float(), (EventKind)tokens.Int(), tokens.Int(), tokens.Int(), tokens.Text());
         }
@@ -224,7 +237,7 @@ public sealed class Recording
         if (version >= 5)
         {
             tokens.Expect("WEAPONS");
-            weapons = new WeaponTrack[tokens.Int()];
+            weapons = new WeaponTrack[tokens.Count()];
             for (int i = 0; i < weapons.Length; i++)
                 weapons[i] = new WeaponTrack((WeaponKind)tokens.Int(), tokens.Text(), tokens.Int(), tokens.Float(), tokens.Float(), tokens.Int() != 0,
                     new Vector3(tokens.Float(), tokens.Float(), tokens.Float()), tokens.Float(),
@@ -232,7 +245,7 @@ public sealed class Recording
                     tokens.Float(), tokens.Float());
 
             tokens.Expect("WSAMPLES");
-            weaponSamples = new WeaponSample[tokens.Int()];
+            weaponSamples = new WeaponSample[tokens.Count()];
             for (int i = 0; i < weaponSamples.Length; i++)
                 weaponSamples[i] = new WeaponSample(tokens.Float(), tokens.Int(), new Vector3(tokens.Float(), tokens.Float(), tokens.Float()),
                     new Quaternion(tokens.Float(), tokens.Float(), tokens.Float(), tokens.Float()));
@@ -289,6 +302,14 @@ public sealed class Recording
         {
             string token = Next();
             if (token != marker) throw new FormatException($"Expected {marker} but found {token} at token {_index - 1}.");
+        }
+
+        /// <summary>How many of something follow, which takes at least a token each.</summary>
+        public int Count()
+        {
+            int count = Int();
+            if (count < 0 || count > _tokens.Length - _index) throw new FormatException($"A count of {count} with {_tokens.Length - _index} tokens left.");
+            return count;
         }
 
         public int Int() => int.Parse(Next(), CultureInfo.InvariantCulture);
