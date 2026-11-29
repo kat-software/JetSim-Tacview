@@ -5,9 +5,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <remarks>
     /// A weapon's flight is a track: its kind, name, launcher, start and end, and whether it exploded. Guided weapons are
-    /// sampled 10 times a second while they fly, plus at launch and at the end. A bomb's release is taken on its first
-    /// frame, once its launch velocity is in: position, velocity, drag and the fixed timestep, from which its fall is
-    /// worked out. Weapons already in flight when a recording starts aren't recorded.
+    /// sampled 10 times a second while they fly, plus at launch and at the end: on a physics step if physics moves them,
+    /// else once scripts have moved them. A bomb's release is taken on its first physics step, once its launch velocity is
+    /// in: position, velocity, drag and the fixed timestep, all at that step's time, from which its fall is worked out. Weapons already in flight when a recording starts aren't recorded.
     /// </remarks>
     public partial class TV_Recorder
     {
@@ -46,8 +46,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _flyingCount;
         private readonly TV_WeaponRecorder[] _flying = new TV_WeaponRecorder[_MAX_WEAPONS_IN_FLIGHT];
         private readonly int[] _flyingTracks = new int[_MAX_WEAPONS_IN_FLIGHT];
-        private readonly bool[] _flyingReleased = new bool[_MAX_WEAPONS_IN_FLIGHT]; // A bomb's release is taken on its first frame.
+        private readonly bool[] _flyingReleased = new bool[_MAX_WEAPONS_IN_FLIGHT]; // A bomb's release is taken on its first physics step.
         private float _weaponSampleTimer;
+        private bool _weaponRenderSample; // A sample is due for the weapons that scripts move.
 
         private void ResetWeapons()
         {
@@ -55,6 +56,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _weaponSampleCount = 0;
             _flyingCount = 0;
             _weaponSampleTimer = 0f;
+            _weaponRenderSample = false;
         }
 
         /// <remarks>Called by TV_WeaponRecorder when its object turns on.</remarks>
@@ -93,41 +95,59 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
         }
 
-        /// <summary>Each frame while weapons fly: ends the ones that exploded, takes bombs' releases, and samples guided ones.</summary>
+        /// <summary>Each frame while weapons fly: ends the ones that exploded.</summary>
         private void WeaponStep()
         {
-            float now = Now();
             for (int i = _flyingCount - 1; i >= 0; i--)
             {
-                TV_WeaponRecorder weapon = _flying[i];
-                if (weapon._HasExploded())
-                {
-                    EndFlight(i, true);
-                    continue;
-                }
+                if (_flying[i]._HasExploded()) EndFlight(i, true);
+            }
+        }
 
+        /// <summary>On a physics step: takes bombs' releases, and samples the guided weapons that physics moves.</summary>
+        private void WeaponPhysicsStep()
+        {
+            float now = (float)(Time.fixedTimeAsDouble - _recordingStartTime);
+            for (int i = 0; i < _flyingCount; i++)
+            {
                 int track = _flyingTracks[i];
-                if (_trackKinds[track] == _WEAPON_BOMB && !_flyingReleased[i])
-                {
-                    _flyingReleased[i] = true;
-                    _trackReleaseTimes[track] = now;
-                    _trackReleasePositions[track] = weapon.transform.position - GetOriginOffset();
-                    _trackReleaseVelocities[track] = weapon._GetVelocity();
-                    _trackDrags[track] = weapon._GetDrag();
-                    _trackFixedSteps[track] = Time.fixedDeltaTime;
-                }
+                if (_trackKinds[track] != _WEAPON_BOMB || _flyingReleased[i]) continue;
+                _flyingReleased[i] = true;
+                TakeRelease(track, _flying[i], now);
             }
 
-            _weaponSampleTimer += Time.deltaTime;
+            _weaponSampleTimer += Time.fixedDeltaTime;
             if (_weaponSampleTimer < _WEAPON_SAMPLE_INTERVAL) return;
             _weaponSampleTimer -= _WEAPON_SAMPLE_INTERVAL;
             if (_weaponSampleTimer > _WEAPON_SAMPLE_INTERVAL) _weaponSampleTimer = 0f; // After a hitch, don't catch up.
 
+            _weaponRenderSample = true;
             for (int i = 0; i < _flyingCount; i++)
             {
                 int track = _flyingTracks[i];
-                if (_trackKinds[track] == _WEAPON_GUIDED) AddWeaponSample(track, _flying[i].transform, now);
+                if (_trackKinds[track] == _WEAPON_GUIDED && _flying[i]._IsPhysics()) AddWeaponSample(track, _flying[i].transform, now);
             }
+        }
+
+        /// <summary>After scripts have moved everything: samples the guided weapons they move, when a sample is due.</summary>
+        private void WeaponRenderStep(float now)
+        {
+            if (!_weaponRenderSample) return;
+            _weaponRenderSample = false;
+            for (int i = 0; i < _flyingCount; i++)
+            {
+                int track = _flyingTracks[i];
+                if (_trackKinds[track] == _WEAPON_GUIDED && !_flying[i]._IsPhysics()) AddWeaponSample(track, _flying[i].transform, now);
+            }
+        }
+
+        private void TakeRelease(int track, TV_WeaponRecorder weapon, float time)
+        {
+            _trackReleaseTimes[track] = time;
+            _trackReleasePositions[track] = weapon.transform.position - GetOriginOffset();
+            _trackReleaseVelocities[track] = weapon._GetVelocity();
+            _trackDrags[track] = weapon._GetDrag();
+            _trackFixedSteps[track] = Time.fixedDeltaTime;
         }
 
         private void EndFlight(int flying, bool exploded)
@@ -136,15 +156,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Transform weapon = _flying[flying].transform;
             float now = Now();
 
-            // A bomb that ends before its first frame is released where it ends.
-            if (_trackKinds[track] == _WEAPON_BOMB && !_flyingReleased[flying])
-            {
-                _trackReleaseTimes[track] = now;
-                _trackReleasePositions[track] = weapon.position - GetOriginOffset();
-                _trackReleaseVelocities[track] = _flying[flying]._GetVelocity();
-                _trackDrags[track] = _flying[flying]._GetDrag();
-                _trackFixedSteps[track] = Time.fixedDeltaTime;
-            }
+            // A bomb that ends before its first physics step is released where it ends.
+            if (_trackKinds[track] == _WEAPON_BOMB && !_flyingReleased[flying]) TakeRelease(track, _flying[flying], now);
             if (_trackKinds[track] == _WEAPON_GUIDED) AddWeaponSample(track, weapon, now);
 
             _trackEnds[track] = now;

@@ -53,6 +53,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         internal int _GetKind() => (int)kind;
         internal string _GetName() => displayName;
         internal int _GetLauncher() => launcher ? launcher.RecordingIndex : -1;
+        internal bool _IsPhysics() => body && !body.isKinematic;
 #if UNITY_6000_0_OR_NEWER // Unity 6 renamed them, and Udon there only has the new names.
         internal Vector3 _GetVelocity() => body ? body.linearVelocity : Vector3.zero;
         internal float _GetDrag() => body ? body.linearDamping : 0f;

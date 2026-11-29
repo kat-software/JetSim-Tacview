@@ -65,6 +65,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private float _secondsPerFrame;
         private float _recordingTimer;
+
+        // A frame is taken on a physics step, at its time. Vehicles that scripts move are between two places then: where they
+        // were after the last rendered frame, and where they are after this one, when the frame is finished.
+        private bool _framePending;
+        private float _pendingTime;
+        private float _lastRenderTime; // When scripts last finished moving things.
+        private Rigidbody[] _vehicleBodies; // Each tracked transform's, or null.
+        private bool[] _vehiclePhysics; // Whether physics moved it, as of the pending frame.
         private bool _isRecording;
         private double _recordingStartTime; // A float would be 4 ms coarse after 9 hours in the instance, which is a metre of flight.
         private DateTime _recordingStartUtc;
@@ -98,6 +106,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>How much each has to change by to count, by index.</summary>
         private readonly float[] _telemetryThresholds = { 0f, 0f, 0f, 0.01f, 0.01f, 0.01f, 0.02f, 0.01f, 0.01f, 0.001f, 0.001f };
 
+        private const float _JUMP = 100f; // Metres in one rendered frame that are a teleport.
         private const float _GROUND_RAY = 30000f;
         private const int _GROUND_TRIES = 4; // Own colliders to look past.
 
@@ -158,12 +167,26 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             if (!_isRecording) return;
             if (_flyingCount > 0) WeaponStep();
+        }
 
-            _recordingTimer += Time.deltaTime;
-            if (_recordingTimer < _secondsPerFrame) return;
+        private void FixedUpdate()
+        {
+            if (!_isRecording) return;
+            if (_flyingCount > 0) WeaponPhysicsStep();
+
+            _recordingTimer += Time.fixedDeltaTime;
+            if (_recordingTimer < _secondsPerFrame || _framePending) return;
             _recordingTimer -= _secondsPerFrame;
+            BeginFrame();
+        }
 
-            CaptureFrame();
+        public override void PostLateUpdate()
+        {
+            if (!_isRecording) return;
+            float now = Now();
+            if (_framePending) FinishFrame(now);
+            if (_flyingCount > 0) WeaponRenderStep(now);
+            _lastRenderTime = now;
         }
 
         #endregion // UNITY
@@ -181,6 +204,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             _isRecording = true;
             _recordingTimer = 0f;
+            _framePending = false;
+            _lastRenderTime = 0f;
             _frameCount = 0;
             _eventCount = 0;
             _changeCount = 0;
@@ -211,13 +236,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
                 // A vehicle that's turned off at the start isn't in the recording until it turns on.
                 _vehicleActive[i] = vehicleTransforms[i].gameObject.activeInHierarchy;
-                if (!_vehicleActive[i]) AddEvent(_EVENT_LEFT, i, -1, "");
+                if (!_vehicleActive[i]) AddEvent(_EVENT_LEFT, i, -1, "", 0f);
             }
 
             foreach (TV_BulletSource source in bulletSources)
                 source._StartRecording(_recordingStartTime, originAnchor);
 
-            CaptureFrame();
+            // The first frame, where everything is now.
+            BeginFrame();
+            _pendingTime = 0f;
+            FinishFrame(0f);
 
             // A new recording writes over the arrays a preview of the last one reads.
             foreach (TV_PlaybackControls controls in playbackControls)
@@ -230,6 +258,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             EndAllFlights();
             _isRecording = false;
+            _framePending = false;
             foreach (TV_BulletSource source in bulletSources)
                 source._StopRecording();
             for (int i = 0; i < _vehicleCount; i++)
@@ -239,7 +268,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 controls._OnRecordingStopped();
         }
 
-        private void CaptureFrame()
+        /// <summary>
+        /// Where everything is on a physics step. A body that physics moves here is exactly where it is at the step's time;
+        /// its transform has no interpolation or extrapolation in it during a step. Everything else is still where scripts
+        /// left it after the last rendered frame.
+        /// </summary>
+        private void BeginFrame()
         {
             if (_frameCount == _maxFrames)
             {
@@ -249,7 +283,30 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             Vector3 originOffset = GetOriginOffset();
             int slot = _frameCount * _vehicleCount;
-            _frameTimes[_frameCount] = Now();
+            _framePending = true;
+            _pendingTime = (float)(Time.fixedTimeAsDouble - _recordingStartTime);
+
+            for (int i = 0; i < _vehicleCount; i++)
+            {
+                Transform tracked = vehicleTransforms[i];
+                _positions[slot] = tracked.position - originOffset;
+                _rotations[slot] = tracked.rotation;
+                // Others' vehicles can have physics on too, but their position is synced and set by scripts.
+                Rigidbody body = _vehicleBodies[i];
+                _vehiclePhysics[i] = body && !body.isKinematic && Networking.IsOwner(body.gameObject);
+                slot++;
+            }
+        }
+
+        /// <summary>Finishes the pending frame once scripts have moved everything for this rendered frame.</summary>
+        private void FinishFrame(float now)
+        {
+            _framePending = false;
+            Vector3 originOffset = GetOriginOffset();
+            int slot = _frameCount * _vehicleCount;
+            _frameTimes[_frameCount] = _pendingTime;
+            float span = now - _lastRenderTime;
+            float blend = span > 0f ? Mathf.Clamp01((_pendingTime - _lastRenderTime) / span) : 1f;
 
             for (int i = 0; i < _vehicleCount; i++)
             {
@@ -260,14 +317,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (active != _vehicleActive[i])
                 {
                     _vehicleActive[i] = active;
-                    AddEvent(active ? _EVENT_RETURNED : _EVENT_LEFT, i, -1, "");
+                    AddEvent(active ? _EVENT_RETURNED : _EVENT_LEFT, i, -1, "", _pendingTime);
                 }
 
-                Vector3 position = tracked.position;
-                _positions[slot] = position - originOffset;
-                _rotations[slot] = tracked.rotation;
+                if (!_vehiclePhysics[i])
+                {
+                    // Not across a respawn or a teleport, which would put it somewhere it never was.
+                    Vector3 here = tracked.position - originOffset;
+                    bool jumped = (here - _positions[slot]).sqrMagnitude > _JUMP * _JUMP;
+                    _positions[slot] = jumped ? here : Vector3.Lerp(_positions[slot], here, blend);
+                    _rotations[slot] = jumped ? tracked.rotation : Quaternion.Slerp(_rotations[slot], tracked.rotation, blend);
+                }
                 _speeds[slot] = active ? vehicleDescriptors[i].GetTrueAirSpeed() : 0f;
-                CaptureTelemetry(i, slot, active, tracked, position, originOffset.y);
+                CaptureTelemetry(i, slot, active, tracked, _positions[slot] + originOffset, originOffset.y);
                 slot++;
             }
 
@@ -392,6 +454,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _vehicleCountries = new string[_vehicleCount];
             _vehicleFullFuels = new float[_vehicleCount];
             _vehicleActive = new bool[_vehicleCount];
+            _vehiclePhysics = new bool[_vehicleCount];
+            _vehicleBodies = new Rigidbody[_vehicleCount];
+            for (int i = 0; i < _vehicleCount; i++)
+                _vehicleBodies[i] = vehicleTransforms[i].GetComponentInParent<Rigidbody>();
         }
 
         #endregion // RECORDING
@@ -449,15 +515,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int index = vehicle.RecordingIndex;
             if (index < 0) return;
 
-            AddEvent(kind, index, other ? other.RecordingIndex : -1, text);
+            AddEvent(kind, index, other ? other.RecordingIndex : -1, text, Now());
         }
 
-        private void AddEvent(int kind, int vehicleIndex, int otherIndex, string text)
+        private void AddEvent(int kind, int vehicleIndex, int otherIndex, string text, float time)
         {
             if (!_isRecording) return;
             if (_eventCount == _eventTimes.Length) GrowEvents();
 
-            _eventTimes[_eventCount] = Now();
+            _eventTimes[_eventCount] = time;
             _eventKinds[_eventCount] = kind;
             _eventVehicles[_eventCount] = vehicleIndex;
             _eventOthers[_eventCount] = otherIndex;
