@@ -110,6 +110,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _EVENT_DESTROYED = 1;
 
         private VRCPlayerApi _localPlayer;
+        private bool _stale; // Something changed while the local player was away from the table.
         private bool _restored; // The local player's player data has loaded, so it's safe to write.
         private int _browsedId = -1; // The player whose recordings are shown, by player ID, or -1 for the local player.
         private int _selected = -1; // In the shown list, newest first.
@@ -174,7 +175,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _localPlayer = Networking.LocalPlayer;
             if (modalRoot) modalRoot.SetActive(false);
             if (saveAsRoot) saveAsRoot.SetActive(false);
-            RefreshList();
+            OnListChanged();
         }
 
         #endregion // UNITY
@@ -184,15 +185,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public override void OnPlayerRestored(VRCPlayerApi player)
         {
             if (player.isLocal) _restored = true;
-            _listOwnerId = -2;
-            RefreshList();
+            OnListChanged();
         }
 
-        public override void OnPlayerDataUpdated(VRCPlayerApi player, PlayerData.Info[] infos)
-        {
-            _listOwnerId = -2;
-            RefreshList();
-        }
+        public override void OnPlayerDataUpdated(VRCPlayerApi player, PlayerData.Info[] infos) => OnListChanged();
 
         public override void OnPlayerLeft(VRCPlayerApi player)
         {
@@ -216,8 +212,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 for (int i = kept; i < _storeCount; i++) _stores[i] = null;
                 _storeCount = kept;
             }
+            OnListChanged();
+        }
+
+        /// <summary>The list may have changed. While the local player is away from the table, it's read again when they're back.</summary>
+        private void OnListChanged()
+        {
             _listOwnerId = -2;
-            RefreshList();
+            _stale = !controls._IsNear();
+            if (!_stale) RefreshList();
         }
 
         #endregion // VRC OVERRIDES
@@ -984,9 +987,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region CALLBACKS
 
         /// <remarks>Called by TV_RecordingStore when a player's list changes.</remarks>
-        internal void _OnStoreChanged()
+        internal void _OnStoreChanged() => OnListChanged();
+
+        /// <remarks>Called by TV_PlaybackControls when the local player comes to the table.</remarks>
+        internal void _OnNear()
         {
-            _listOwnerId = -2;
+            if (!_stale) return;
+            _stale = false;
             RefreshList();
         }
 

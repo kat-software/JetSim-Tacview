@@ -165,15 +165,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // One chunk at a time: each sends the next once it's out, so a share doesn't clog the network by itself.
             chunks[0]._Serialize();
 
-            // Everyone plays the decoded bytes, so the sender does too.
-            Decode(data, shareId);
+            // Everyone plays the decoded bytes, so the sender does too, when they're at the table.
+            if (controls._IsNear()) Decode(data, shareId);
             return shareId;
         }
+
+        /// <summary>The local player came to the table, so a share that arrived meanwhile is decoded now.</summary>
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal void _OnNear() => _OnChunkReceived();
 
         /// <remarks>Called by TV_RecordingChunk.</remarks>
         internal void _OnChunkReceived()
         {
             controls._OnShareProgress();
+            if (!controls._IsNear()) return; // Put together and decoded when they come to the table.
 
             // The share is the one the chunks agree on: chunk 0's, if every chunk it needs has the same ID.
             int shareId = chunks[0]._GetShareId();

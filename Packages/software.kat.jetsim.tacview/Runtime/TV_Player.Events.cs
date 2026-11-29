@@ -118,6 +118,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             killFeedText.text = feed;
         }
 
+        private void ClearKillFeed()
+        {
+            if (!killFeedText) return;
+            killFeedText.text = "";
+            _feedFirst = -1; // So it's written again when there's something to show.
+            _feedLast = -1;
+        }
+
         private string KillLine(int e)
         {
             int vehicle = _eventVehicles[e];

@@ -36,6 +36,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
         public const string _PREFAB_PATH = _FOLDER + "Tacview Table.prefab";
         private const int _UI_LAYER = 17; // As the Tacview prefab's menu, so players' hands reach it.
         private const float _UI_SCALE = 0.001f; // A millimetre a pixel.
+        private const int _ZONE_LAYER = 2; // Ignore Raycast, so it isn't in the way of hands and lasers.
+        private const float _ZONE_SIZE = 10f;
 
         private static readonly List<Selectable> _locked = new List<Selectable>();
 
@@ -118,18 +120,29 @@ namespace KatSoftware.JetSim.Tacview.Editor
             GameObject controlsObject = Make("Controls", root.transform);
             var controls = Add<TV_PlaybackControls>(controlsObject);
 
-            BuildUI(root.transform, controls, saved, loader);
+            GameObject canvas = BuildUI(root.transform, controls, saved, loader);
+
+            // Around the table. Away from it, the table does nothing, and the UI is off until someone comes.
+            GameObject zoneObject = Make("Zone", root.transform);
+            zoneObject.layer = _ZONE_LAYER;
+            var zoneCollider = zoneObject.AddComponent<BoxCollider>();
+            zoneCollider.isTrigger = true;
+            zoneCollider.size = new Vector3(_ZONE_SIZE, 4f, _ZONE_SIZE);
+            zoneCollider.center = new Vector3(0f, 2f, 0f);
+            var zone = Add<TV_TableZone>(zoneObject);
+            Set(zone, ("zone", zoneCollider), ("controls", controls));
+            canvas.SetActive(false);
             Set(share, ("controls", controls));
             Set(saved, ("controls", controls), ("detailsReader", detailsReader));
             Set(loader, ("controls", controls));
-            Set(controls, ("player", player), ("share", share), ("savedRecordings", saved));
+            Set(controls, ("player", player), ("share", share), ("savedRecordings", saved), ("zone", zone), ("uiRoot", canvas));
             SetArray(controls, "lockedSelectables", _locked);
             return root;
         }
 
         #region UI
 
-        private static void BuildUI(Transform root, TV_PlaybackControls controls, TV_SavedRecordings saved, TV_UrlLoader loader)
+        private static GameObject BuildUI(Transform root, TV_PlaybackControls controls, TV_SavedRecordings saved, TV_UrlLoader loader)
         {
             // One canvas at the table's near edge, leaning back: playback on the left, saving and loading on the right.
             GameObject canvasObject = Make("Table UI", root, typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster), typeof(VRCUiShape));
@@ -222,6 +235,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             MakeModal(c, saved, saving, 1500f, 700f);
 
             foreach (Transform t in canvasObject.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = _UI_LAYER;
+            return canvasObject;
         }
 
         /// <summary>A scroll view with a vertical scrollbar. Returns its content, which grows with its rows.</summary>

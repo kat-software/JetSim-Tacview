@@ -334,6 +334,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void ClearWeapons()
         {
             _trackCount = 0;
+            HideWeapons();
+        }
+
+        private void HideWeapons()
+        {
             HidePooled(_missiles, 0, _missilesShown);
             HidePooled(_bombs, 0, _bombsShown);
             HidePooled(_bursts, 0, _burstsShown);

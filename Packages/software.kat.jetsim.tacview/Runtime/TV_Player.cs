@@ -95,6 +95,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private bool _isLoaded;
         private bool _isPlaying;
+        private bool _awake = true; // Asleep while the local player is away from the table.
         private float _time;
         private float _duration;
         private float _trimStart; // Playback stays between these. A load resets them to the whole recording.
@@ -163,6 +164,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void Update()
         {
+            if (!_awake)
+            {
+                enabled = false;
+                return;
+            }
             if (_isPlaying)
             {
                 _time += Time.deltaTime * _speed;
@@ -382,6 +388,40 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #endregion // LOADING
 
+        #region WALKING AWAY
+
+        /// <summary>
+        /// Asleep, the player hides everything, pauses, and stops its Update. It keeps what's loaded, so waking only has to
+        /// show it again. The controls then play it from the right time.
+        /// </summary>
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal void _SetAwake(bool awake)
+        {
+            if (_awake == awake) return;
+            _awake = awake;
+            SetTracersAwake(awake);
+            if (awake)
+            {
+                _pair = -1;
+                if (_isLoaded) ApplyTime();
+                UpdateEnabled();
+                return;
+            }
+
+            SetPlaying(false);
+            enabled = false;
+            int modelCount = _models.Length;
+            for (int i = 0; i < modelCount; i++)
+                SetVisible(i, false);
+            int explosionCount = _explosions.Length;
+            for (int i = 0; i < explosionCount; i++)
+                SetExplosionActive(i, false);
+            HideWeapons();
+            ClearKillFeed();
+        }
+
+        #endregion // WALKING AWAY
+
         #region CLOCK
 
         private void SetPlaying(bool playing)
@@ -394,7 +434,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Update runs while playing, or while paused with labels to turn.</summary>
         private void UpdateEnabled()
         {
-            if (_isPlaying || (_isLoaded && labelPrefab)) enabled = true;
+            if (_awake && (_isPlaying || (_isLoaded && labelPrefab))) enabled = true;
         }
 
         private void Play_Internal()
@@ -433,6 +473,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Moves every model and label to where it was at the clock's time.</summary>
         private void ApplyTime()
         {
+            if (!_awake) return;
+
             // Playing moves forward at most a pair per Update. Anything further, or back, searches.
             int lastPair = _frameCount > 1 ? _frameCount - 2 : 0;
             int pair = _pair;

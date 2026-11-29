@@ -42,6 +42,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("Saves what's on this table to persistence slots, and loads them back. Optional.")]
         [SerializeField] private TV_SavedRecordings savedRecordings;
 
+        [Header("Walking away")]
+        [Tooltip("The space around the table. While the local player isn't in it, the table does nothing for them. Without one, it always runs.")]
+        [SerializeField] private TV_TableZone zone;
+        [Tooltip("Turned off while the local player is away, such as the canvas. Optional.")]
+        [SerializeField] private GameObject uiRoot;
+
         [Header("Lock")]
         [Tooltip("Whether the controls start locked.")]
         [SerializeField] private bool startLocked;
@@ -108,6 +114,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _TWEEN_MATCH = 0.001f; // How close, as a share of the timeline, a value must be to the tween's to be the tween's.
 
         private VRCPlayerApi _localPlayer;
+        private bool _near; // In the zone.
         private int _loadedShareId; // The share the player last loaded, to catch new ones.
         private bool _previewing;
         private bool _sharing; // Encoding the preview to play it for everyone.
@@ -165,6 +172,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _syncedLocked = startLocked;
                 RequestSerialization();
             }
+            if (!_IsNear()) Sleep();
             ApplyState();
         }
 
@@ -524,7 +532,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void StartProgress()
         {
             _progressTick.Kill();
-            _ProgressTick();
+            if (_IsNear()) _ProgressTick();
         }
 
         /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
@@ -607,6 +615,52 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #endregion // MARKS
 
+        #region WALKING AWAY
+
+        /// <summary>Whether the local player is close enough for the table to run.</summary>
+        /// <remarks>Called by TV_SharedRecording and TV_SavedRecordings.</remarks>
+        internal bool _IsNear() => _near || !zone;
+
+        /// <summary>
+        /// The local player came to the table or left it. Away, only synced state and received bytes are kept; a share is
+        /// decoded, and the replay caught up, once they're back. What they started themselves, such as a share, a save or
+        /// an export, still finishes.
+        /// </summary>
+        /// <remarks>Called by TV_TableZone.</remarks>
+        internal void _SetNear(bool near)
+        {
+            _near = near;
+            if (!near)
+            {
+                Sleep();
+                return;
+            }
+            if (uiRoot) uiRoot.SetActive(true);
+            player._SetAwake(true);
+            share._OnNear();
+            if (_previewing)
+            {
+                StartTimers();
+                UpdatePermissionUI();
+                UpdateTrimUI();
+                UpdateMarks();
+            }
+            else ApplyState();
+            StartProgress();
+            if (savedRecordings) savedRecordings._OnNear();
+        }
+
+        private void Sleep()
+        {
+            _tick.Kill();
+            _timelineTween.Kill();
+            _progressTick.Kill();
+            player._SetAwake(false);
+            if (uiRoot) uiRoot.SetActive(false);
+        }
+
+        #endregion // WALKING AWAY
+
         #region CALLBACKS
 
         /// <remarks>Called by TV_SharedRecording once a share has been decoded here.</remarks>
@@ -647,6 +701,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Makes the player match the synced state, unless the local player is previewing.</summary>
         private void ApplyState()
         {
+            if (!_IsNear()) return; // Done when they're back.
             if (_previewing)
             {
                 UpdatePermissionUI();
@@ -692,6 +747,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _tick.Kill();
             _timelineTween.Kill();
+            if (!_IsNear()) return;
             UpdateTimeUI();
             if (!player.IsPlaying) return;
 
@@ -777,6 +833,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void UpdatePermissionUI()
         {
+            if (!_IsNear()) return;
             bool canControl = _previewing || CanControl();
             foreach (Selectable selectable in lockedSelectables)
                 selectable.interactable = canControl;

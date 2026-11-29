@@ -139,13 +139,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             GameObject copy = Instantiate(tracerPrefab.gameObject);
             copy.name = "Replay Tracers " + count;
-            copy.SetActive(true); // The prefab may be a turned-off object in the scene.
+            copy.SetActive(_awake); // The prefab may be a turned-off object in the scene.
             Transform tracers = copy.transform;
             tracers.SetParent(_mapRoot, false);
             tracers.localPosition = Vector3.zero;
             tracers.localRotation = Quaternion.identity;
             ParticleSystem system = copy.GetComponent<ParticleSystem>();
-            system.Play(); // Emitted particles only move while the system plays. Paused, its speed is 0.
+            if (_awake) system.Play(); // Emitted particles only move while the system plays. Paused, its speed is 0.
             systems[count] = system;
             scales[count] = gravityScale;
             _tracerSystems = systems;
@@ -225,6 +225,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 ParticleSystem.MainModule main = _tracerSystems[s].main;
                 main.simulationSpeed = speed;
             }
+        }
+
+        private void SetTracersAwake(bool awake)
+        {
+            foreach (ParticleSystem system in _tracerSystems)
+            {
+                if (!awake) system.Clear();
+                system.gameObject.SetActive(awake);
+                if (awake) system.Play();
+            }
+            _tracersStale = true;
         }
 
         private void ClearTracers()
