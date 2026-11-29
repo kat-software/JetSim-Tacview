@@ -39,6 +39,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _hasDecoded;
         private byte[] _pending = new byte[0]; // A share that arrived while the last one was still decoding.
         private int _pendingShareId;
+        private byte[] _decodingData = new byte[0];
+        private byte[] _decodedData = new byte[0]; // The share that's decoded, as it was sent, for exporting.
+
+        // Sending: which of the share's chunks have gone out.
+        private int _sendingShareId;
+        private int _sendingTotal;
+        private bool[] _sent = new bool[0];
 
         #endregion // PRIVATE FIELDS
 
@@ -63,6 +70,71 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         internal TV_CompactReader _GetReader() => reader;
 
+        /// <summary>The decoded share's compact bytes, as they were sent. Empty before the first.</summary>
+        internal byte[] _GetDecodedData() => _decodedData;
+
+        /// <summary>Whether this client is still sending its share's chunks.</summary>
+        [JetBrains.Annotations.PublicAPI]
+        public bool IsSending => _sendingTotal > 0 && SentCount() < _sendingTotal;
+
+        /// <summary>How much of this client's share has gone out, from 0 to 1, for a progress bar. 1 while it isn't sending.</summary>
+        [JetBrains.Annotations.PublicAPI]
+        public float SendProgress => _sendingTotal > 0 ? (float)SentCount() / _sendingTotal : 1f;
+
+        /// <summary>Whether chunks of a share have started to arrive, but not all of them.</summary>
+        [JetBrains.Annotations.PublicAPI]
+        public bool IsReceiving
+        {
+            get
+            {
+                int total = chunks[0]._GetTotal();
+                int shareId = chunks[0]._GetShareId();
+                if (shareId == 0 || shareId == _sendingShareId || shareId == _decodedShareId || shareId == _decodingShareId) return false;
+                return ReceivedCount(shareId, total) < total;
+            }
+        }
+
+        /// <summary>How many of the newest share's chunks have arrived, from 0 to 1, for a progress bar.</summary>
+        [JetBrains.Annotations.PublicAPI]
+        public float ReceiveProgress
+        {
+            get
+            {
+                int total = chunks[0]._GetTotal();
+                if (total < 1 || total > chunks.Length) return 1f;
+                return (float)ReceivedCount(chunks[0]._GetShareId(), total) / total;
+            }
+        }
+
+        [JetBrains.Annotations.PublicAPI]
+        public bool IsDecoding => reader.IsDecoding;
+
+        [JetBrains.Annotations.PublicAPI]
+        public float DecodeProgress => reader.Progress;
+
+        private int SentCount()
+        {
+            int count = 0;
+            for (int i = 0; i < _sendingTotal; i++)
+                if (_sent[i]) count++;
+            return count;
+        }
+
+        private int ReceivedCount(int shareId, int total)
+        {
+            int count = 0;
+            for (int i = 0; i < total && i < chunks.Length; i++)
+                if (chunks[i]._GetShareId() == shareId && chunks[i]._GetIndex() == i) count++;
+            return count;
+        }
+
+        /// <remarks>Called by TV_RecordingChunk.</remarks>
+        internal void _OnChunkSent(int index)
+        {
+            if (index < 0 || index >= _sendingTotal) return;
+            _sent[index] = true;
+        }
+
         /// <summary>Whether a player may take the chunks over, which follows the controls' lock.</summary>
         internal bool _MayShare(VRCPlayerApi player) => controls._MayControl(player);
 
@@ -76,6 +148,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // The server time makes an ID that's new, and different from anyone else sharing at about the same time.
             int shareId = Networking.GetServerTimeInMilliseconds();
             if (shareId == 0) shareId = 1;
+            _sendingShareId = shareId;
+            _sendingTotal = total;
+            _sent = new bool[total];
             for (int i = 0; i < total; i++)
             {
                 int start = i * chunkBytes;
@@ -93,6 +168,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by TV_RecordingChunk.</remarks>
         internal void _OnChunkReceived()
         {
+            controls._OnShareProgress();
+
             // The share is the one the chunks agree on: chunk 0's, if every chunk it needs has the same ID.
             int shareId = chunks[0]._GetShareId();
             int total = chunks[0]._GetTotal();
@@ -129,6 +206,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return;
             }
             _decodingShareId = shareId;
+            _decodingData = data;
             _hasDecoded = false;
             reader.StartDecode(data, this, nameof(_OnDecoded));
         }
@@ -137,6 +215,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _OnDecoded()
         {
             _decodedShareId = _decodingShareId;
+            _decodedData = _decodingData;
             _decodingShareId = 0;
             _hasDecoded = true;
 

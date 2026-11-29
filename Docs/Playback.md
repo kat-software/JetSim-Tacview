@@ -126,7 +126,9 @@ Built so far (`TV_PlaybackControls`, manual sync):
 - **UI:** optional timeline slider, time and speed texts, locked and unlocked indicators, and a list of selectables greyed out for players who can't use the controls. Buttons call `_TogglePlay`, `_Restart`, `_Faster`, `_Slower`, `_ToggleShown` and `_ToggleLock`; the timeline calls `_OnTimelineChanged`. No prefab yet.
 - **Preview:** `OpenPreview` (or a button on `_TogglePreview`) loads the local player's last recording at normal speed, paused at the start. Play, pause, seek and speed then drive the player directly, sync nothing, and work while the controls are locked. There's no drift check. Synced changes from others are kept but not applied until `ClosePreview`, which reloads the shared replay at the synced time. The preview button can only be clicked once there's a finished recording. `TV_Recorder` tells the controls when a recording starts or stops: starting one closes the preview, since it writes over the arrays the preview reads.
 - **Trim:** in the preview, two sliders on `_OnTrimChanged` (or `SetTrim`) set the part to keep, at least a second long. A handle pushes against the other one and never past it. `TV_Player` keeps playback, seeks and the timeline tween inside the trim, and Play from the trim end starts at the trim start. The trim handles and a "Keeping m:ss" text show only in the preview. Loading a recording resets the trim, so closing the preview plays the whole shared replay. Nothing is re-encoded: sharing, exporting and saving will read the trim times.
-- **Not yet:** stopping a recording still exports it to the log straight away, until the export button (step 10).
+- **Export:** a button on `_ExportToLog` (or `ExportToLog`) exports the preview's trimmed recording at full rate, or else the shared recording as it was sent. It only writes this client's log, so it works for anyone, locked or not. Stopping a recording doesn't export it any more.
+- **Progress:** `ProgressStage` and `Progress` say what's in progress here and how far it's got: getting a share ready, sending it, receiving one, loading one, or exporting. An optional progress bar, root object and label follow them ten times a second while something is in progress. Underneath, `TV_CompactWriter.Progress`, `TV_CompactReader.Progress`, `TV_Recorder.ExportProgress` and `TV_SharedRecording`'s `SendProgress`, `ReceiveProgress` and `DecodeProgress` each go from 0 to 1.
+- **Sending progress** counts chunks the client confirms with `OnPostSerialization`. A chunk whose serialization failed, such as on a clogged network, tries again a second later. ClientSim doesn't serialize manual sync, so the headless tests stand in for the confirmations.
 
 ## Compact format
 
@@ -255,8 +257,8 @@ Any player can copy a recording into their own storage:
 
 A button on the table exports the recording on the table to the log, for the converter to turn into a `.acmi` file, the same as the live export:
 
-- **Your own recording, in the preview:** the export that exists now, from the recorder's full-rate arrays, cut to the trim handles.
-- **A shared, saved or loaded recording:** the compact bytes, base64 encoded, in the same chunked log lines with a new header, such as `JSTVC 1`. At 27 KB per 10 minutes of 4 jets that's about 36 KB of text, a fraction of the text export, so it takes a few frames instead of seconds.
+- **Your own recording, in the preview:** the text export from the recorder's full-rate arrays (now version 4), ending with `TRIM <start> <end>` when it's trimmed. The converter cuts it with the same `Trimming` the compact writer uses, so Udon doesn't need to trim it. Its log ID gets `-trimmed`.
+- **A shared, saved or loaded recording:** the compact bytes, base64 encoded, in the same chunked log lines after `JSTVC 1`, one line a frame. Its log ID gets `-shared`. At 27 KB per 10 minutes of 4 jets that's about 36 KB of text, a fraction of the text export, so it takes a few frames instead of seconds.
 - The converter decodes the compact format itself, a C# port of the Udon reader, and rebuilds the dropped frames with the same Hermite curve as the table. Its tests check that the C# and Udon readers give the same frames.
 - Tacview gets the compact recording's accuracy: within 2 m and about 0.5° of the original.
 
@@ -283,7 +285,7 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 7. Done: Trim handles in the preview. Tested headless in ClientSim.
 8. Done: The compact format: the C# reference writer and reader in the converter, and the Udon writer and reader, sliced over frames.
 9. Done: Play for everyone: chunks of synced `byte[]`, decoding over several frames, and the shared replay loading once it's decoded. Tested headless in ClientSim; real networking isn't tested yet.
-10. The log export button: the preview's trimmed recording, and compact recordings.
+10. Done: The log export button: the preview's trimmed recording at full rate, and the shared recording in the compact format. Progress for every slow step. Tested headless, and with the converter on the harness's own log.
 11. Tracers, then events.
 12. The save flow: persistence with the storage budget, copying other players' recordings, and trimming saved ones.
 13. VRCUrl loading.

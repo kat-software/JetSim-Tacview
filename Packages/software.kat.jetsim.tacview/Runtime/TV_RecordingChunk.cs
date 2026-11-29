@@ -1,7 +1,9 @@
 
 using UdonSharp;
 using UnityEngine;
+using VRC.SDK3.Components;
 using VRC.SDKBase;
+using VRC.Udon.Common;
 using VRRefAssist;
 
 namespace KatSoftware.JetSim.Tacview.Runtime
@@ -23,6 +25,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #endregion // VRRefAssist
 
+        #region PRIVATE FIELDS
+
+        private const float _RETRY_DELAY = 1f;
+        private VRCTweenHandle _retry;
+
+        #endregion // PRIVATE FIELDS
+
         #region SYNCED FIELDS
 
         /// <remarks>UdonSynced. Never null: a null synced array fails to sync.</remarks>
@@ -41,6 +50,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region NETWORKING OVERRIDES
 
         public override void OnDeserialization() => share._OnChunkReceived();
+
+        // The owner hears when its bytes have gone out, which is what sending progress counts. One that didn't go out,
+        // such as when the network is clogged, tries again a second later.
+        public override void OnPostSerialization(SerializationResult result)
+        {
+            if (result.success)
+            {
+                share._OnChunkSent(_syncedIndex);
+                return;
+            }
+            _retry.Kill();
+            _retry = VRCTween.DelayedCall(this, nameof(_Retry), _RETRY_DELAY);
+        }
 
         // Locked controls lock the recording too, so nobody else can take a chunk over and replace it.
         public override bool OnOwnershipRequest(VRCPlayerApi requestingPlayer, VRCPlayerApi requestedOwner) => share._MayShare(requestingPlayer);
@@ -64,6 +86,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _syncedIndex = index;
             _syncedTotal = total;
             RequestSerialization();
+        }
+
+        /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
+        public void _Retry()
+        {
+            if (Networking.IsOwner(gameObject)) RequestSerialization();
         }
 
         #endregion // SHARE

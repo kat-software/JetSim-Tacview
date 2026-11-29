@@ -146,6 +146,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [JetBrains.Annotations.PublicAPI]
         public bool IsDecoding => _decoding;
 
+        /// <summary>How far the decoding has got, from 0 to 1, for a progress bar. 1 while it isn't decoding.</summary>
+        [JetBrains.Annotations.PublicAPI]
+        public float Progress
+        {
+            get
+            {
+                if (!_decoding || _vehicleCount == 0) return 1f;
+                float within = _segment < 0 || _keptCount < 2 ? 0f : (float)_segment / (_keptCount - 1);
+                return Mathf.Clamp01((_vehicle + within) / _vehicleCount);
+            }
+        }
+
         /// <summary>Reads everything up to the vehicles' frames. Returns false if that fails.</summary>
         private bool Begin(byte[] data)
         {

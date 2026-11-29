@@ -113,7 +113,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void Update()
         {
-            if (_isExporting) ExportStep();
+            if (_isExporting)
+            {
+                if (_compactText != null) CompactExportStep();
+                else ExportStep();
+            }
             if (!_isRecording) return;
 
             _recordingTimer += Time.deltaTime;
@@ -182,8 +186,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             foreach (TV_PlaybackControls controls in playbackControls)
                 controls._OnRecordingStopped();
-
-            StartExport();
         }
 
         private void CaptureFrame()
@@ -345,7 +347,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // [JetSimTacview] <recordingId> <chunk>/<total> <tokens...>
         // Text tokens are escaped with TV_Utils.EscapeToken so they never contain spaces.
         //
-        // JSTV 2
+        // JSTV 4
         // REF <referenceLatitude> <referenceLongitude> <seaLevel> <startUtc> <gravityX> <gravityY> <gravityZ>
         // OBJ <vehicleCount>, then per vehicle: <name> <objectType> <color> <callsign> <pilot>
         // FRAMES <frameCount>, then per frame: <time>, then per vehicle: <x> <y> <z> <qx> <qy> <qz> <qw> <tas>
@@ -353,14 +355,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // HITS <hitCount>, then per hit: <time> <x> <y> <z> <radius>
         // EVENTS <eventCount>, then per event: <time> <kind> <vehicle> <otherVehicle> <text>
         //   kind 0 is a new pilot (text), 1 destroyed (otherVehicle is the killer or -1, text its pilot), 2 take-off, 3 landing,
-        //   4 the vehicle's object turned off, 5 it turned back on
+        //   4 the vehicle's object turned off, 5 it turned back on, 6 respawned
+        // TRIM <start> <end>, only if trimmed: the part to keep, which the converter cuts the recording to
         // END
+        //
+        // A compact recording (one shared or saved) goes out as its bytes in base64, over the same kind of lines:
+        // JSTVC 1 <base64 pieces...>
         //
         // Positions are Unity world positions with the floating origin offset removed. The converter does the projection,
         // works out each bullet's path from its sampled position and velocity, and ends a bullet at the closest hit.
 
         private const string _LOG_TAG = "[JetSimTacview] ";
-        private const int _FORMAT_VERSION = 3;
+        private const int _FORMAT_VERSION = 4;
         private const int _TOKENS_PER_CHUNK = 512; // About 4 KB per log line.
         // About one chunk per Update. Udon spends 3 to 5 us per token, so that's 1.5 to 2.5 ms a frame,
         // and a 30 minute recording of 8 aircraft exports in about 12 seconds at 90 fps.
@@ -393,6 +399,52 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Vector3[] _sourceVelocities;
         private float[] _sourceScales; // Gravity scales for spawns, radii for hits.
 
+        private const int _COMPACT_CHARACTERS_PER_CHUNK = 4096; // About as long as a text chunk.
+
+        private float _exportTrimStart;
+        private float _exportTrimEnd;
+        private bool _exportTrimmed;
+        private string _exportId;
+        private string _compactText; // Base64, while exporting a compact recording.
+
+        /// <summary>Starts exporting the last recording to the log, cut to a time range unless it's the whole recording.</summary>
+        private bool ExportLastRecording_Internal(float trimStart, float trimEnd)
+        {
+            if (_isExporting || _isRecording || _frameCount == 0) return false;
+            _exportTrimStart = trimStart;
+            _exportTrimEnd = trimEnd;
+            _exportTrimmed = trimStart > _frameTimes[0] || trimEnd < _frameTimes[_frameCount - 1];
+            // The log puts a recording's chunks back together by its ID, so a trimmed export needs its own.
+            _exportId = _exportTrimmed ? _recordingId + "-trimmed" : _recordingId;
+            _compactText = null;
+            StartExport();
+            return true;
+        }
+
+        /// <summary>Starts exporting a compact recording to the log, one chunk a frame.</summary>
+        private bool ExportCompact_Internal(byte[] data, string recordingId)
+        {
+            if (_isExporting || data.Length == 0) return false;
+            _compactText = Convert.ToBase64String(data);
+            _exportId = recordingId;
+            _chunkTotal = (_compactText.Length + _COMPACT_CHARACTERS_PER_CHUNK - 1) / _COMPACT_CHARACTERS_PER_CHUNK;
+            _chunkIndex = 0;
+            _isExporting = true;
+            return true;
+        }
+
+        private void CompactExportStep()
+        {
+            int start = _chunkIndex * _COMPACT_CHARACTERS_PER_CHUNK;
+            string piece = _compactText.Substring(start, Mathf.Min(_COMPACT_CHARACTERS_PER_CHUNK, _compactText.Length - start));
+            _chunkIndex++;
+            Debug.Log(_LOG_TAG + _exportId + " " + _chunkIndex + "/" + _chunkTotal + " " + (_chunkIndex == 1 ? "JSTVC 1 " : "") + piece);
+            if (_chunkIndex < _chunkTotal) return;
+
+            _compactText = null;
+            _isExporting = false;
+        }
+
         private void StartExport()
         {
             _spawnTotal = 0;
@@ -410,6 +462,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 + 2 + _spawnTotal * 11 // SPAWNS
                 + 2 + _hitTotal * 5 // HITS
                 + 2 + _eventCount * 5 // EVENTS
+                + (_exportTrimmed ? 3 : 0) // TRIM
                 + 1; // END
 
             _chunkTotal = (tokenTotal + _TOKENS_PER_CHUNK - 1) / _TOKENS_PER_CHUNK;
@@ -476,6 +529,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 {
                     if (_exportIndex == _eventCount)
                     {
+                        if (_exportTrimmed)
+                        {
+                            AddToken("TRIM");
+                            AddToken(TV_Utils.Format(_exportTrimStart, "0.###"));
+                            AddToken(TV_Utils.Format(_exportTrimEnd, "0.###"));
+                        }
                         AddToken("END");
                         FinishExport();
                         return;
@@ -615,7 +674,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void FlushChunk()
         {
             _chunkIndex++;
-            Debug.Log(_LOG_TAG + _recordingId + " " + _chunkIndex + "/" + _chunkTotal + " " + string.Join(" ", _tokens));
+            Debug.Log(_LOG_TAG + _exportId + " " + _chunkIndex + "/" + _chunkTotal + " " + string.Join(" ", _tokens));
             _tokenCount = 0;
         }
 

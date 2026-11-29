@@ -13,6 +13,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public bool IsExporting => _isExporting;
 
+        /// <summary>How far the export to the log has got, from 0 to 1, for a progress bar. 1 while it isn't exporting.</summary>
+        [PublicAPI]
+        public float ExportProgress => _isExporting && _chunkTotal > 0 ? Mathf.Clamp01((float)_chunkIndex / _chunkTotal) : 1f;
+
         /// <summary>Whether a new recording can start now: not recording, exporting, or encoding the last one to share it.</summary>
         [PublicAPI]
         public bool CanStartRecording => !_isRecording && !_isExporting && !(compactWriter_Singleton && compactWriter_Singleton.IsEncoding);
@@ -24,9 +28,26 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void StartNewRecording() => StartNewRecording_Internal();
 
-        /// <summary>Stops recording and writes the recording to the log over the next frames.</summary>
+        /// <summary>Stops recording. It stays in memory until the next one starts, to preview, share or export.</summary>
         [PublicAPI]
         public void StopRecording() => StopRecording_Internal();
+
+        /// <summary>
+        /// Writes the last recording to the log over the next frames, for the converter to turn into a Tacview file. The
+        /// converter cuts it to the trim times, at full rate. Returns false while recording or exporting.
+        /// </summary>
+        /// <param name="trimStart">Seconds since the recording started. 0 for the start.</param>
+        /// <param name="trimEnd">Seconds since the recording started. Past the end for the end.</param>
+        [PublicAPI]
+        public bool ExportLastRecording(float trimStart, float trimEnd) => ExportLastRecording_Internal(trimStart, trimEnd);
+
+        /// <summary>
+        /// Writes a compact recording, such as the shared one, to the log over the next frames, one log line a frame.
+        /// Returns false while exporting.
+        /// </summary>
+        /// <param name="recordingId">Names the recording in the log, such as its start time as yyyyMMdd'T'HHmmss'Z'.</param>
+        [PublicAPI]
+        public bool ExportCompact(byte[] data, string recordingId) => ExportCompact_Internal(data, recordingId);
 
         /// <summary>Adds a vehicle that wasn't in the scene on build. It joins from the next recording on.</summary>
         [PublicAPI]

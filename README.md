@@ -71,7 +71,12 @@ In Tacview, pilots show up as pilot names, and the rest as TakenOff, Landed and 
 
 ## Exporting a recording
 
-When a recording stops, the recorder writes it to the VRChat log as `[JetSimTacview]` lines, a few at a time over the next couple of seconds. Wait until it's done before leaving the world.
+Exporting writes a recording to the VRChat log as `[JetSimTacview]` lines, a few at a time over the next couple of seconds. Wait until it's done before leaving the world. A recording isn't exported when it stops:
+
+* **Your own recording:** call `ExportLastRecording(trimStart, trimEnd)` on the `TV_Recorder`, or use the playback controls' export button in the preview. It's exported at full rate, and the converter cuts it to the trim times.
+* **A shared recording:** the playback controls' export button outside the preview exports the recording everyone is watching, in the compact format, so it's within a couple of metres of the original. `ExportCompact(data, recordingId)` exports any compact recording.
+
+Trimmed and shared exports get `-trimmed` and `-shared` after their file names, so they don't overwrite the full one.
 
 The converter turns those lines into a `.zip.acmi` file Tacview opens. Download `JetSimTacview-<version>.exe` from the [latest release](https://github.com/kat-software/JetSim-Tacview/releases/latest) and double-click it after you leave VRChat. It needs nothing else installed.
 

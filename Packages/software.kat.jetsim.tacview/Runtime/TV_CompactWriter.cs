@@ -142,6 +142,27 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [JetBrains.Annotations.PublicAPI]
         public bool IsEncoding => _phase != _PHASE_IDLE;
 
+        /// <summary>How far the encoding has got, from 0 to 1, for a progress bar. 1 while it isn't encoding.</summary>
+        [JetBrains.Annotations.PublicAPI]
+        public float Progress
+        {
+            get
+            {
+                if (_phase == _PHASE_IDLE || _phase == _PHASE_REST) return 1f;
+                int vehicles = recorder_Singleton.VehicleCount;
+                if (vehicles == 0) return 1f;
+
+                // Within a vehicle: quantizing about a tenth, picking frames about half, checking them most of the rest.
+                float count = _frameCount > 0 ? _frameCount : 1f;
+                float within;
+                if (_stage == _STAGE_QUANTIZE) within = 0.1f * _cursor / count;
+                else if (_stage == _STAGE_GREEDY) within = 0.1f + 0.5f * _cursor / count;
+                else if (_stage == _STAGE_VERIFY) within = 0.6f + 0.3f * (_keptCount > 1 ? (float)_cursor / (_keptCount - 1) : 1f);
+                else within = 0.9f + 0.1f * (_cursor + 1) / (_CHANNELS + 1);
+                return Mathf.Clamp01((_vehicle + within) / vehicles);
+            }
+        }
+
         /// <summary>The last finished encoding. Empty, never null, before the first.</summary>
         [JetBrains.Annotations.PublicAPI]
         public byte[] Encoded => _encoded;

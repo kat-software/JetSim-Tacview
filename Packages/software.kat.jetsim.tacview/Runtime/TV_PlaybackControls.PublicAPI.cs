@@ -55,6 +55,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public bool IsSharing => _sharing;
 
+        /// <summary>
+        /// Exports the preview's trimmed recording at full rate, or else the shared recording, to this client's log for the
+        /// converter. Works for anyone, locked or not, since it only writes the local log.
+        /// </summary>
+        [PublicAPI]
+        public void ExportToLog() => ExportToLog_Internal();
+
+        /// <summary>
+        /// What's in progress here, for a progress bar's label: getting a share ready, sending it, receiving one, loading
+        /// one, or exporting. An empty string when nothing is.
+        /// </summary>
+        [PublicAPI]
+        public string ProgressStage => GetProgressStage();
+
+        /// <summary>How far whatever is in progress has got, from 0 to 1. 1 when nothing is.</summary>
+        [PublicAPI]
+        public float Progress => ProgressValue();
+
         /// <summary>Shows the shared recording for everyone, paused at the start.</summary>
         [PublicAPI]
         public void Show() => Show_Internal();

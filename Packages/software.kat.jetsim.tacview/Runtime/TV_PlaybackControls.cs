@@ -78,6 +78,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("Says when the shared recording is on its way, or loading, or too long to send.")]
         [SerializeField] private TextMeshProUGUI statusText;
 
+        [Header("Export and progress")]
+        [Tooltip("Exports the preview, or the shared recording, to the log for the converter. Point its On Click at _ExportToLog.")]
+        [SerializeField] private Selectable exportButton;
+        [Tooltip("From 0 to 1: how far encoding, sending, receiving, loading or exporting has got. Not interactable.")]
+        [SerializeField] private Slider progressBar;
+        [Tooltip("Shown while something is in progress, such as the parent of the progress bar.")]
+        [SerializeField] private GameObject progressRoot;
+        [Tooltip("What's in progress, such as \"Sending\".")]
+        [SerializeField] private TextMeshProUGUI progressText;
+
         private const float _MIN_SPEED = 0.25f;
         private const float _MAX_SPEED = 8f;
         private const float _TICK_INTERVAL = 0.25f; // How often the time text and the drift check run while playing.
@@ -90,6 +100,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _previewing;
         private bool _sharing; // Encoding the preview to play it for everyone.
         private string _status = "";
+        private const float _PROGRESS_INTERVAL = 0.1f;
+        private VRCTweenHandle _progressTick;
         private VRCTweenHandle _tick;
         private VRCTweenHandle _timelineTween;
         private float _timelineFrom; // Where the timeline tween started and ends, as shares of the timeline.
@@ -320,6 +332,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _sharing = true;
             _status = "Getting the recording ready to send…";
             UpdateStatusUI();
+            StartProgress();
         }
 
         /// <remarks>Public due to TV_CompactWriter's listener event. Don't call this.</remarks>
@@ -345,7 +358,77 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _previewing = false;
             _loadedShareId = 0;
             Commit();
+            StartProgress();
         }
+
+        /// <summary>
+        /// Exports the preview's trimmed recording at full rate, or else the shared recording as it was sent, to the log
+        /// for the converter. It only writes this client's log, so it works for anyone, locked or not.
+        /// </summary>
+        private void ExportToLog_Internal()
+        {
+            bool started;
+            if (_previewing) started = recorder_Singleton.ExportLastRecording(player.TrimStart, player.TrimEnd);
+            else if (_syncedShown && share._IsDecoded(_syncedShareId))
+            {
+                string id = share._GetReader().StartUtc.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture) + "-shared";
+                started = recorder_Singleton.ExportCompact(share._GetDecodedData(), id);
+            }
+            else started = false;
+            if (started) StartProgress();
+        }
+
+        private bool CanExport() => !recorder_Singleton.IsExporting && (_previewing || (_syncedShown && share._IsDecoded(_syncedShareId)));
+
+        #endregion // PREVIEW
+
+        #region PROGRESS
+
+        /// <summary>What's in progress here, or an empty string: getting a share ready, sending it, receiving one, loading one, or exporting.</summary>
+        private string GetProgressStage()
+        {
+            if (_sharing) return "Getting it ready to send";
+            if (share.IsSending) return "Sending to everyone";
+            if (share.IsReceiving) return "Receiving the shared recording";
+            if (share.IsDecoding) return "Loading the shared recording";
+            if (recorder_Singleton.IsExporting) return "Exporting to the log";
+            return "";
+        }
+
+        private float ProgressValue()
+        {
+            if (_sharing) return compactWriter_Singleton.Progress;
+            if (share.IsSending) return share.SendProgress;
+            if (share.IsReceiving) return share.ReceiveProgress;
+            if (share.IsDecoding) return share.DecodeProgress;
+            if (recorder_Singleton.IsExporting) return recorder_Singleton.ExportProgress;
+            return 1f;
+        }
+
+        /// <summary>Updates the progress UI ten times a second while something is in progress.</summary>
+        private void StartProgress()
+        {
+            _progressTick.Kill();
+            _ProgressTick();
+        }
+
+        /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
+        public void _ProgressTick()
+        {
+            string stage = GetProgressStage();
+            if (progressRoot) progressRoot.SetActive(stage != "");
+            if (progressBar) progressBar.SetValueWithoutNotify(ProgressValue());
+            if (progressText) progressText.text = stage;
+            if (exportButton) exportButton.interactable = CanExport();
+            if (stage != "") _progressTick = VRCTween.DelayedCall(this, nameof(_ProgressTick), _PROGRESS_INTERVAL);
+        }
+
+        /// <remarks>Called by TV_SharedRecording when a chunk arrives.</remarks>
+        internal void _OnShareProgress() => StartProgress();
+
+        #endregion // PROGRESS
+
+        #region CALLBACKS
 
         /// <remarks>Called by TV_SharedRecording once a share has been decoded here.</remarks>
         internal void _OnShareDecoded() => ApplyState();
@@ -365,7 +448,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by TV_Recorder.</remarks>
         internal void _OnRecordingStopped() => UpdatePermissionUI();
 
-        #endregion // PREVIEW
+        #endregion // CALLBACKS
 
         #region STATE
 
@@ -520,6 +603,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (unlockedIndicator) unlockedIndicator.SetActive(!_syncedLocked);
             if (previewIndicator) previewIndicator.SetActive(_previewing);
             if (previewButton) previewButton.interactable = _previewing || CanPreview();
+            if (exportButton) exportButton.interactable = CanExport();
             UpdateStatusUI();
         }
 
@@ -615,6 +699,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _PlayForEveryone() => PlayForEveryone_Internal();
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _ExportToLog() => ExportToLog_Internal();
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _TogglePreview()
