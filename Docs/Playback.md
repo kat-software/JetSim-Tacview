@@ -66,7 +66,7 @@ Built (`TV_SharedRecording`, with `TV_RecordingChunk` children and a `TV_Compact
 - **Play for everyone:** `PlayForEveryone` (or a button on `_PlayForEveryone`) works only from the preview, for players who can use the controls. It encodes the trimmed preview over several frames, sends the chunks, closes the preview, and shows the share paused at the start. A recording too long for the chunks isn't sent; the status text says how big it is and asks to trim it.
 - **IDs:** a share's ID is the server time when it was sent, so it's new, and different from anyone else's sharing at the same time.
 - **Lock:** chunks refuse ownership requests the controls would refuse, so nobody can replace the shared recording while the controls are locked.
-- **Recording while encoding:** starting a recording cancels an encode in progress, since it writes over the arrays the writer reads.
+- **Recording while encoding:** the recorder won't start a new recording until the writer is done, since it would write over the arrays the writer reads and the share would be lost. `CanStartRecording` says when it can.
 - **Tested headless in ClientSim:** sharing a trimmed preview over 2 chunks, the sender decoding and showing it, a too-long recording not being sent, and a receiving client putting the chunks together, decoding and showing them. The synced arrays start empty. Two real clients, late joiners and the lock refusing a non-privileged player still need the VRChat client.
 
 ## Components (Runtime, flight-system agnostic)
@@ -142,7 +142,7 @@ The reference implementation is `Compact` in the converter. `TV_CompactWriter` (
 - **Cost, headless on Unity 6, the 10-minute dogfight of 4 jets:** 27.0 KB, the same as the C# writer. Encoding takes about 400 ms of Udon in all, spread over 2.1 s of frames; decoding about 140 ms, over 0.4 s. An hour of 16 jets would be about 10 s of encoding, so the slicing matters: in one go it would hit Udon's 10-second limit.
 - **Checked:** the Udon round trip stays within 2.37 m and 2.25° on the dogfight. The C# reader decodes the Udon writer's bytes to the same frames, 0 mm apart, with rotations within 0.06° (Unity's and .NET's slerps differ that much). The sliced and one-go versions give the same bytes and frames.
 - **Bullets and hits** are checked with ones put into a gunless bullet source by hand, including a repeat, since the harness has no guns.
-- **Recording while encoding:** a new recording writes over the arrays the writer reads, so sharing has to wait for the writer, or stop recording first.
+- **Recording while encoding:** the recorder won't start a new recording while the writer is encoding, so it never writes over the arrays the writer reads.
 
 ### Layout, version 1
 

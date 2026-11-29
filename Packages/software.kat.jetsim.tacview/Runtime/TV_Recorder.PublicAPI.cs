@@ -13,7 +13,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public bool IsExporting => _isExporting;
 
-        /// <summary>Starts recording every registered vehicle and bullet source. Does nothing while the last recording is still exporting.</summary>
+        /// <summary>Whether a new recording can start now: not recording, exporting, or encoding the last one to share it.</summary>
+        [PublicAPI]
+        public bool CanStartRecording => !_isRecording && !_isExporting && !(compactWriter_Singleton && compactWriter_Singleton.IsEncoding);
+
+        /// <summary>
+        /// Starts recording every registered vehicle and bullet source. Does nothing while the last recording is still
+        /// exporting, or still being encoded to play for everyone.
+        /// </summary>
         [PublicAPI]
         public void StartNewRecording() => StartNewRecording_Internal();
 

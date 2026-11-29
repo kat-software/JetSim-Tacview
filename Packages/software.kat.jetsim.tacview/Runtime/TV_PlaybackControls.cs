@@ -357,13 +357,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by TV_Recorder.</remarks>
         internal void _OnRecordingStarted()
         {
-            // A new recording writes over the arrays the writer reads.
-            if (_sharing)
-            {
-                compactWriter_Singleton.CancelEncode();
-                _sharing = false;
-                _status = "";
-            }
+            // The recorder doesn't start one while the writer is encoding, so a share in progress is never lost.
             ClosePreview_Internal();
             UpdatePermissionUI();
         }

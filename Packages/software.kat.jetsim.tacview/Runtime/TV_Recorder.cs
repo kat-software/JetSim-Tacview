@@ -23,6 +23,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField, HideInInspector, FindObjectsOfType] private TV_VehicleRecorder[] vehicleDescriptors;
         [SerializeField, HideInInspector, FindObjectsOfType] private TV_BulletSource[] bulletSources;
         [SerializeField, HideInInspector, FindObjectsOfType] private TV_PlaybackControls[] playbackControls;
+        [SerializeField, HideInInspector] private TV_CompactWriter compactWriter_Singleton; // Only in worlds that share recordings.
         [SerializeField, HideInInspector] private Transform[] vehicleTransforms;
 
         [RunOnBuild(1001)] // After field automation
@@ -129,6 +130,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void StartNewRecording_Internal()
         {
             if (_isExporting || _isRecording) return;
+            // A new recording would write over the arrays the writer is still reading, and the share would be lost.
+            if (compactWriter_Singleton && compactWriter_Singleton.IsEncoding) return;
 
             // Start may not have run yet, and vehicles may have been registered since.
             if (_allocatedVehicles != vehicleDescriptors.Length) AllocateFrames();
