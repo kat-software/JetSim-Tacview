@@ -38,16 +38,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float _tracerTime; // The clock when the tracers were last brought up to date.
         private bool _tracersStale; // A seek: start over instead of emitting as the clock goes.
 
-        // Getting the bullets ready: each run of them, from one bullet source, is sorted, then pairs of runs merge until
-        // there's one.
+        // Getting the bullets ready: they're sorted into runs, then pairs of runs merge until there's one. Bullets come
+        // nearly in spawn order until the next gun's or burst's, which starts a new run.
         private const float _PREPARE_MILLISECONDS = 1f; // On top of the replay itself.
         private const int _PREPARE_CHUNK = 16; // Bullets between clock checks.
+        private const int _MAX_SHIFT = 16; // How many places back a bullet moves within its run. Past that, it starts a new one.
         private System.Diagnostics.Stopwatch _prepareWatch;
         private bool _preparing;
         private int _prepared; // Bullets sorted within their runs.
         private int _run; // The run being sorted, or the left one of the pair being merged.
         private int _runCount;
-        private int[] _runStarts = new int[1]; // And where the last one ends.
+        private int[] _runStarts = new int[16]; // And where the last one ends.
         private int _mergeLeft;
         private int _mergeRight;
         private int _mergeOut;
@@ -61,13 +62,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             AllocateBullets(count);
 
             int offset = 0;
-            _runCount = 0;
-            if (_runStarts.Length < sources.Length + 1) _runStarts = new int[sources.Length + 1];
             foreach (TV_BulletSource source in sources)
             {
                 int n = source.SpawnCount;
-                if (n == 0) continue;
-                _runStarts[_runCount++] = offset;
                 System.Array.Copy(source.SpawnSampleTimes, 0, _bulletSampleTimes, offset, n);
                 System.Array.Copy(source.SpawnTimes, 0, _bulletSpawnTimes, offset, n);
                 System.Array.Copy(source.DeathTimes, 0, _bulletDeathTimes, offset, n);
@@ -76,7 +73,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 System.Array.Copy(source.SpawnGravityScales, 0, _bulletGravityScales, offset, n);
                 offset += n;
             }
-            _runStarts[_runCount] = count;
             _bulletCount = count;
             _bulletGravity = Physics.gravity;
         }
@@ -91,10 +87,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             System.Array.Copy(reader.BulletPositions, _bulletPositions, count);
             System.Array.Copy(reader.BulletVelocities, _bulletVelocities, count);
             System.Array.Copy(reader.BulletGravityScales, _bulletGravityScales, count);
-            if (_runStarts.Length < 2) _runStarts = new int[2];
-            _runCount = 1;
-            _runStarts[0] = 0;
-            _runStarts[1] = count;
             _bulletCount = count;
             _bulletGravity = reader.Gravity;
         }
@@ -119,7 +111,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!tracerPrefab) _bulletCount = 0;
             _longestBullet = 0f;
             _prepared = 0;
-            _run = 0;
+            _runCount = 1;
+            _runStarts[0] = 0;
             _preparing = _bulletCount > 0;
             _tracersStale = true;
             foreach (ParticleSystem system in _tracerSystems) system.Clear();
@@ -147,16 +140,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             } while (_prepareWatch.Elapsed.TotalMilliseconds < _PREPARE_MILLISECONDS);
         }
 
-        /// <summary>An insertion sort within each run, since a source's bullets come nearly in spawn order already.</summary>
+        /// <summary>An insertion sort within each run.</summary>
         private void SortChunk()
         {
             int[] order = _bulletOrder;
             int end = _prepared + _PREPARE_CHUNK < _bulletCount ? _prepared + _PREPARE_CHUNK : _bulletCount;
             for (int i = _prepared; i < end; i++)
             {
-                while (i >= _runStarts[_run + 1]) _run++;
-                int start = _runStarts[_run];
+                int start = _runStarts[_runCount - 1];
                 float spawn = _bulletSpawnTimes[i];
+                if (i - start >= _MAX_SHIFT && _bulletSpawnTimes[order[i - _MAX_SHIFT]] > spawn)
+                {
+                    start = i;
+                    StartRun(i);
+                }
                 int j = i;
                 while (j > start && _bulletSpawnTimes[order[j - 1]] > spawn)
                 {
@@ -169,8 +166,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             _prepared = end;
             if (_prepared < _bulletCount) return;
+            _runStarts[_runCount] = _bulletCount;
             _run = 0;
             StartMerge();
+        }
+
+        private void StartRun(int bullet)
+        {
+            if (_runCount + 1 >= _runStarts.Length) // With room for where the last one ends.
+            {
+                var grown = new int[_runStarts.Length * 2];
+                _runStarts.CopyTo(grown, 0);
+                _runStarts = grown;
+            }
+            _runStarts[_runCount++] = bullet;
         }
 
         /// <summary>Starts merging the pair of runs from _run on.</summary>
