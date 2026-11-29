@@ -133,6 +133,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (index < 0 || index >= _sendingTotal) return;
             _sent[index] = true;
+            if (index + 1 < _sendingTotal && !_sent[index + 1]) chunks[index + 1]._Serialize();
         }
 
         /// <summary>Whether a player may take the chunks over, which follows the controls' lock.</summary>
@@ -157,8 +158,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 int length = Mathf.Min(chunkBytes, data.Length - start);
                 var piece = new byte[length];
                 Array.Copy(data, start, piece, 0, length);
-                chunks[i]._Send(piece, shareId, i, total);
+                chunks[i]._Set(piece, shareId, i, total);
             }
+
+            // One chunk at a time: each sends the next once it's out, so a share doesn't clog the network by itself.
+            chunks[0]._Serialize();
 
             // Everyone plays the decoded bytes, so the sender does too.
             Decode(data, shareId);

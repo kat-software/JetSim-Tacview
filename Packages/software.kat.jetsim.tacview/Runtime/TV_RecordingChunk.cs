@@ -27,7 +27,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region PRIVATE FIELDS
 
-        private const float _RETRY_DELAY = 1f;
+        private const float _RETRY_DELAY = 1f; // After a serialization that failed.
+        private const float _CLOGGED_DELAY = 0.5f; // Between checks while the network is clogged.
         private VRCTweenHandle _retry;
 
         #endregion // PRIVATE FIELDS
@@ -51,8 +52,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         public override void OnDeserialization() => share._OnChunkReceived();
 
-        // The owner hears when its bytes have gone out, which is what sending progress counts. One that didn't go out,
-        // such as when the network is clogged, tries again a second later.
+        // The owner hears when its bytes have gone out, which is what sending progress counts, and what sends the next
+        // chunk. One that didn't go out tries again a second later.
         public override void OnPostSerialization(SerializationResult result)
         {
             if (result.success)
@@ -61,7 +62,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return;
             }
             _retry.Kill();
-            _retry = VRCTween.DelayedCall(this, nameof(_Retry), _RETRY_DELAY);
+            _retry = VRCTween.DelayedCall(this, nameof(_Serialize), _RETRY_DELAY);
         }
 
         // Locked controls lock the recording too, so nobody else can take a chunk over and replace it.
@@ -77,21 +78,28 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         internal int _GetIndex() => _syncedIndex;
         internal int _GetTotal() => _syncedTotal;
 
-        /// <summary>Takes ownership and sends one piece of a share.</summary>
-        internal void _Send(byte[] data, int shareId, int index, int total)
+        /// <summary>Takes ownership and holds one piece of a share, ready to send with _Serialize.</summary>
+        internal void _Set(byte[] data, int shareId, int index, int total)
         {
             if (!Networking.IsOwner(gameObject)) Networking.SetOwner(Networking.LocalPlayer, gameObject);
             _syncedData = data;
             _syncedShareId = shareId;
             _syncedIndex = index;
             _syncedTotal = total;
-            RequestSerialization();
         }
 
-        /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
-        public void _Retry()
+        /// <summary>Sends this chunk once the network isn't clogged, checking twice a second until then.</summary>
+        /// <remarks>Public due to VRCTween.DelayedCall. TV_SharedRecording calls it to send the next chunk.</remarks>
+        public void _Serialize()
         {
-            if (Networking.IsOwner(gameObject)) RequestSerialization();
+            _retry.Kill();
+            if (!Networking.IsOwner(gameObject)) return;
+            if (Networking.IsClogged)
+            {
+                _retry = VRCTween.DelayedCall(this, nameof(_Serialize), _CLOGGED_DELAY);
+                return;
+            }
+            RequestSerialization();
         }
 
         #endregion // SHARE
