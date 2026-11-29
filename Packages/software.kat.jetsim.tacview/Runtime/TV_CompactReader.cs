@@ -136,8 +136,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         // Where the reading has got to: the section, the field within it, and the value within the field.
         private const float _STEP_MILLISECONDS = 2f;
-        private const int _CHUNK = 128; // Values between clock checks.
+        private const int _CHUNK = 64; // Values between clock checks.
+        private const int _NOSE_CHUNK = 16; // Nose steps take longer than a value.
+        private const int _EVENT_CHUNK = 4;
         private const int _SEGMENTS_PER_CHECK = 8;
+        private const int _FRAMES_PER_CALL = 32; // Frames to rebuild at once. A parked vehicle's segment can be a whole recording.
+        private const int _TRACK_FIELDS = 9; // What StepTrack reads, then a vehicle's kept flags and the frames before the first.
         private const int _SECTION_TIMES = 0;
         private const int _SECTION_VEHICLES = 1;
         private const int _SECTION_BULLETS = 2;
@@ -147,7 +151,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _SECTION_DONE = 6;
         private const int _SECTION_BURSTS = 7; // Instead of bullets and hits.
         private const int _SECTION_LEVELS = 8; // Health and fuel.
-        private const int _BURST_CHUNK = 16;
+        private const int _SECTION_TABLES = 9; // Before the times, for Huffman.
+        private const int _BURST_CHUNK = 4;
         private const int _BULLET_CHUNK = 16; // Bullets to make up between clock checks.
         private System.Diagnostics.Stopwatch _watch;
         private bool _decoding;
@@ -156,6 +161,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _cursor;
         private int _vehicle;
         private int _segment; // While rebuilding a vehicle's frames, the kept frame it's got to.
+        private int _filled; // Frames after it that are already rebuilt.
+        private int[] _codeLengths = new int[33];
         private UdonSharpBehaviour _listener;
         private string _doneEvent;
 
@@ -353,7 +360,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             get
             {
                 if (!_decoding) return 1f;
-                if (_section == _SECTION_TIMES) return 0f;
+                if (_section == _SECTION_TIMES || _section == _SECTION_TABLES) return 0f;
                 if (_section > _SECTION_VEHICLES || _vehicleCount == 0) return 0.95f;
                 float within = _segment < 0 ? 0f : 0.5f + 0.5f * (_keptCount > 1 ? (float)_segment / (_keptCount - 1) : 1f);
                 return 0.95f * Mathf.Clamp01((_vehicle + within) / _vehicleCount);
@@ -416,11 +423,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             else StartRange();
             if (_failed) return false;
 
-            _section = _SECTION_TIMES;
-            _field = -1;
-            _cursor = 0;
+            NextSection(_huffman ? _SECTION_TABLES : _SECTION_TIMES);
             _vehicle = 0;
-            _segment = -1;
             _frameCount = 0;
             _bulletCount = 0;
             _hitCount = 0;
@@ -495,6 +499,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 else if (_section == _SECTION_BURSTS) StepBursts();
                 else if (_section == _SECTION_LEVELS) StepLevels();
                 else if (_section == _SECTION_EVENTS) StepEvents();
+                else if (_section == _SECTION_TABLES) StepTables();
                 else StepWeapons();
                 if (_failed)
                 {
@@ -557,6 +562,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _field = -1;
             _cursor = 0;
             _segment = -1;
+            _filled = 0;
         }
 
         #endregion // DECODING
@@ -564,8 +570,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region TRACKS
 
         /// <summary>
-        /// One piece of the current vehicle: its kept frames, then a chunk of one channel's values, then a few segments of
-        /// rebuilt frames.
+        /// One piece of the current vehicle: its kept frames, then a chunk of one channel's values, then which frames were
+        /// kept, then a few segments of rebuilt frames.
         /// </summary>
         private void StepVehicle()
         {
@@ -574,24 +580,38 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 for (int i = 0; i < _SEGMENTS_PER_CHECK && _segment >= 0; i++) RebuildSegment();
                 return;
             }
-            if (StepTrack(_frameCount, _KEPT_GAP, _YAW, _SPEED, _POSITION_X, true)) return;
-            if (_failed) return;
-
-            int n = _vehicleCount;
             int keptCount = _keptCount;
-            if (keptCount == 0)
+            if (_field < _TRACK_FIELDS)
             {
+                if (StepTrack(_frameCount, _KEPT_GAP, _YAW, _SPEED, _POSITION_X, true) || _failed) return;
+                if (_keptCount > 0) return;
                 if (_frameCount > 0) _failed = true;
                 NextVehicle();
                 return;
             }
-            for (int k = 0; k < keptCount; k++) _frameKept[_kept[k] * n + _vehicle] = true;
+
+            int n = _vehicleCount;
+            if (_field == _TRACK_FIELDS)
+            {
+                int end = ChunkEnd(keptCount);
+                for (int k = _cursor; k < end; k++) _frameKept[_kept[k] * n + _vehicle] = true;
+                _cursor = end;
+                if (_cursor < keptCount) return;
+                _cursor = 0;
+                _field++;
+                return;
+            }
+
             Vector3 position = KeptPosition(0);
             Quaternion rotation = KeptRotation(0);
             float speed = _channels[6][0] * _SPEED_UNIT;
-            int first = _kept[0];
-            for (int f = 0; f <= first; f++) SetFrame(f * n + _vehicle, position, rotation, speed);
+            int frames = _kept[0] + 1;
+            int stop = ChunkEnd(frames);
+            for (int f = _cursor; f < stop; f++) SetFrame(f * n + _vehicle, position, rotation, speed);
+            _cursor = stop;
+            if (_cursor < frames) return;
             _segment = 0;
+            _filled = 0;
         }
 
         private void NextVehicle()
@@ -636,8 +656,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             int count = _keptCount;
-            int end = ChunkEnd(count);
             int field = _field;
+            int end = field == 5 && hasSpeed ? (_cursor + _NOSE_CHUNK < count ? _cursor + _NOSE_CHUNK : count) : ChunkEnd(count);
             if (field == 0)
             {
                 // Gaps between kept frames.
@@ -728,7 +748,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>
         /// Rebuilds the frames after kept frame k up to the next kept one, the way TV_Player plays a frame pair: a Hermite
         /// curve with Catmull-Rom tangents from the kept frames on either side, a slerp between rotations, and a straight
-        /// line for speed. After the last kept frame, the frames hold, and the next vehicle is up.
+        /// line for speed. After the last kept frame, the frames hold, and the next vehicle is up. Does a few frames at a
+        /// time, so a long segment takes several calls.
         /// </summary>
         private void RebuildSegment()
         {
@@ -743,8 +764,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Vector3 lastPosition = KeptPosition(last);
                 Quaternion lastRotation = KeptRotation(last);
                 float lastSpeed = speeds[last] * _SPEED_UNIT;
-                for (int f = _kept[last] + 1; f < _frameCount; f++) SetFrame(f * n + vehicle, lastPosition, lastRotation, lastSpeed);
-                NextVehicle();
+                int from = _kept[last] + 1 + _filled;
+                int to = from + _FRAMES_PER_CALL < _frameCount ? from + _FRAMES_PER_CALL : _frameCount;
+                for (int f = from; f < to; f++) SetFrame(f * n + vehicle, lastPosition, lastRotation, lastSpeed);
+                _filled += _FRAMES_PER_CALL;
+                if (to >= _frameCount) NextVehicle();
                 return;
             }
 
@@ -763,13 +787,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Quaternion q1 = KeptRotation(k + 1);
             float speed0 = speeds[k] * _SPEED_UNIT;
             float speed1 = speeds[k + 1] * _SPEED_UNIT;
-            for (int f = f0 + 1; f < f1; f++)
+            int start = f0 + 1 + _filled;
+            int end = start + _FRAMES_PER_CALL < f1 ? start + _FRAMES_PER_CALL : f1;
+            for (int f = start; f < end; f++)
             {
                 float s = length > 0f ? (_times[f] - t0) / length : 0f;
                 SetFrame(f * n + vehicle, Hermite(p0, p1, m0, m1, s), Quaternion.Slerp(q0, q1, s), speed0 + (speed1 - speed0) * s);
             }
+            if (end < f1)
+            {
+                _filled += _FRAMES_PER_CALL;
+                return;
+            }
             SetFrame(f1 * n + vehicle, p1, q1, speed1);
             _segment++;
+            _filled = 0;
         }
 
         private Vector3 KeptPosition(int k) => new Vector3(_channels[0][k], _channels[1][k], _channels[2][k]);
@@ -935,7 +967,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             int n = _eventCount;
-            int end = _cursor + 16 < n ? _cursor + 16 : n;
+            int end = _cursor + _EVENT_CHUNK < n ? _cursor + _EVENT_CHUNK : n;
             for (int i = _cursor; i < end; i++)
             {
                 _eventTime += ReadValue(_EVENT_TIME);
@@ -1460,19 +1492,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _totals = new uint[_CONTEXTS];
                 _probs = new uint[_CONTEXTS * 33 * _ADAPTIVE_BITS];
             }
-            for (int i = 0; i < frequencyCount; i++) _frequencies[i] = 1u;
-            for (int i = 0; i < _CONTEXTS; i++) _totals[i] = 33u;
-            int probCount = _probs.Length;
-            for (int i = 0; i < probCount; i++) _probs[i] = 1024u;
+            Fill(_frequencies, 1u);
+            Fill(_totals, 33u);
+            Fill(_probs, 1024u);
             _range = 0xFFFFFFFF;
             _code = 0u;
             for (int i = 0; i < 5; i++) _code = (_code << 8) | _payload[_in++];
         }
 
-        /// <summary>
-        /// Reads the Huffman tables: per context, whether it's used, its highest bit length, and each length's code length.
-        /// Then builds the canonical decoding and a lookup for codes of up to 9 bits.
-        /// </summary>
+        /// <summary>Sets every value by copying twice as many each time, since a loop over them takes milliseconds.</summary>
+        private static void Fill(uint[] values, uint value)
+        {
+            int count = values.Length;
+            values[0] = value;
+            for (int filled = 1; filled < count; filled *= 2)
+                Array.Copy(values, 0, values, filled, filled < count - filled ? filled : count - filled);
+        }
+
         private void StartHuffman()
         {
             _bits = 0;
@@ -1486,56 +1522,77 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _symbols = new int[_CONTEXTS * 33];
                 _hasTable = new bool[_CONTEXTS];
             }
-            for (int c = 0; c < _CONTEXTS; c++) _hasTable[c] = false;
-            var lengths = new int[33];
-            int contexts = _contexts;
-            for (int c = 0; c < contexts; c++)
+            Array.Clear(_hasTable, 0, _CONTEXTS);
+        }
+
+        /// <summary>
+        /// Reads the next context's Huffman table: whether it's used, its highest bit length, and each length's code length.
+        /// Then builds the canonical decoding and a lookup for codes of up to 9 bits.
+        /// </summary>
+        private void StepTables()
+        {
+            int c = _cursor;
+            if (c >= _contexts)
             {
-                _hasTable[c] = PayloadBits(1) == 1u;
-                if (!_hasTable[c]) continue;
-                int highest = (int)PayloadBits(6);
-                if (highest > 32)
-                {
-                    _failed = true;
-                    return;
-                }
-                for (int s = 0; s < 33; s++) lengths[s] = s <= highest ? (int)PayloadBits(4) : 0;
+                NextSection(_SECTION_TIMES);
+                return;
+            }
+            _cursor++;
+            bool used = PayloadBits(1) == 1u;
+            _hasTable[c] = used;
+            if (!used) return;
+            int highest = (int)PayloadBits(6);
+            if (highest > 32)
+            {
+                _failed = true;
+                return;
+            }
 
-                int lengthBase = c * (_MAX_CODE + 1);
-                for (int l = 0; l <= _MAX_CODE; l++) _lengthCounts[lengthBase + l] = 0;
-                for (int s = 0; s < 33; s++) if (lengths[s] > 0) _lengthCounts[lengthBase + lengths[s]]++;
-                int code = 0;
-                int index = 0;
-                for (int l = 1; l <= _MAX_CODE; l++)
-                {
-                    code = (code + _lengthCounts[lengthBase + l - 1]) << 1;
-                    _firstCodes[lengthBase + l] = code;
-                    _firstIndices[lengthBase + l] = index;
-                    index += _lengthCounts[lengthBase + l];
-                }
+            int lengthBase = c * (_MAX_CODE + 1);
+            Array.Clear(_lengthCounts, lengthBase, _MAX_CODE + 1);
+            int[] lengths = _codeLengths;
+            Array.Clear(lengths, 0, 33);
+            for (int s = 0; s <= highest; s++)
+            {
+                int length = (int)PayloadBits(4);
+                if (length == 0) continue;
+                lengths[s] = length;
+                _lengthCounts[lengthBase + length]++;
+            }
+            int code = 0;
+            int index = 0;
+            for (int l = 1; l <= _MAX_CODE; l++)
+            {
+                code = (code + _lengthCounts[lengthBase + l - 1]) << 1;
+                _firstCodes[lengthBase + l] = code;
+                _firstIndices[lengthBase + l] = index;
+                index += _lengthCounts[lengthBase + l];
+            }
 
-                // Symbols in canonical order, and the lookup: each short code, read lowest bit first, fills every entry
-                // that starts with it.
-                int lookupBase = c * _LOOKUP;
-                for (int i = 0; i < _LOOKUP; i++) _lookup[lookupBase + i] = 0;
-                int next = 0;
-                for (int l = 1; l <= _MAX_CODE; l++)
+            // Symbols in canonical order, and the lookup: each short code, read lowest bit first, fills every entry that
+            // starts with it.
+            int lookupBase = c * _LOOKUP;
+            Array.Clear(_lookup, lookupBase, _LOOKUP);
+            int next = c * 33;
+            for (int l = 1; l <= _MAX_CODE; l++)
+            {
+                if (_lengthCounts[lengthBase + l] == 0) continue;
+                int lengthCode = _firstCodes[lengthBase + l];
+                for (int s = 0; s <= highest; s++)
                 {
-                    int lengthCode = _firstCodes[lengthBase + l];
-                    for (int s = 0; s < 33; s++)
+                    if (lengths[s] != l) continue;
+                    _symbols[next] = s;
+                    next++;
+                    if (l <= _LOOKUP_BITS)
                     {
-                        if (lengths[s] != l) continue;
-                        _symbols[c * 33 + next] = s;
-                        next++;
-                        if (l <= _LOOKUP_BITS)
-                        {
-                            int reversed = 0;
-                            for (int b = 0; b < l; b++) reversed |= ((lengthCode >> b) & 1) << (l - 1 - b);
-                            int fill = 1 << (_LOOKUP_BITS - l);
-                            for (int high = 0; high < fill; high++) _lookup[lookupBase + (reversed | (high << l))] = s | (l << 6);
-                        }
-                        lengthCode++;
+                        int reversed = 0;
+                        for (int b = 0; b < l; b++) reversed |= ((lengthCode >> b) & 1) << (l - 1 - b);
+                        int step = 1 << l;
+                        int entry = s | (l << 6);
+                        int end = lookupBase + _LOOKUP;
+                        for (int i = lookupBase + reversed; i < end; i += step) _lookup[i] = entry;
                     }
+                    lengthCode++;
                 }
             }
         }
@@ -1759,9 +1816,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             int length = UInt();
             if (_failed || length > _data.Length) return "";
-            var utf8 = new byte[length];
-            for (int i = 0; i < length; i++) utf8[i] = (byte)Bits(8);
-            return System.Text.Encoding.UTF8.GetString(utf8);
+            // Everything in the header is whole bytes, so none are left over in the bits.
+            if (length < 0 || _position + length > _data.Length)
+            {
+                _failed = true;
+                return "";
+            }
+            string text = System.Text.Encoding.UTF8.GetString(_data, _position, length);
+            _position += length;
+            return text;
         }
 
         #endregion // HEADER BITS
