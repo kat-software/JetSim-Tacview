@@ -8,22 +8,22 @@ using VRRefAssist;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
-    /// A save slot for one recording in a player object, so it persists in player object storage. Put it on an object in
-    /// your VRCPlayerObject prefab, with a VRCEnablePersistence on the same object. Add more for more slots.
+    /// Saved recordings in a player object, so they persist in player object storage. Put one on an object in your
+    /// VRCPlayerObject prefab, with a VRCEnablePersistence on the same object.
     /// </summary>
     /// <remarks>
-    /// Each player gets their own copy, owned by them. Every copy keeps the scene copy's reference to TV_SavedRecordings,
-    /// and registers itself there once its owner's data has loaded, so nothing has to search the player objects.
+    /// Holds all of a player's recordings that go in player object storage, as one list. Each player gets their own copy,
+    /// owned by them. Every copy keeps the scene copy's reference to TV_SavedRecordings, and registers itself there once its
+    /// owner's data has loaded, so nothing has to search the player objects.
     /// </remarks>
-    [AddComponentMenu("KatSoftware/JetSim/Tacview/Recording Slot")]
+    [AddComponentMenu("KatSoftware/JetSim/Tacview/Recording Store")]
+    [DisallowMultipleComponent]
     [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
-    public class TV_RecordingSlot : UdonSharpBehaviour
+    public class TV_RecordingStore : UdonSharpBehaviour
     {
         #region VRRefAssist
 
         [SerializeField, HideInInspector] private TV_SavedRecordings savedRecordings_Singleton;
-        /// <summary>Which of the player object slots this is, in hierarchy order. Set on build.</summary>
-        [SerializeField, HideInInspector] private int slotIndex;
 
         #endregion // VRRefAssist
 
@@ -38,7 +38,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region SYNCED FIELDS
 
-        /// <remarks>UdonSynced. A compact recording, or empty for a free slot. Never null: a null synced array fails to sync.</remarks>
+        /// <remarks>UdonSynced. The list of recordings, or empty for none. Never null: a null synced array fails to sync.</remarks>
         [UdonSynced] private byte[] _syncedData = new byte[0];
 
         #endregion // SYNCED FIELDS
@@ -52,10 +52,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (!Networking.IsOwner(player, gameObject)) return;
             _restored = true;
-            savedRecordings_Singleton._RegisterSlot(this, player.playerId, slotIndex);
+            savedRecordings_Singleton._RegisterStore(this, player.playerId);
         }
 
-        public override void OnDeserialization() => savedRecordings_Singleton._OnSlotsChanged();
+        public override void OnDeserialization() => savedRecordings_Singleton._OnStoreChanged();
 
         public override void OnPostSerialization(SerializationResult result)
         {
@@ -66,13 +66,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #endregion // NETWORKING OVERRIDES
 
-        #region SLOT
+        #region STORE
 
         // Methods, not internal properties: U# can miss exporting another behaviour's internal property getters.
         internal byte[] _GetData() => _syncedData;
         internal bool _IsRestored() => _restored;
 
-        /// <summary>Holds a recording, or an empty array to free the slot, and sends it once the network isn't clogged.</summary>
+        /// <summary>Holds the list, and sends it once the network isn't clogged.</summary>
         /// <returns>False if this isn't the local player's copy, or their data hasn't loaded yet, which would write over it.</returns>
         internal bool _Write(byte[] data)
         {
@@ -82,7 +82,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return true;
         }
 
-        /// <summary>Sends the slot once the network isn't clogged, checking twice a second until then.</summary>
+        /// <summary>Sends the list once the network isn't clogged, checking twice a second until then.</summary>
         /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
         public void _Serialize()
         {
@@ -96,6 +96,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             RequestSerialization();
         }
 
-        #endregion // SLOT
+        #endregion // STORE
     }
 }

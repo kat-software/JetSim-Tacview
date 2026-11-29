@@ -490,6 +490,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by TV_SavedRecordings.</remarks>
         internal void _OpenDecodedPreview(TV_CompactReader reader, byte[] data) => OpenDecodedPreview(reader, data);
 
+        /// <summary>Whether the preview shows a recording this reader decoded.</summary>
+        /// <remarks>Called by TV_SavedRecordings.</remarks>
+        internal bool _IsPreviewingFrom(TV_CompactReader reader) => _previewing && _previewSaved && _previewReader == reader;
+
         #endregion // TABLE ENCODING
 
         #region PROGRESS

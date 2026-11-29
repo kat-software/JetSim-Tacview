@@ -13,10 +13,10 @@ This is the plan, not the build. Things to check before building on them are und
 | Who controls | Like ProTV's lock: unlocked, anyone can; locked, only the instance owner, the master and an allow list |
 | Recording | Entirely local. Nothing about starting or stopping a recording is synced |
 | After recording | The recorder previews it on the table, just for them, and can trim it |
-| Sharing | From the preview, the recorder plays it for everyone. That sends the trimmed recording over the network and needs no save slot |
+| Sharing | From the preview, the recorder plays it for everyone. That sends the trimmed recording over the network and saves nothing |
 | Export | A button exports the recording on the table to the log for the converter |
-| Saving | A separate flow saves a recording to a persistence slot, in the compact format |
-| Older recordings | Loaded from a save slot or a VRCUrl |
+| Saving | A separate flow saves recordings to a list in persistence, in the compact format |
+| Older recordings | Loaded from the saved list or a VRCUrl |
 | Storage | Saved recordings may use up to a set budget across player data and player objects (100,000 bytes each), 50 KB of player data by default |
 
 ## What we already have
@@ -41,8 +41,8 @@ Recording stays on the recorder's own client, and nothing is synced until they c
 1. **Record:** start and stop are local. Nobody else's client records anything.
 2. **Preview:** when the recording stops, the recorder can open it on the table. The preview is local: its controls aren't synced, and nobody else sees it. A shared replay keeps running for everyone else. When the recorder leaves the preview, their table goes back to the shared replay at the synced time.
 3. **Trim:** in the preview, start and end handles on the timeline set the part to keep. Trimming in the preview only moves the handles; nothing is re-encoded until the recording is shared, exported or saved.
-4. **Play for everyone:** sends the trimmed recording to everyone and shows it on the table with the synced controls. It needs control permission, since it replaces what everyone sees. It uses no save slot (see "Sending a recording").
-5. **Export or save:** from the preview, or from the shared replay, a button exports to the log and a separate flow saves to a slot.
+4. **Play for everyone:** sends the trimmed recording to everyone and shows it on the table with the synced controls. It needs control permission, since it replaces what everyone sees. It saves nothing (see "Sending a recording").
+5. **Export or save:** from the preview, or from the shared replay, a button exports to the log and a separate flow saves it to the list.
 
 If a player has no recording to show, the table says so instead of showing an empty map.
 
@@ -50,7 +50,7 @@ If a player has no recording to show, the table says so instead of showing an em
 
 Playing for everyone sends the trimmed recording, compact-encoded, through a synced `byte[]`:
 
-- **Never null:** every synced array, here and in the player object slots, starts as an empty array (`new byte[0]`), and clearing one assigns an empty array. A synced array that's null fails to sync. A headless check confirms each one is non-null after Start.
+- **Never null:** every synced array, here and in the player object store, starts as an empty array (`new byte[0]`), and clearing one assigns an empty array. A synced array that's null fails to sync. A headless check confirms each one is non-null after Start.
 
 - **The sender:** takes ownership of a manual-sync sharing behaviour, sets the bytes and a share counter, and serializes once. The calculator's "Time Estimation" tab measured one serialization arriving at about 8 KB a second: under 5 KB in 0.1 to 0.5 s, 23 KB in about 2.5 s, so 27 KB (10 minutes of 4 jets) in about 3.4 s, 76 KB in about 9.5 s. So the table shows that it's sending.
 - **Everyone else:** decodes the bytes in `OnDeserialization` when the counter changes, over several frames, then follows the synced clock. Until it's decoded, their table says it's loading.
@@ -278,9 +278,9 @@ Saving is its own flow on the table, separate from sharing and exporting. It's f
 From [VRChat's persistence docs](https://creators.vrchat.com/worlds/udon/persistence/):
 
 - Each world gets 100 KB of player data and a separate 100 KB of player object data per player, so 200 KB in all. HappyRobot's calculator puts each limit at 100,000 bytes, so the budget checks use that.
-- Player data stores a `byte[]` with `SetBytes`. Player objects persist the synced variables of their persistent behaviours, so a slot there is a synced `byte[]` on a behaviour in the player object. Both can hold recording slots. Like every synced array, a player object slot starts as an empty array, never null, or it fails to sync. The limit counts VRChat's compressed size, and a save that would go over it fails with a logged error.
+- Player data stores a `byte[]` with `SetBytes`. Player objects persist the synced variables of their persistent behaviours, so recordings there are a synced `byte[]` on a behaviour in the player object. Both can hold recordings. Like every synced array, the player object's starts as an empty array, never null, or it fails to sync. The limit counts VRChat's compressed size, and a save that would go over it fails with a logged error.
 - Player data stores `byte[]` directly with `SetBytes`, so recordings need no base64 there.
-- Keys can never be deleted. Use a fixed set of slot keys, such as `JetSimTacview-Recording-0` to `-3`, and overwrite the oldest.
+- Keys can never be deleted, so all of a player's recordings go in one key, as a list (see "Built" below).
 - Setting any key sends the player's whole player data to everyone in the instance. Save once when a recording stops, never during it.
 - Player data is readable by everyone in the instance, so a late joiner receives the recorder's saved recordings without a separate download.
 - Only the local player can write their own data, so whoever recorded the session saves it. It has to be saved before they leave, since `OnPlayerLeft` is too late.
@@ -290,7 +290,7 @@ From [VRChat's persistence docs](https://creators.vrchat.com/worlds/udon/persist
 
 Both stores are shared with everything else the world saves, so the world creator sets how much of each recordings may use:
 
-- **`maxPlayerDataBytes`** and **`maxPlayerObjectBytes`** on the component that saves recordings, 50 KB (51,200 bytes) and 0 by default. A build check fails if either is above 100,000 bytes. A world that saves nothing else can give recordings up to 200,000 bytes across the two.
+- **`maxPlayerDataBytes`** and **`maxPlayerObjectBytes`** on the component that saves recordings, 50,000 bytes and 0 by default. A build check fails if either is above 100,000 bytes. A world that saves nothing else can give recordings up to 200,000 bytes across the two.
 - Recordings are saved only while the bytes of every saved slot together fit in the budget. The format's size is known before saving, so the check needs no round trip to VRChat.
 - When a recording doesn't fit, the save panel shows its size and the space left, and offers to trim it or to overwrite older recordings.
 - Overwriting a slot with an empty array frees its space, since keys can't be deleted. Never write null.
@@ -321,18 +321,19 @@ Any player can copy a recording into their own storage:
 
 ### Built
 
-`TV_SavedRecordings`, with a `TV_CompactReader` on the same object, and `TV_RecordingSlot`s in the player object prefab:
+`TV_SavedRecordings`, with a `TV_CompactReader` on the same object, and a `TV_RecordingStore` in the player object prefab:
 
-- **Slots:** `playerDataSlots` keys in player data (`JetSimTacview-Recording-0` and on), then one slot per `TV_RecordingSlot`. A slot holds the compact bytes and nothing else: version 2's header has who recorded it, when, and how long it is, so the list reads the header alone (`Peek`) and decodes nothing.
-- **Finding player object slots:** nothing searches the player objects. Every player's copy of a `TV_RecordingSlot` keeps the scene copy's VRRefAssist reference to `TV_SavedRecordings`, and registers itself, with its owner and its slot number from the build, once its owner's data has loaded. A player leaving takes their entries with them. This is how JetSim-FloatingOrigin's player stations reach the manager.
-- **Budget:** `maxPlayerDataBytes` (51,200) and `maxPlayerObjectBytes` (0), each counting the recordings' bytes in that store. A save that doesn't fit isn't written, and the status says how big it is and how much is free, and to trim it or clear another slot. With no player object budget there are no player object slots.
+- **A list, not slots:** each store holds one array, since player data keys can't be deleted: `JSTL`, a version byte, then for each recording its length as 4 bytes and its compact bytes. Player data keeps it under `JetSimTacview-Recordings`; the player object keeps it in the store's one synced array. Version 2's header has who recorded each recording, when, and how long it is, so the list reads each header in place (`PeekAt`) and decodes nothing. The list shows both stores together, newest first.
+- **Finding the player object store:** nothing searches the player objects. Every player's copy of the `TV_RecordingStore` keeps the scene copy's VRRefAssist reference to `TV_SavedRecordings`, and registers itself once its owner's data has loaded. A player leaving takes their entry with them. This is how JetSim-FloatingOrigin's player stations reach the manager.
+- **Budget:** `maxPlayerDataBytes` (50,000) and `maxPlayerObjectBytes` (0), each counting that store's array, with 9 bytes of bookkeeping for the first recording and 4 for each after. The UI shows the two together. A save goes to player data while it fits, then to the player object; one that fits in neither isn't written, and the status says how big it is and the most room left.
 - **Saving** takes what's on the table, through the controls' table encode, which sharing and exporting use too: your own preview is encoded at its trim; a saved one in the preview is used as it is if it isn't trimmed, or encoded from its reader if it is; the shared recording is used as it was sent.
-- **Loading** a slot, yours or anyone's, decodes it and opens it in the preview. From there it can be trimmed, played for everyone, exported (with `-saved`), or saved again. A new recording doesn't close a saved preview, since it doesn't read the recorder's arrays.
-- **Trimming a saved one** is loading it, trimming it and saving it. `TV_CompactWriter.StartEncodeDecoded` encodes a decoded recording: each vehicle keeps the frames the reader kept, and the check pass adds only frames the cut moved past the tolerance, near the new ends.
-- **Copying** writes another player's slot bytes to your first free slot, byte for byte, so it costs what the original does.
-- **Writes:** player data with `SetBytes`, an empty array to clear, since keys can't be deleted. A player object slot waits while the network is clogged before it serializes, and tries again a second after a failed serialization, like the chunks. Nothing is written before the local player's data has loaded.
-- **Build checks:** each budget from 0 to 100,000 bytes, each slot in a `VRCPlayerObject` with a `VRCEnablePersistence` on its own object, the controls set, and slots present if there's a player object budget. The build numbers the slots in hierarchy order.
-- **Tested headless in ClientSim,** with 2 player data slots in 30,000 bytes and 1 player object slot in 25,000: the 10-minute recording of 4 jets (20.8 KB) saves to player data byte for byte, a second copy is refused as over budget with 9.2 KB free, and it fits in the player object slot. Peeking, loading into the preview, clearing, copying, saving the shared recording, and playing an untrimmed saved one for everyone without encoding all work. Trimming the saved one to 1 to 3 minutes gives 3.0 KB; it keeps 355 frames where the recording had 349 in that range, 6 of them new, and stays within 2.12 m of the original, so the error didn't add up. The build refuses a slot without persistence and a budget over 100,000.
+- **Loading** a recording, yours or anyone's, decodes it and opens it in the preview. From there it can be trimmed, played for everyone, exported (with `-saved`), or saved again. A new recording doesn't close a saved preview, since it doesn't read the recorder's arrays.
+- **Replacing:** a recording of your own loaded into the preview can be saved over the one it came from, after a confirmation. `TV_CompactWriter.StartEncodeDecoded` encodes a decoded recording: each vehicle keeps the frames the reader kept, and the check pass adds only frames the cut moved past the tolerance, near the new ends.
+- **Deleting** asks first too, naming the recording. Without a confirmation window in the scene, both go ahead straight away.
+- **Copying** adds another player's recording to your list, byte for byte, so it costs what the original does.
+- **Writes:** player data with `SetBytes`; an empty list is an empty array. The player object store waits while the network is clogged before it serializes, and tries again a second after a failed serialization, like the chunks. Nothing is written before the local player's data has loaded.
+- **Build checks:** each budget from 0 to 100,000 bytes, at most one store, in a `VRCPlayerObject` with a `VRCEnablePersistence` on its own object, the controls set, and a store present if there's a player object budget.
+- **Tested headless in ClientSim,** with 30,000 bytes of player data and 25,000 of player object data: the 10-minute recording of 4 jets (20.8 KB) saves to player data byte for byte, a second copy goes to the player object, and a third is refused. The list reads who recorded each and how long it is. Loading, replacing with a trimmed version, deleting, copying, saving the shared recording, and playing an untrimmed saved one for everyone without encoding all work. Trimming the saved one to 1 to 3 minutes gives 3.0 KB; it keeps 355 frames where the recording had 349 in that range, 6 of them new, and stays within 2.12 m of the original, so the error didn't add up. The build refuses a store without persistence, a second store, and a budget over 100,000. In the prefab, the list's rows, selecting one, and the confirmation window's cancel and confirm work through the buttons.
 
 ### Still to check
 
@@ -340,6 +341,7 @@ Any player can copy a recording into their own storage:
 - How long a 50 KB player data save takes to reach the others, since setting a key sends the player's whole player data.
 - Whether VRChat's compressed size, which the real limit counts, is much below the raw bytes the budget counts. The compact format is close to random bits, so probably not.
 - The save panel doesn't show a trimmed size as the handles move; it shows the size once it's encoded for saving.
+- How the list scrolls with a VR laser and with a mouse.
 
 ## Exporting through the log
 
@@ -367,7 +369,7 @@ A recording hosted somewhere VRChat can load strings from. The converter writes 
 
 ## The prefab
 
-`Tacview Table` holds the table, the player and its templates, the controls, the compact writer, the shared recording with one 200,000-byte chunk, saved recordings with 4 player data slots in 51,200 bytes, and the URL loader, with one world-space canvas wired to them. `TV_TableBuilder` builds it from code in a temporary scene, so the open scene isn't touched; it's built in Unity 2022.3, the oldest version the package supports.
+`Tacview Table` holds the table, the player and its templates, the controls, the compact writer, the shared recording with one 200,000-byte chunk, saved recordings with a list of up to 50,000 bytes in player data, and the URL loader, with one world-space canvas wired to them. `TV_TableBuilder` builds it from code in a temporary scene, so the open scene isn't touched; it's built in Unity 2022.3, the oldest version the package supports.
 
 - **Tested headless on Unity 6** with the `Tacview` prefab and three jets, using only the prefab's buttons: preview, play, play for everyone, save, load, export and the slot buttons all work, and the recorder finds the table's writer.
 - **Two real clients:** see Testing.md for the checks that need the VRChat client.

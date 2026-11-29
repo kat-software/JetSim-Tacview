@@ -286,11 +286,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// length or name.
         /// </summary>
         [JetBrains.Annotations.PublicAPI]
-        public bool Peek(byte[] data)
+        public bool Peek(byte[] data) => PeekAt(data, 0);
+
+        /// <summary>Like Peek, for a recording that starts partway through an array, such as one in a list of saved ones.</summary>
+        [JetBrains.Annotations.PublicAPI]
+        public bool PeekAt(byte[] data, int offset)
         {
             if (_decoding || data == null) return false;
             _data = data;
-            _position = 0;
+            _position = offset;
             _bits = 0;
             _bitCount = 0;
             _failed = false;

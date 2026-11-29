@@ -20,24 +20,26 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 
 ## Saved recordings
 
-9. A clicks **Save To Slot** on slot 1. On B, **Player >** shows A's recordings, with slot 1 naming A as the recorder. Time how long it takes to appear for B.
-10. B clicks **Load Slot** on A's slot 1, then **Copy to Mine**. B's slot 1 now holds it, and it plays the same.
-11. A leaves and rejoins. A's slot 1 is still there. B saw A's slots go when A left.
-12. A saves until the budget is full. The next save says it's too big, with the space left, and nothing is overwritten.
-13. A loads a saved recording, trims it, and saves it to the same slot. It's smaller, and it plays the same over the part that was kept.
-14. If the world has player object slots: repeat 9 to 11 with one, and check B sees it.
+9. A clicks **Save New**. On B, **Player >** shows A's recordings, with the new one naming A as the recorder. Time how long it takes to appear for B.
+10. B selects A's recording, clicks **Load**, then **Copy to Mine**. B's list now has it, and it plays the same.
+11. A leaves and rejoins. A's recordings are still there. B saw A's list go when A left.
+12. A saves until the budget is full. The next save says it's too big, with the most room left, and nothing is lost.
+13. A loads one of their recordings, trims it, and clicks **Replace**. The window asks first; **Cancel** leaves it alone. Confirming makes it smaller, and it plays the same over the part that was kept.
+14. A selects a recording and clicks **Delete**. The window names it; confirming removes it.
+15. Scroll the list with a VR laser and with a mouse, with more recordings than fit.
+16. If the world has a player object store: save past the player data budget, and check the next one lands there and B sees it.
 
 ## Loading from a URL
 
-15. Convert a log, and host one of the `.jstc` files on GitHub (a raw file link), and another somewhere not on VRChat's allow list.
-16. With untrusted URLs off, load the GitHub one: it opens in the preview and plays like the original. The other one says it couldn't download, until untrusted URLs are turned on.
-17. A plays the loaded one for everyone. B's table shows it, although B never downloaded it.
+17. Convert a log, and host one of the `.jstc` files on GitHub (a raw file link), and another somewhere not on VRChat's allow list.
+18. With untrusted URLs off, load the GitHub one: it opens in the preview and plays like the original. The other one says it couldn't download, until untrusted URLs are turned on.
+19. A plays the loaded one for everyone. B's table shows it, although B never downloaded it.
 
 ## Export and Tacview
 
-18. Export the preview, a trimmed preview, the shared recording and a saved one. Convert the log. Each opens in Tacview, the shared and saved ones name their recorder as the author, and the trimmed ones start at the trim.
+20. Export the preview, a trimmed preview, the shared recording and a saved one. Convert the log. Each opens in Tacview, the shared and saved ones name their recorder as the author, and the trimmed ones start at the trim.
 
 ## SaccFlight
 
-19. A real dogfight: guns, a missile and a bomb that hit, a kill, a respawn, a take-off and a landing. In Tacview and on the table: tracers, the missile's path and the bomb's fall, the explosions, the kill on the timeline, and the respawned plane coming back.
-20. Send that log, so the frame-thinning tolerances can be checked against real noise.
+21. A real dogfight: guns, a missile and a bomb that hit, a kill, a respawn, a take-off and a landing. In Tacview and on the table: tracers, the missile's path and the bomb's fall, the explosions, the kill on the timeline, and the respawned plane coming back.
+22. Send that log, so the frame-thinning tolerances can be checked against real noise.

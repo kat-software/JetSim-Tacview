@@ -85,20 +85,22 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 
 ## Saving recordings
 
-A `TV_SavedRecordings` saves recordings to persistence slots, so players keep them between sessions. Point its **Controls** at the table's `TV_PlaybackControls`, and the controls' **Saved Recordings** back at it. It needs a `TV_CompactReader` on the same object.
+A `TV_SavedRecordings` keeps a list of each player's saved recordings, so they keep them between sessions. Point its **Controls** at the table's `TV_PlaybackControls`, and the controls' **Saved Recordings** back at it. It needs a `TV_CompactReader` on the same object. The `Tacview Table` prefab has it set up.
 
-* **Saving** takes what's on the table: the preview, trimmed, or the recording shared with everyone. Recordings are saved in the compact format, about 27 KB per 10 minutes of 4 jets.
-* **Loading** a slot opens it in the preview, where it can be trimmed, played for everyone, exported, or saved again. Saving a trimmed one back to its slot is how to shorten it; the frames it dropped stay dropped.
-* **Copying** saves another player's recording to your own slots, byte for byte. It works while they're in the instance.
+* **Save New** adds what's on the table: the preview, trimmed, or the recording shared with everyone. Recordings are saved in the compact format, about 27 KB per 10 minutes of 4 jets.
+* **Load** opens the selected recording, yours or another player's, in the preview, where it can be trimmed, played for everyone, exported, or saved again.
+* **Replace** saves what's on the table over your recording it was loaded from, such as a trimmed version of it. It asks first.
+* **Delete** removes your selected recording. It asks first.
+* **Copy to Mine** adds another player's selected recording to your list, byte for byte, still naming who recorded it. It works while they're in the instance.
 
-Each player has 100,000 bytes of player data and another 100,000 of player object data in a world. Recordings share them with everything else the world saves, so set how much they may use:
+Each player has 100,000 bytes of player data and another 100,000 of player object data in a world. Recordings share them with everything else the world saves, so set how much they may use. The list can hold as many recordings as fit in the two together:
 
-* **Max Player Data Bytes**, 51,200 by default, over **Player Data Slots** slots.
-* **Max Player Object Bytes**, 0 by default. To use it, put a `TV_RecordingSlot` on an object in your `VRCPlayerObject` prefab, with a `VRCEnablePersistence` on the same object: one per slot. They're numbered on build, and each player's copies register themselves once that player's data has loaded.
+* **Max Player Data Bytes**, 50,000 by default.
+* **Max Player Object Bytes**, 0 by default. To use it, put one `TV_RecordingStore` on an object in your `VRCPlayerObject` prefab, with a `VRCEnablePersistence` on the same object. Each player's copy registers itself once that player's data has loaded.
 
-A save that doesn't fit in the budget isn't saved; the status says how big it is and how much is free. The build fails if a budget is over 100,000 bytes, or a slot can't persist.
+A save goes to player data while it fits there, then to the player object. One that doesn't fit isn't saved; the status says how big it is and the most room left. The build fails if a budget is over 100,000 bytes, or the store can't persist.
 
-The UI is optional: texts for the owner, the selected slot, the storage used and the status, and buttons for `_Save`, `_Load`, `_Clear` and `_Copy`, with `_PreviousSlot`, `_NextSlot`, `_PreviousOwner` and `_NextOwner` to pick a slot and whose slots to show.
+The UI is optional: a scroll view's content and a row template for the list, texts for the owner, the storage used and the status, buttons on `_SaveNew`, `_Replace`, `_Load`, `_Delete` and `_Copy`, `_PreviousOwner` and `_NextOwner` to pick whose recordings to show, and a confirmation window with buttons on `_ModalConfirm` and `_ModalCancel`.
 
 ### Loading from a URL
 

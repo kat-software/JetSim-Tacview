@@ -134,11 +134,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
             GameObject canvasObject = Make("Table UI", root, typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster), typeof(VRCUiShape));
             canvasObject.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
             var canvasRect = (RectTransform)canvasObject.transform;
-            canvasRect.sizeDelta = new Vector2(1200f, 600f);
+            canvasRect.sizeDelta = new Vector2(1200f, 650f);
             canvasRect.localScale = Vector3.one * _UI_SCALE;
             canvasRect.localPosition = new Vector3(0f, 1.1f, -0.95f);
             canvasRect.localRotation = Quaternion.Euler(30f, 0f, 0f);
-            MakeImage(canvasObject.transform, "Background", 0f, 0f, 1200f, 600f, new Color(0.08f, 0.09f, 0.1f, 0.92f));
+            MakeImage(canvasObject.transform, "Background", 0f, 0f, 1200f, 650f, new Color(0.08f, 0.09f, 0.1f, 0.92f));
 
             Transform c = canvasObject.transform;
             UdonBehaviour playback = Udon(controls);
@@ -188,31 +188,125 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 ("marksRoot", marks), ("killMark", killMark), ("takeOffMark", takeOffMark), ("landingMark", landingMark), ("exportButton", export),
                 ("progressBar", progressBar), ("progressRoot", progress), ("progressText", progressText));
 
-            // Saved recordings: whose slots, which slot, and what to do with it.
+            // Saved recordings: whose, a scrolling list of them, and what to do with the selected one.
             UdonBehaviour saving = Udon(saved);
             TextMeshProUGUI owner = MakeText(c, "Owner", "Your recordings", 790f, 20f, 390f, 40f, 28f);
             MakeButton(c, "< Player", 790f, 64f, 190f, 44f, saving, "_PreviousOwner");
             MakeButton(c, "Player >", 990f, 64f, 190f, 44f, saving, "_NextOwner");
-            TextMeshProUGUI slot = MakeText(c, "Slot", "", 790f, 116f, 390f, 92f, 22f);
-            MakeButton(c, "< Slot", 790f, 212f, 190f, 44f, saving, "_PreviousSlot");
-            MakeButton(c, "Slot >", 990f, 212f, 190f, 44f, saving, "_NextSlot");
-            Button save = MakeButton(c, "Save To Slot", 790f, 264f, 190f, 50f, saving, "_Save");
-            Button load = MakeButton(c, "Load Slot", 990f, 264f, 190f, 50f, saving, "_Load");
-            Button clear = MakeButton(c, "Clear Slot", 790f, 322f, 190f, 50f, saving, "_Clear");
-            Button copy = MakeButton(c, "Copy to Mine", 990f, 322f, 190f, 50f, saving, "_Copy");
-            TextMeshProUGUI storage = MakeText(c, "Storage", "", 790f, 380f, 390f, 52f, 20f);
-            TextMeshProUGUI saveStatus = MakeText(c, "Save Status", "", 790f, 432f, 390f, 52f, 20f);
-            Set(saved, ("ownerText", owner), ("slotText", slot), ("storageText", storage), ("statusText", saveStatus),
-                ("saveButton", save), ("loadButton", load), ("clearButton", clear), ("copyButton", copy));
+            RectTransform listContent = MakeList(c, "Recordings", 790f, 116f, 390f, 220f);
+            TV_SavedRecordingRow row = MakeRow(listContent, saved);
+            Button save = MakeButton(c, "Save New", 790f, 344f, 126f, 48f, saving, "_SaveNew");
+            Button replace = MakeButton(c, "Replace", 922f, 344f, 126f, 48f, saving, "_Replace");
+            Button load = MakeButton(c, "Load", 1054f, 344f, 126f, 48f, saving, "_Load");
+            Button delete = MakeButton(c, "Delete", 790f, 398f, 190f, 48f, saving, "_Delete");
+            Button copy = MakeButton(c, "Copy to Mine", 990f, 398f, 190f, 48f, saving, "_Copy");
+            TextMeshProUGUI storage = MakeText(c, "Storage", "", 790f, 452f, 390f, 34f, 20f);
+            TextMeshProUGUI saveStatus = MakeText(c, "Save Status", "", 790f, 486f, 390f, 52f, 20f);
+            Set(saved, ("ownerText", owner), ("listContent", listContent), ("rowTemplate", row), ("storageText", storage), ("statusText", saveStatus),
+                ("saveButton", save), ("replaceButton", replace), ("loadButton", load), ("deleteButton", delete), ("copyButton", copy));
 
             // A recording from a URL: the converter's .jstc file, hosted somewhere VRChat loads strings from.
             UdonBehaviour loading = Udon(loader);
-            VRCUrlInputField url = MakeUrlField(c, "URL", 790f, 494f, 270f, 44f, loading);
-            MakeButton(c, "Load URL", 1070f, 494f, 110f, 44f, loading, "_LoadFromField");
-            TextMeshProUGUI urlStatus = MakeText(c, "URL Status", "", 790f, 544f, 390f, 44f, 20f);
+            VRCUrlInputField url = MakeUrlField(c, "URL", 790f, 548f, 270f, 44f, loading);
+            MakeButton(c, "Load URL", 1070f, 548f, 110f, 44f, loading, "_LoadFromField");
+            TextMeshProUGUI urlStatus = MakeText(c, "URL Status", "", 790f, 598f, 390f, 44f, 20f);
             Set(loader, ("urlField", url), ("statusText", urlStatus));
 
+            // Last, so it covers everything else while it asks.
+            MakeModal(c, saved, saving, 1200f, 650f);
+
             foreach (Transform t in canvasObject.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = _UI_LAYER;
+        }
+
+        /// <summary>A scroll view with a vertical scrollbar. Returns its content, which grows with its rows.</summary>
+        private static RectTransform MakeList(Transform parent, string name, float x, float y, float width, float height)
+        {
+            GameObject go = Make(name, parent, typeof(RectTransform), typeof(ScrollRect));
+            Place((RectTransform)go.transform, x, y, width, height);
+            MakeImage(go.transform, "Background", 0f, 0f, width, height, new Color(0.11f, 0.12f, 0.14f, 1f)).raycastTarget = false;
+
+            const float bar = 18f;
+            GameObject viewport = Make("Viewport", go.transform, typeof(RectTransform), typeof(Image), typeof(RectMask2D));
+            var viewportRect = (RectTransform)viewport.transform;
+            Stretch(viewportRect);
+            viewportRect.offsetMax = new Vector2(-bar, 0f);
+            viewport.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.01f); // Catches drags between rows.
+
+            GameObject content = Make("Content", viewport.transform, typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            var contentRect = (RectTransform)content.transform;
+            contentRect.anchorMin = new Vector2(0f, 1f);
+            contentRect.anchorMax = new Vector2(1f, 1f);
+            contentRect.pivot = new Vector2(0.5f, 1f);
+            contentRect.offsetMin = Vector2.zero;
+            contentRect.offsetMax = Vector2.zero;
+            var layout = content.GetComponent<VerticalLayoutGroup>();
+            layout.spacing = 4f;
+            layout.padding = new RectOffset(4, 4, 4, 4);
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            content.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            GameObject scrollbar = Make("Scrollbar", go.transform, typeof(RectTransform), typeof(Image), typeof(Scrollbar));
+            var scrollbarRect = (RectTransform)scrollbar.transform;
+            scrollbarRect.anchorMin = new Vector2(1f, 0f);
+            scrollbarRect.anchorMax = new Vector2(1f, 1f);
+            scrollbarRect.pivot = new Vector2(1f, 0.5f);
+            scrollbarRect.sizeDelta = new Vector2(bar, 0f);
+            scrollbarRect.anchoredPosition = Vector2.zero;
+            scrollbar.GetComponent<Image>().color = new Color(0.18f, 0.2f, 0.22f, 1f);
+            var slidingArea = (RectTransform)Make("Sliding Area", scrollbar.transform, typeof(RectTransform)).transform;
+            Stretch(slidingArea);
+            Image handle = MakeImage(slidingArea, "Handle", 0f, 0f, 0f, 0f, new Color(0.6f, 0.64f, 0.68f, 1f));
+            Stretch(handle.rectTransform);
+            var bars = scrollbar.GetComponent<Scrollbar>();
+            bars.handleRect = handle.rectTransform;
+            bars.targetGraphic = handle;
+            bars.direction = Scrollbar.Direction.BottomToTop;
+
+            var scroll = go.GetComponent<ScrollRect>();
+            scroll.viewport = viewportRect;
+            scroll.content = contentRect;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.verticalScrollbar = bars;
+            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
+            scroll.scrollSensitivity = 20f;
+            return contentRect;
+        }
+
+        /// <summary>The row TV_SavedRecordings copies for each recording: a button that selects it, with two lines of text.</summary>
+        private static TV_SavedRecordingRow MakeRow(RectTransform content, TV_SavedRecordings saved)
+        {
+            GameObject go = Make("Row Template", content, typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
+            go.GetComponent<LayoutElement>().preferredHeight = 52f;
+            var background = go.GetComponent<Image>();
+            background.color = new Color(0.16f, 0.18f, 0.2f, 1f);
+            TextMeshProUGUI label = MakeText(go.transform, "Label", "", 0f, 0f, 0f, 0f, 18f);
+            Stretch(label.rectTransform);
+            label.rectTransform.offsetMin = new Vector2(10f, 2f);
+            label.rectTransform.offsetMax = new Vector2(-10f, -2f);
+            var row = Add<TV_SavedRecordingRow>(go);
+            Set(row, ("savedRecordings_Singleton", saved), ("label", label), ("background", background));
+            UnityEventTools.AddStringPersistentListener(go.GetComponent<Button>().onClick, Udon(row).SendCustomEvent, "_Select");
+            go.SetActive(false);
+            return row;
+        }
+
+        /// <summary>A window over the whole UI that asks before deleting or replacing a recording.</summary>
+        private static void MakeModal(Transform parent, TV_SavedRecordings saved, UdonBehaviour saving, float width, float height)
+        {
+            Image shade = MakeImage(parent, "Confirmation", 0f, 0f, width, height, new Color(0f, 0f, 0f, 0.7f)); // Blocks clicks behind it.
+            Image panel = MakeImage(shade.transform, "Window", (width - 620f) / 2f, (height - 240f) / 2f, 620f, 240f, new Color(0.14f, 0.15f, 0.17f, 1f));
+            TextMeshProUGUI question = MakeText(panel.transform, "Question", "", 30f, 24f, 560f, 120f, 24f);
+            question.alignment = TextAlignmentOptions.Center;
+            MakeButton(panel.transform, "Cancel", 60f, 160f, 230f, 56f, saving, "_ModalCancel");
+            Button confirm = MakeButton(panel.transform, "Confirm", 330f, 160f, 230f, 56f, saving, "_ModalConfirm");
+            confirm.GetComponent<Image>().color = new Color(0.55f, 0.2f, 0.18f, 1f);
+            Set(saved, ("modalRoot", shade.gameObject), ("modalText", question), ("modalConfirmText", confirm.GetComponentInChildren<TextMeshProUGUI>()));
+            shade.gameObject.SetActive(false);
         }
 
         private static Button MakeButton(Transform parent, string label, float x, float y, float width, float height, UdonBehaviour target, string eventName)

@@ -5,76 +5,84 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 {
     public partial class TV_SavedRecordings
     {
-        /// <summary>How many save slots each player has: player data's first, then player objects'.</summary>
-        [PublicAPI]
-        public int SlotCount => SlotCount_Internal();
-
-        /// <summary>Whether the local player's saved data has loaded, so their slots can be written.</summary>
+        /// <summary>Whether the local player's saved data has loaded, so their list can be written.</summary>
         [PublicAPI]
         public bool IsReady => _restored;
 
         /// <summary>Whether something is being saved or loaded right now.</summary>
         [PublicAPI]
-        public bool IsBusy => _savingSlot >= 0 || reader.IsDecoding;
+        public bool IsBusy => _encodingAction != _ACTION_NONE || reader.IsDecoding;
 
-        /// <summary>What the last save, load, copy or clear did, or why it didn't.</summary>
+        /// <summary>What the last save, load, copy or delete did, or why it didn't.</summary>
         [PublicAPI]
         public string Status => _status;
 
+        /// <summary>How many recordings a player has saved. Recordings are numbered newest first.</summary>
         [PublicAPI]
-        public bool IsPlayerObjectSlot(int slot) => IsPlayerObjectSlot_Internal(slot);
+        public int RecordingCount(VRCPlayerApi player)
+        {
+            ListFor(player);
+            return _entryCount;
+        }
 
-        /// <summary>A player's recording in a slot, in the compact format. Empty for a free slot, or one that hasn't loaded.</summary>
+        /// <summary>One of a player's recordings, in the compact format. Empty if there's no such recording.</summary>
         [PublicAPI]
-        public byte[] GetRecording(VRCPlayerApi player, int slot) => GetData_Internal(player, slot);
+        public byte[] GetRecording(VRCPlayerApi player, int index)
+        {
+            ListFor(player);
+            return index >= 0 && index < _entryCount ? EntryData(index) : new byte[0];
+        }
 
+        /// <summary>When one of a player's recordings started, from its header.</summary>
         [PublicAPI]
-        public bool HasRecording(VRCPlayerApi player, int slot) => GetData_Internal(player, slot).Length > 0;
+        public System.DateTime GetStartUtc(VRCPlayerApi player, int index)
+        {
+            ListFor(player);
+            return new System.DateTime(index >= 0 && index < _entryCount ? _entryTicks[index] : 0L, System.DateTimeKind.Utc);
+        }
 
-        /// <summary>How many bytes the local player's recordings use, in player objects or in player data.</summary>
+        /// <summary>How long one of a player's recordings is, in seconds. 0 for one saved before the format had it.</summary>
         [PublicAPI]
-        public int UsedBytes(bool playerObjects) => UsedBytes_Internal(playerObjects);
+        public float GetLength(VRCPlayerApi player, int index)
+        {
+            ListFor(player);
+            return index >= 0 && index < _entryCount ? _entrySeconds[index] : 0f;
+        }
 
-        /// <summary>How many bytes recordings may use, in player objects or in player data.</summary>
+        /// <summary>Who recorded one of a player's recordings. Empty for one saved before the format had it.</summary>
         [PublicAPI]
-        public int BudgetBytes(bool playerObjects) => BudgetBytes_Internal(playerObjects);
+        public string GetRecordedBy(VRCPlayerApi player, int index)
+        {
+            ListFor(player);
+            return index >= 0 && index < _entryCount ? _entryRecordedBy[index] : "";
+        }
 
-        /// <summary>The largest recording that fits in one of the local player's slots, counting what it holds now.</summary>
+        /// <summary>How many bytes the local player's recordings use, with the list's few bytes of bookkeeping.</summary>
         [PublicAPI]
-        public int SpaceFor(int slot) => SpaceFor_Internal(slot);
+        public int UsedBytes => UsedBytes_Internal();
 
-        /// <summary>Saves what's on the table, the preview trimmed or the shared recording, to one of the local player's slots.</summary>
+        /// <summary>How many bytes recordings may use in all: player data's budget, plus player objects' when the world has a store.</summary>
         [PublicAPI]
-        public bool SaveTable(int slot) => SaveTable_Internal(slot);
+        public int BudgetBytes => BudgetBytes_Internal();
 
-        /// <summary>Saves a compact recording to one of the local player's slots, if it fits in the budget.</summary>
+        /// <summary>Saves what's on the table, the preview trimmed or the shared recording, as a new recording.</summary>
         [PublicAPI]
-        public bool SaveRecording(int slot, byte[] data) => SaveRecording_Internal(slot, data);
+        public bool SaveTable() => EncodeTable(_ACTION_SAVE);
 
-        /// <summary>Frees one of the local player's slots.</summary>
+        /// <summary>Adds a compact recording to the local player's list, if it fits in the budget.</summary>
         [PublicAPI]
-        public bool Clear(int slot) => Clear_Internal(slot);
+        public bool SaveRecording(byte[] data) => SaveRecording_Internal(data);
 
-        /// <summary>Copies a player's slot into one of the local player's, if it fits.</summary>
+        /// <summary>Deletes one of the local player's recordings straight away, without asking.</summary>
         [PublicAPI]
-        public bool Copy(VRCPlayerApi from, int fromSlot, int toSlot) => Copy_Internal(from, fromSlot, toSlot);
+        public bool Delete(int index) => Delete_Internal(index);
 
-        /// <summary>Opens a player's slot in the local preview, once it's decoded.</summary>
+        /// <summary>Copies one of a player's recordings to the local player's list, if it fits.</summary>
         [PublicAPI]
-        public bool Load(VRCPlayerApi owner, int slot) => Load_Internal(owner, slot);
+        public bool Copy(VRCPlayerApi from, int index) => Copy_Internal(from, index);
 
-        /// <summary>Reads a slot's header alone, for PeekedStartUtc, PeekedLength and PeekedRecordedBy.</summary>
+        /// <summary>Opens one of a player's recordings in the local preview, once it's decoded.</summary>
         [PublicAPI]
-        public bool Peek(VRCPlayerApi owner, int slot) => Peek_Internal(owner, slot);
-
-        [PublicAPI]
-        public System.DateTime PeekedStartUtc => reader.PeekedStartUtc;
-
-        /// <summary>Seconds. 0 for a recording saved before the format had it.</summary>
-        [PublicAPI]
-        public float PeekedLength => reader.PeekedLength;
-
-        [PublicAPI]
-        public string PeekedRecordedBy => reader.PeekedRecordedBy;
+        public bool Load(VRCPlayerApi owner, int index) => Load_Internal(owner, index);
     }
 }
