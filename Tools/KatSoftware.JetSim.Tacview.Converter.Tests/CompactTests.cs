@@ -62,6 +62,24 @@ public class CompactTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void ParkedDogfight_IsSmall()
+    {
+        // The same 10-minute dogfight of 4 jets, but each sits still where it starts for the first 5 minutes.
+        Recording flying = Dogfight(jets: 4, seconds: 600, seed: 4191);
+        var frames = flying.Frames.Select((f, i) => i < flying.Frames.Length / 2
+            ? f with { States = flying.Frames[flying.Frames.Length / 2].States.Select(x => x with { TrueAirSpeed = 0f }).ToArray() }
+            : f).ToArray();
+        Recording parked = new()
+        {
+            ReferenceLatitude = flying.ReferenceLatitude, ReferenceLongitude = flying.ReferenceLongitude, SeaLevel = flying.SeaLevel,
+            StartUtc = flying.StartUtc, Gravity = flying.Gravity, Vehicles = flying.Vehicles, Frames = frames, Bullets = [], Hits = [], Events = [],
+        };
+        byte[] data = Compact.Encode(parked);
+        output.WriteLine($"Dogfight, 4 jets, parked for the first 5 of 10 minutes: {data.Length / 1000f:F1} KB.");
+        AssertFramesClose(parked.Frames, Compact.Decode(data).Frames, 0f);
+    }
+
+    [Fact]
     public void Trim_StartsAtTheFirstKeptFrame_AndKeepsTheStartingState()
     {
         Recording recording = Dogfight(jets: 3, seconds: 60, seed: 1);

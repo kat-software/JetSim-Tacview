@@ -312,10 +312,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             if (_stage == _STAGE_GREEDY)
             {
-                // Skips ahead from the last kept frame as far as the guessed curve still fits.
+                // Skips ahead from the last kept frame. While every frame since is the same, like a parked aircraft, there's
+                // nothing to check and no cap. After that, at most _MAX_GAP frames, and only as far as the guessed curve fits.
                 int a = _cursor;
                 int b = a + 1;
-                while (b + 1 < count && b + 1 - a <= _MAX_GAP && Fits(a, b + 1, count)) b++;
+                bool still = Same(a, b);
+                while (b + 1 < count)
+                {
+                    still = still && Same(a, b + 1);
+                    if (!still && (b + 1 - a > _MAX_GAP || !Fits(a, b + 1, count))) break;
+                    b++;
+                }
                 _keep[b] = true;
                 _cursor = b;
                 if (_cursor < count - 1) return;
@@ -532,6 +539,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Vector3 QuantizedPosition(int f) => new Vector3(_values[0][f], _values[1][f], _values[2][f]);
 
         private Quaternion QuantizedRotation(int f) => Quaternion.Normalize(new Quaternion(_values[3][f], _values[4][f], _values[5][f], _values[6][f]));
+
+        /// <summary>Whether two frames have the same quantized values in every channel the series uses.</summary>
+        private bool Same(int a, int b)
+        {
+            int channels = _seriesIsWeapon ? _WEAPON_CHANNELS : _CHANNELS;
+            for (int c = 0; c < channels; c++)
+                if (_values[c][a] != _values[c][b]) return false;
+            return true;
+        }
 
         private void CollectKept(int count)
         {

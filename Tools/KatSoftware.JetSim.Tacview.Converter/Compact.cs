@@ -272,8 +272,16 @@ public static class Compact
         int a = 0;
         while (a < count - 1)
         {
+            // While every frame since a is the same, like a parked aircraft, there's nothing to check and no cap. After
+            // that, at most MaxGap frames, and only as far as the guessed curve fits.
             int b = a + 1;
-            while (b + 1 < count && b + 1 - a <= MaxGap && Fits(q, times, a, b + 1)) b++;
+            bool still = Same(q, a, b);
+            while (b + 1 < count)
+            {
+                still = still && Same(q, a, b + 1);
+                if (!still && (b + 1 - a > MaxGap || !Fits(q, times, a, b + 1))) break;
+                b++;
+            }
             keep[b] = true;
             a = b;
         }
@@ -336,6 +344,14 @@ public static class Compact
             if (!repeat) kept.Add(bullet);
         }
         return kept.ToArray();
+    }
+
+    /// <summary>Whether two frames have the same quantized values in every channel.</summary>
+    private static bool Same(Quantized q, int a, int b)
+    {
+        foreach (int[] channel in q.Values)
+            if (channel[a] != channel[b]) return false;
+        return true;
     }
 
     private static int[] Indices(bool[] keep) => Enumerable.Range(0, keep.Length).Where(f => keep[f]).ToArray();
