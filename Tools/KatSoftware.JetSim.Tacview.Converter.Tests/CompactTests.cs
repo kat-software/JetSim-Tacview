@@ -155,6 +155,10 @@ public class CompactTests(ITestOutputHelper output)
         Recording read = Recording.FromLog(logRecording.Payload);
         Assert.Equal(recording.Frames.Length, read.Frames.Length);
         Assert.Equal(recording.Vehicles, read.Vehicles);
+
+        // The file to host for a URL is the logged bytes as they are, and a text export has none.
+        Assert.Equal(Compact.Encode(recording), Recording.CompactFromLog(logRecording.Payload));
+        Assert.Null(Recording.CompactFromLog(LogReader.Read(SampleLog).Complete[0].Payload));
     }
 
     [Fact]

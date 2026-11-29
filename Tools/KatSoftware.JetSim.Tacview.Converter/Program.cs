@@ -68,6 +68,11 @@ static int Convert(string[] args)
             string path = Path.Combine(outputFolder, name);
             AcmiWriter.WriteZip(recording, path);
             Console.WriteLine($"Wrote {path} ({recording.Vehicles.Length} vehicles, {recording.Frames.Length} frames, {recording.Bullets.Length} bullets, {recording.Hits.Length} hits, {recording.Events.Length} events)");
+
+            // The compact format beside it, to host for a VRCUrl. A compact export is written as it came, not thinned again.
+            string compactPath = path.Replace(".zip.acmi", Recording.CompactExtension);
+            File.WriteAllBytes(compactPath, Recording.CompactFromLog(logRecording.Payload) ?? Compact.Encode(recording));
+            Console.WriteLine($"Wrote {compactPath} ({new FileInfo(compactPath).Length / 1000f:F1} KB, for loading in the world from a URL)");
         }
         catch (FormatException e)
         {

@@ -66,11 +66,17 @@ public sealed class Recording
     /// Reads a recording from the log: the text export, or a compact recording (a shared or saved one) as base64 after
     /// <c>JSTVC &lt;version&gt;</c>, split over the chunks' tokens.
     /// </summary>
-    public static Recording FromLog(string payload)
+    public static Recording FromLog(string payload) => CompactFromLog(payload) is byte[] data ? Compact.Decode(data) : Parse(payload);
+
+    /// <summary>The file extension for the compact format, which the world loads from a URL as it is.</summary>
+    public const string CompactExtension = ".jstc";
+
+    /// <summary>A compact export's bytes, or null for a text export.</summary>
+    public static byte[]? CompactFromLog(string payload)
     {
-        if (!payload.StartsWith("JSTVC ")) return Parse(payload);
+        if (!payload.StartsWith("JSTVC ")) return null;
         string[] tokens = payload.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return Compact.Decode(System.Convert.FromBase64String(string.Concat(tokens.Skip(2))));
+        return System.Convert.FromBase64String(string.Concat(tokens.Skip(2)));
     }
 
     /// <summary>Parses the token stream TV_Recorder writes. See the EXPORT region there for the layout.</summary>
