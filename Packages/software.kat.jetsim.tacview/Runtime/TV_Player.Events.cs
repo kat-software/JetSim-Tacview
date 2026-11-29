@@ -27,6 +27,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float _eventTime;
         private bool _eventsStale;
         private string[] _currentPilots = new string[0];
+        private string[] _labelPilots = new string[0]; // The pilot each label shows, so a text is only set when it changes.
         private bool[] _present = new bool[0];
         private int _feedFirst = -1; // The feed's window last time, to rebuild its text only when it changes.
         private int _feedLast = -1;
@@ -37,11 +38,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 _present = new bool[_vehicleCount];
                 _currentPilots = new string[_vehicleCount];
+                _labelPilots = new string[_vehicleCount];
             }
             for (int i = 0; i < _vehicleCount; i++)
             {
                 _present[i] = true;
                 _currentPilots[i] = _pilots[i];
+                _labelPilots[i] = _pilots[i]; // PrepareModels sets the labels' text right after.
             }
             _eventsStale = true;
             _feedFirst = -1;
@@ -57,7 +60,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 {
                     _present[i] = true;
                     _currentPilots[i] = _pilots[i];
-                    if (_labelTexts[i]) _labelTexts[i].text = LabelText(i);
                 }
                 _eventCursor = 0;
                 _eventsStale = false;
@@ -70,6 +72,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             _eventTime = _time;
 
+            // A text change rebuilds the label's mesh, so only the labels whose pilot changed are set.
+            for (int i = 0; i < _vehicleCount; i++)
+            {
+                if (_labelPilots[i] == _currentPilots[i]) continue;
+                _labelPilots[i] = _currentPilots[i];
+                if (_labelTexts[i]) _labelTexts[i].text = LabelText(i);
+            }
+
             if (killFeedText) UpdateKillFeed();
         }
 
@@ -79,11 +89,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (vehicle < 0 || vehicle >= _vehicleCount) return;
 
             int kind = _eventKinds[e];
-            if (kind == _EVENT_PILOT)
-            {
-                _currentPilots[vehicle] = _eventTexts[e];
-                if (_labelTexts[vehicle]) _labelTexts[vehicle].text = LabelText(vehicle);
-            }
+            if (kind == _EVENT_PILOT) _currentPilots[vehicle] = _eventTexts[e];
             else if (kind == _EVENT_LEFT) _present[vehicle] = false;
             else if (kind == _EVENT_RETURNED) _present[vehicle] = true;
         }
