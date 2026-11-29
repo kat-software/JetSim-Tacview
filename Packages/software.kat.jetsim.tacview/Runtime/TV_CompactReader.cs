@@ -6,7 +6,7 @@ using UnityEngine;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
-    /// Reads a compact recording, version 3, into the same arrays TV_Recorder keeps, with every vehicle rebuilt on the full
+    /// Reads a compact recording, version 3 or 4, into the same arrays TV_Recorder keeps, with every vehicle rebuilt on the full
     /// frame grid.
     /// </summary>
     /// <remarks>
@@ -21,7 +21,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     {
         #region PRIVATE FIELDS
 
-        private const int _VERSION = 3;
+        private const int _OLDEST_VERSION = 3;
+        private const int _VERSION = 4; // 4 added bursts.
         private const int _STEPS = 512; // Rotation steps per turn.
         private const float _DEGREES_PER_STEP = 360f / _STEPS;
         private const float _SPEED_UNIT = 2f;
@@ -59,7 +60,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _WEAPON_GAP = 32;
         private const int _WEAPON_YAW = 33;
         private const int _WEAPON_X = 36;
-        private const int _CONTEXTS = 39;
+        private const int _GUN_FIELD = 39;
+        private const int _BURST_START = 40;
+        private const int _BURST_LENGTH = 41;
+        private const int _BURST_GUN = 42;
+        private const int _BURST_COUNT = 43;
+        private const int _BURST_LIFE = 44;
+        private const int _AIM_CODE = 45;
+        private const int _AIM_YAW = 46;
+        private const int _AIM_PITCH = 47;
+        private const int _CONTEXTS = 48;
+        private const int _CONTEXTS_IN_VERSION_3 = 39; // Huffman's tables come one per context.
         private const int _MAX_COUNT = 1 << 22; // More of anything than a recording could hold, so garbled data can't allocate gigabytes.
         private const int _PADDING = 64; // Zeros after the payload: more than one value can read past its end.
 
@@ -74,6 +85,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _MAX_CODE = 15;
         private const int _LOOKUP_BITS = 9;
         private const int _LOOKUP = 1 << _LOOKUP_BITS;
+
+        // Bursts, as CompactBursts in the converter.
+        private const int _AIM_STEPS = 2048; // Per turn.
+        private const int _MAX_AIM_CODE = 6;
+        private const int _MAX_AIMS = 33;
+        private const int _GUN_FIELDS = 7; // Vehicle, offset x, y, z in decimetres, speed, spread in 1/1000 rad, gravity scale in 1/1000.
+        private const float _DEGREES_PER_AIM_STEP = 360f / _AIM_STEPS;
 
         /// <summary>A quarter of a sine wave in 1/16384 units, for steps 0 to 128, the same as CompactCoding's.</summary>
         private readonly int[] _quarterSine =
@@ -122,6 +140,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _SECTION_EVENTS = 4;
         private const int _SECTION_WEAPONS = 5;
         private const int _SECTION_DONE = 6;
+        private const int _SECTION_BURSTS = 7; // Instead of bullets and hits.
+        private const int _BURST_CHUNK = 16;
+        private const int _BULLET_CHUNK = 16; // Bullets to make up between clock checks.
         private System.Diagnostics.Stopwatch _watch;
         private bool _decoding;
         private int _section;
@@ -143,6 +164,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         // Bullets and hits as they're read, before they become times and vectors.
         private int[][] _fields = new int[0][];
+
+        // Bursts while they're read and made into bullets: each gun's last life and aim, and where it's got to.
+        private int[] _gunLives = new int[0];
+        private int[] _gunYaws = new int[0];
+        private int[] _gunPitches = new int[0];
+        private int _burst;
+        private int _aimCount;
+        private int _poseFrame;
+        private Vector3 _posePosition;
+        private Quaternion _poseRotation;
+        private Vector3 _poseVelocity;
 
         private int _weaponIndex; // -1 until the weapon count is read.
         private int _eventTime; // In milliseconds, as events add up their gaps.
@@ -166,6 +198,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Vector3 _peekGravity;
         private string _peekRecordedBy = "";
         private bool _peekHuffman;
+        private bool _peekBursts;
+        private int _contexts;
         private Vector3 _gravity;
 
         private int _vehicleCount;
@@ -190,6 +224,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Vector3[] _bulletPositions = new Vector3[0];
         private Vector3[] _bulletVelocities = new Vector3[0];
         private float[] _bulletGravityScales = new float[0];
+
+        // How bullets came: as bursts they were made up from, or every one.
+        private bool _hasBursts;
+        private int _gunCount;
+        private int[] _gunFields = new int[0]; // [gun * _GUN_FIELDS + field]
+        private int _burstCount;
+        private int[] _burstStarts = new int[0]; // In hundredths of a second, like the lengths and lives.
+        private int[] _burstLengths = new int[0];
+        private int[] _burstGuns = new int[0];
+        private int[] _burstCounts = new int[0];
+        private int[] _burstLives = new int[0];
+        private int[] _burstAimStarts = new int[0];
+        private int[] _burstAimCodes = new int[0];
+        private int[] _aimYaws = new int[0];
+        private int[] _aimPitches = new int[0];
 
         private int _hitCount;
         private float[] _hitTimes = new float[0];
@@ -314,6 +363,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _gravity = _peekGravity;
             _recordedBy = _peekRecordedBy;
             _huffman = _peekHuffman;
+            _hasBursts = _peekBursts;
 
             int n = UInt();
             if (_failed || n > _data.Length) return false;
@@ -353,6 +403,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _frameCount = 0;
             _bulletCount = 0;
             _hitCount = 0;
+            _gunCount = 0;
+            _burstCount = 0;
             _eventCount = 0;
             _trackCount = 0;
             _weaponIndex = -1;
@@ -368,10 +420,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool Header()
         {
             if (Bits(8) != 74u || Bits(8) != 83u || Bits(8) != 84u || Bits(8) != 67u) return false; // "JSTC"
-            if (UInt() != _VERSION) return false;
+            int version = UInt();
+            if (version < _OLDEST_VERSION || version > _VERSION) return false;
+            _contexts = version >= 4 ? _CONTEXTS : _CONTEXTS_IN_VERSION_3;
             int coder = UInt();
-            if (coder > 1) return false;
+            if (coder < 0 || coder > 1) return false;
             _peekHuffman = coder == 1;
+            int detail = version >= 4 ? UInt() : 0;
+            if (detail < 0 || detail > 1) return false;
+            _peekBursts = detail == 1;
             _peekReferenceLatitude = Int() / 1e7;
             _peekReferenceLongitude = Int() / 1e7;
             _peekSeaLevel = Int() / 1000f;
@@ -413,6 +470,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 else if (_section == _SECTION_VEHICLES) StepVehicle();
                 else if (_section == _SECTION_BULLETS) StepBullets();
                 else if (_section == _SECTION_HITS) StepHits();
+                else if (_section == _SECTION_BURSTS) StepBursts();
                 else if (_section == _SECTION_EVENTS) StepEvents();
                 else StepWeapons();
                 if (_failed)
@@ -464,7 +522,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             _cursor = end;
             if (_cursor < _frameCount) return;
-            NextSection(_vehicleCount > 0 ? _SECTION_VEHICLES : _SECTION_BULLETS);
+            NextSection(_vehicleCount > 0 ? _SECTION_VEHICLES : _hasBursts ? _SECTION_BURSTS : _SECTION_BULLETS);
         }
 
         private void NextSection(int section)
@@ -516,7 +574,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _field = -1;
             _cursor = 0;
             _segment = -1;
-            if (_vehicle >= _vehicleCount) NextSection(_SECTION_BULLETS);
+            if (_vehicle >= _vehicleCount) NextSection(_hasBursts ? _SECTION_BURSTS : _SECTION_BULLETS);
         }
 
         /// <summary>
@@ -871,6 +929,234 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #endregion // BULLETS, HITS AND EVENTS
 
+        #region BURSTS
+
+        /// <summary>
+        /// Guns and their bursts, as Compact.WriteBursts wrote them, then the bullets they stand for, as
+        /// CompactBursts.Rebuild makes them: evenly spaced over the burst, from where the vehicle and its aim were.
+        /// </summary>
+        private void StepBursts()
+        {
+            if (_field < 0)
+            {
+                int guns = ReadCount(_MAX_COUNT / _GUN_FIELDS);
+                if (_failed) return;
+                _gunCount = guns;
+                _gunFields = new int[guns * _GUN_FIELDS];
+                _gunLives = new int[guns];
+                _gunYaws = new int[guns];
+                _gunPitches = new int[guns];
+                int fieldCount = _gunFields.Length;
+                for (int i = 0; i < fieldCount; i++) _gunFields[i] = ReadValue(_GUN_FIELD);
+                for (int g = 0; g < guns; g++)
+                {
+                    int vehicle = _gunFields[g * _GUN_FIELDS];
+                    if (vehicle < -1 || vehicle >= _vehicleCount || (vehicle >= 0 && _frameCount == 0)) _failed = true;
+                }
+
+                int count = ReadCount(_MAX_COUNT / 8);
+                if (_failed) return;
+                _burstCount = count;
+                _burstStarts = new int[count];
+                _burstLengths = new int[count];
+                _burstGuns = new int[count];
+                _burstCounts = new int[count];
+                _burstLives = new int[count];
+                _burstAimStarts = new int[count];
+                _burstAimCodes = new int[count];
+                if (_aimYaws.Length < count)
+                {
+                    _aimYaws = new int[count];
+                    _aimPitches = new int[count];
+                }
+                _aimCount = 0;
+                _bulletCount = 0;
+                _field = 0;
+                _cursor = 0;
+                return;
+            }
+
+            if (_field == 0)
+            {
+                int end = _cursor + _BURST_CHUNK < _burstCount ? _cursor + _BURST_CHUNK : _burstCount;
+                for (int b = _cursor; b < end; b++)
+                {
+                    ReadBurst(b);
+                    if (_failed) return;
+                }
+                _cursor = end;
+                if (_cursor < _burstCount) return;
+
+                int bullets = _bulletCount;
+                _bulletSampleTimes = new float[bullets];
+                _bulletSpawnTimes = new float[bullets];
+                _bulletDeathTimes = new float[bullets];
+                _bulletIds = new uint[bullets];
+                _bulletPositions = new Vector3[bullets];
+                _bulletVelocities = new Vector3[bullets];
+                _bulletGravityScales = new float[bullets];
+                _field = 1;
+                _burst = 0;
+                _poseFrame = 0;
+                _cursor = 0; // Into the burst.
+                _segment = 0; // Into the bullets.
+                return;
+            }
+
+            for (int i = 0; i < _BULLET_CHUNK && _burst < _burstCount; i++)
+            {
+                MakeBullet(_burst, _cursor, _segment);
+                _segment++;
+                _cursor++;
+                if (_cursor < _burstCounts[_burst]) continue;
+                _burst++;
+                _cursor = 0;
+            }
+            if (_burst < _burstCount) return;
+            _segment = -1;
+            NextSection(_SECTION_EVENTS);
+        }
+
+        private void ReadBurst(int b)
+        {
+            _burstStarts[b] = ReadValue(_BURST_START) + (b > 0 ? _burstStarts[b - 1] : 0);
+            _burstLengths[b] = ReadValue(_BURST_LENGTH);
+            int gun = ReadValue(_BURST_GUN);
+            int count = ReadValue(_BURST_COUNT);
+            if (gun < 0 || gun >= _gunCount || count < 1 || count > _MAX_COUNT - _bulletCount)
+            {
+                _failed = true;
+                return;
+            }
+            _burstGuns[b] = gun;
+            _burstCounts[b] = count;
+            _bulletCount += count;
+            _gunLives[gun] += ReadValue(_BURST_LIFE);
+            _burstLives[b] = _gunLives[gun];
+            int code = ReadValue(_AIM_CODE);
+            if (code < 0 || code > _MAX_AIM_CODE)
+            {
+                _failed = true;
+                return;
+            }
+            _burstAimStarts[b] = _aimCount;
+            _burstAimCodes[b] = code;
+            int aims = AimCount(code);
+            if (_aimCount + aims > _aimYaws.Length)
+            {
+                int capacity = Mathf.Max(_aimCount + aims, _aimYaws.Length * 2);
+                var yaws = new int[capacity];
+                var pitches = new int[capacity];
+                Array.Copy(_aimYaws, yaws, _aimCount);
+                Array.Copy(_aimPitches, pitches, _aimCount);
+                _aimYaws = yaws;
+                _aimPitches = pitches;
+            }
+            for (int k = 0; k < aims; k++)
+            {
+                _gunYaws[gun] += ReadValue(_AIM_YAW);
+                _gunPitches[gun] += ReadValue(_AIM_PITCH);
+                _aimYaws[_aimCount] = _gunYaws[gun];
+                _aimPitches[_aimCount] = _gunPitches[gun];
+                _aimCount++;
+            }
+        }
+
+        /// <summary>How many aims a code stands for: 1, 2, 3, 5, 9, 17 or 33.</summary>
+        private static int AimCount(int code) => code == 0 ? 1 : (1 << (code - 1)) + 1;
+
+        private void MakeBullet(int burst, int i, int bullet)
+        {
+            int gun = _burstGuns[burst];
+            int fields = gun * _GUN_FIELDS;
+            int count = _burstCounts[burst];
+            float time = count > 1 ? (_burstStarts[burst] + (float)_burstLengths[burst] * i / (count - 1)) / 100f : _burstStarts[burst] / 100f;
+
+            int key = _burstAimStarts[burst];
+            int aims = AimCount(_burstAimCodes[burst]);
+            float yaw = _aimYaws[key];
+            float pitch = _aimPitches[key];
+            if (aims > 1 && count > 1)
+            {
+                float u = (float)i * (aims - 1) / (count - 1);
+                int k = Mathf.Min((int)u, aims - 1);
+                int next = key + (k + 1 < aims ? k + 1 : k);
+                float s = u - k;
+                key += k;
+                yaw = _aimYaws[key] + (_aimYaws[next] - _aimYaws[key]) * s;
+                pitch = _aimPitches[key] + (_aimPitches[next] - _aimPitches[key]) * s;
+            }
+
+            // The gun's spread, from two numbers that look random but are always the same for a bullet. Evenly spread noise
+            // 1.732 times as wide has the spread as its rms.
+            int h = (burst % 100000 * 7919 + i % 1000 * 10473) % 65536;
+            h = (h * 25173 + 13849) % 65536;
+            float spread = _gunFields[fields + 5] / 1000f * 1.732f * Mathf.Rad2Deg;
+            float jitterYaw = (h / 32767.5f - 1f) * spread;
+            h = (h * 25173 + 13849) % 65536;
+            float jitterPitch = (h / 32767.5f - 1f) * spread;
+            Vector3 direction = Quaternion.Euler(pitch * _DEGREES_PER_AIM_STEP + jitterPitch, yaw * _DEGREES_PER_AIM_STEP + jitterYaw, 0f) * Vector3.forward;
+
+            Pose(_gunFields[fields], time);
+            Vector3 offset = new Vector3(_gunFields[fields + 1], _gunFields[fields + 2], _gunFields[fields + 3]) * 0.1f;
+            _bulletSampleTimes[bullet] = time;
+            _bulletSpawnTimes[bullet] = time;
+            _bulletDeathTimes[bullet] = time + _burstLives[burst] / 100f;
+            _bulletIds[bullet] = (uint)bullet;
+            _bulletPositions[bullet] = _posePosition + _poseRotation * offset;
+            _bulletVelocities[bullet] = _poseVelocity + _poseRotation * (direction * _gunFields[fields + 4]);
+            _bulletGravityScales[bullet] = _gunFields[fields + 6] / 1000f;
+        }
+
+        /// <summary>
+        /// A vehicle's position, rotation and velocity between frames, into the pose fields. Velocity is the frames' central
+        /// differences. A vehicle of -1 is the world.
+        /// </summary>
+        private void Pose(int vehicle, float time)
+        {
+            if (vehicle < 0)
+            {
+                _posePosition = Vector3.zero;
+                _poseRotation = Quaternion.identity;
+                _poseVelocity = Vector3.zero;
+                return;
+            }
+            int n = _vehicleCount;
+            int last = _frameCount - 1;
+            float[] times = _frameTimes;
+            if (last <= 0)
+            {
+                _posePosition = _positions[vehicle];
+                _poseRotation = _rotations[vehicle];
+                _poseVelocity = Vector3.zero;
+                return;
+            }
+
+            // Times asked for are nearly in order, so the frame is close to the last one found.
+            int a = _poseFrame < last ? _poseFrame : last - 1;
+            while (a > 0 && times[a] > time) a--;
+            while (a + 2 <= last && times[a + 1] <= time) a++;
+            _poseFrame = a;
+
+            float length = times[a + 1] - times[a];
+            float s = length > 0f ? Mathf.Clamp01((time - times[a]) / length) : 0f;
+            int slot = a * n + vehicle;
+            _posePosition = Vector3.Lerp(_positions[slot], _positions[slot + n], s);
+            _poseRotation = Quaternion.Slerp(_rotations[slot], _rotations[slot + n], s);
+            _poseVelocity = Vector3.Lerp(FrameVelocity(a, vehicle, last), FrameVelocity(a + 1, vehicle, last), s);
+        }
+
+        private Vector3 FrameVelocity(int frame, int vehicle, int last)
+        {
+            int before = frame > 0 ? frame - 1 : 0;
+            int after = frame < last ? frame + 1 : last;
+            float span = _frameTimes[after] - _frameTimes[before];
+            int n = _vehicleCount;
+            return span > 0f ? (_positions[after * n + vehicle] - _positions[before * n + vehicle]) / span : Vector3.zero;
+        }
+
+        #endregion // BURSTS
+
         #region WEAPONS
 
         /// <summary>One weapon at a time: a bomb's release, or a guided one's samples rebuilt on all its sample times.</summary>
@@ -1086,8 +1372,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _symbols = new int[_CONTEXTS * 33];
                 _hasTable = new bool[_CONTEXTS];
             }
+            for (int c = 0; c < _CONTEXTS; c++) _hasTable[c] = false;
             var lengths = new int[33];
-            for (int c = 0; c < _CONTEXTS; c++)
+            int contexts = _contexts;
+            for (int c = 0; c < contexts; c++)
             {
                 _hasTable[c] = PayloadBits(1) == 1u;
                 if (!_hasTable[c]) continue;
@@ -1403,6 +1691,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public Vector3[] BulletPositions => _bulletPositions;
         public Vector3[] BulletVelocities => _bulletVelocities;
         public float[] BulletGravityScales => _bulletGravityScales;
+        /// <summary>Whether the bullets are made up from bursts. Then these have the bursts, as CompactBursts in the converter.</summary>
+        public bool HasBursts => _hasBursts;
+        public int GunCount => _gunCount;
+        /// <summary>Vehicle, offset x, y, z in decimetres, speed, spread in 1/1000 rad and gravity scale in 1/1000, by gun times 7 plus field.</summary>
+        public int[] GunFields => _gunFields;
+        public int BurstCount => _burstCount;
+        public int[] BurstStarts => _burstStarts;
+        public int[] BurstLengths => _burstLengths;
+        public int[] BurstGuns => _burstGuns;
+        public int[] BurstBullets => _burstCounts;
+        public int[] BurstLives => _burstLives;
+        /// <summary>Where each burst's aims start in the aim arrays, and the code for how many it has.</summary>
+        public int[] BurstAimStarts => _burstAimStarts;
+        public int[] BurstAimCodes => _burstAimCodes;
+        public int[] AimYaws => _aimYaws;
+        public int[] AimPitches => _aimPitches;
         public int HitCount => _hitCount;
         public float[] HitTimes => _hitTimes;
         public Vector3[] HitPositions => _hitPositions;

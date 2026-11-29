@@ -15,8 +15,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         Huffman = 1,
     }
 
+    /// <summary>How the compact format stores bullets. The header says which, so a reader handles both.</summary>
+    public enum TV_BulletDetail
+    {
+        /// <summary>When each gun fired and where it aimed, and bullets made up from that. About half the size of a gunfight. The default.</summary>
+        Bursts = 0,
+        /// <summary>Every recorded bullet, and the hits.</summary>
+        All = 1,
+    }
+
     /// <summary>
-    /// Writes the recorder's last recording in the compact format, version 3, for sharing, saving and exporting.
+    /// Writes the recorder's last recording in the compact format, version 4, for sharing, saving and exporting.
     /// </summary>
     /// <remarks>
     /// Follows the converter's Compact and CompactCoding classes, the reference implementation, value for value. See
@@ -38,12 +47,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         [Tooltip("Range is the smallest. Huffman is about 8% bigger and decodes about twice as fast.")]
         [SerializeField] private TV_CompactCoder coder;
+        [Tooltip("Bursts stores when each gun fired and makes tracers up from that, for about half the size of a gunfight. All stores every recorded bullet. The log export always has every one.")]
+        [SerializeField] private TV_BulletDetail bulletDetail;
 
         #endregion // PUBLIC FIELDS
 
         #region PRIVATE FIELDS
 
-        private const int _VERSION = 3;
+        private const int _VERSION = 4;
         private const float _POSITION_TOLERANCE = 2f; // Metres.
         private const float _ROTATION_TOLERANCE = 2f; // Degrees.
         private const int _MAX_GAP = 32;
@@ -89,7 +100,27 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _WEAPON_GAP = 32;
         private const int _WEAPON_YAW = 33;
         private const int _WEAPON_X = 36;
-        private const int _CONTEXTS = 39;
+        private const int _GUN_FIELD = 39;
+        private const int _BURST_START = 40;
+        private const int _BURST_LENGTH = 41;
+        private const int _BURST_GUN = 42;
+        private const int _BURST_COUNT = 43;
+        private const int _BURST_LIFE = 44;
+        private const int _AIM_CODE = 45;
+        private const int _AIM_YAW = 46;
+        private const int _AIM_PITCH = 47;
+        private const int _CONTEXTS = 48;
+
+        // Bursts, as CompactBursts in the converter.
+        private const int _AIM_STEPS = 2048; // Per turn.
+        private const int _MAX_AIM_CODE = 6;
+        private const int _MAX_AIMS = 33;
+        private const int _GUN_FIELDS = 7; // Vehicle, offset x, y, z in decimetres, speed, spread in 1/1000 rad, gravity scale in 1/1000.
+        private const float _AIM_STEPS_PER_RADIAN = _AIM_STEPS / (2f * Mathf.PI);
+        private const float _BURST_GAP = 1f; // Seconds between a gun's shots that start a new burst.
+        private const float _SAME_BULLET_GAP = 0.1f; // Seconds within which a gun's bullet with the same ID is the same bullet.
+        private const float _GOOD_FIT = 5f; // Aim steps of error, rms, that are good enough without another aim.
+        private const int _BURST_DATA = 7; // Start, length, gun, bullets, life, first aim, aim code.
 
         // The range coder, as CompactCoding.RangeCode.
         private const int _ADAPTIVE_BITS = 2;
@@ -163,6 +194,60 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int[] _order = new int[0];
         private int _bulletCount;
 
+        // Bursts. One source's shots in spawn order, with their aims, then one gun's of those, and sums per gun.
+        private const int _SHOT_ORDER = 0;
+        private const int _SHOT_AIM = 1;
+        private const int _SHOT_GUN = 2;
+        private const int _SHOT_BURST = 3;
+        private const int _SHOT_SORT = 4;
+        private const int _SHOT_GUNS = 5;
+        private const int _SHOT_WRITE = 6;
+        private const int _ORDER_CHUNK = 64;
+        private const int _AIM_CHUNK = 16;
+        private const int _SORT_CHUNK = 8;
+        private const int _WRITE_CHUNK = 32;
+        private bool _bursts;
+        private int _shotSource;
+        private int _shotStage;
+        private int _shotIndex;
+        private int _shotGun;
+        private int _shotCount;
+        private int[] _shots = new int[0]; // Bullet indices in the source.
+        private float[] _shotYaws = new float[0];
+        private float[] _shotPitches = new float[0];
+        private int _gunShotCount;
+        private int[] _gunShots = new int[0]; // Into the shots.
+        private Vector3[] _gunOffsets = new Vector3[0];
+        private float[] _gunSpeeds = new float[0];
+        private int[] _gunTotals = new int[0];
+        private float _gunError;
+        private int _gunCount;
+        private int[] _gunFields = new int[0];
+        private int _burstCount;
+        private int[] _burstData = new int[0];
+        private int[] _burstOrder = new int[0];
+        private int _aimCount;
+        private int[] _aimYaws = new int[0];
+        private int[] _aimPitches = new int[0];
+        private readonly float[] _fitYaws = new float[_MAX_AIMS];
+        private readonly float[] _fitPitches = new float[_MAX_AIMS];
+        private readonly float[] _fitOwn = new float[_MAX_AIMS];
+        private readonly float[] _fitShared = new float[_MAX_AIMS];
+        private readonly int[] _tryYaws = new int[_MAX_AIMS];
+        private readonly int[] _tryPitches = new int[_MAX_AIMS];
+        private readonly int[] _bestYaws = new int[_MAX_AIMS];
+        private readonly int[] _bestPitches = new int[_MAX_AIMS];
+        private int _bestCode;
+        private float _bestError;
+        private int[] _lastLives = new int[0];
+        private int[] _lastYaws = new int[0];
+        private int[] _lastPitches = new int[0];
+        private int _lastStart;
+        private int _poseFrame;
+        private Vector3 _posePosition;
+        private Quaternion _poseRotation;
+        private Vector3 _poseVelocity;
+
         // Encoding runs in slices over several frames. This is where it's got to.
         private const float _STEP_MILLISECONDS = 2f;
         private const int _QUANTIZE_CHUNK = 256;
@@ -173,6 +258,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _PHASE_REST = 3;
         private const int _PHASE_WEAPONS = 4;
         private const int _PHASE_CODE = 5;
+        private const int _PHASE_BURSTS = 6; // Instead of bullets.
         private const int _STAGE_QUANTIZE = 0;
         private const int _STAGE_GREEDY = 1;
         private const int _STAGE_VERIFY = 2;
@@ -339,6 +425,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             set => coder = value;
         }
 
+        /// <summary>How the next encodings of the recorder's recording store bullets. A decoded recording keeps how it came.</summary>
+        [JetBrains.Annotations.PublicAPI]
+        public TV_BulletDetail BulletDetail
+        {
+            get => bulletDetail;
+            set => bulletDetail = value;
+        }
+
         /// <summary>Reads what's being encoded into the source fields: the recorder's last recording, or the reader's.</summary>
         private void LoadSource(TV_CompactReader reader)
         {
@@ -480,6 +574,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _end = allFrames > 0 ? frameTimes[last] : 0f;
             _frameCount = allFrames > 0 ? last - first + 1 : 0;
             _huffman = (int)coder == (int)TV_CompactCoder.Huffman;
+            // Bursts can't be turned back into the bullets they came from, and a decoded bullet doesn't say which gun fired it.
+            _bursts = _sourceReader ? _sourceReader.HasBursts : (int)bulletDetail == (int)TV_BulletDetail.Bursts;
+            _shotSource = 0;
+            _shotStage = _SHOT_ORDER;
+            _shotIndex = 0;
+            _shotCount = 0;
+            _gunCount = 0;
+            _burstCount = 0;
+            _aimCount = 0;
+            _poseFrame = 0;
 
             _length = 0;
             _bits = 0;
@@ -501,6 +605,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Bits(67u, 8);
             UInt(_VERSION);
             UInt(_huffman ? 1 : 0);
+            UInt(_bursts ? 1 : 0);
             Int((int)Math.Round(_srcReferenceLatitude * 1e7));
             Int((int)Math.Round(_srcReferenceLongitude * 1e7));
             Int((int)Math.Round(_srcSeaLevel * 1000.0));
@@ -541,7 +646,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Write(_COUNT, frameCount);
             for (int f = 0; f < frameCount; f++) Write(_FRAME_TIME, times[f] - Linear(times, f));
 
-            _phase = n > 0 ? _PHASE_VEHICLES : _PHASE_BULLETS;
+            _phase = n > 0 ? _PHASE_VEHICLES : _bursts ? _PHASE_BURSTS : _PHASE_BULLETS;
             _count = frameCount;
             _seriesIsWeapon = false;
             _vehicle = 0;
@@ -557,10 +662,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 if (_phase == _PHASE_VEHICLES || _phase == _PHASE_WEAPONS) StepVehicle();
                 else if (_phase == _PHASE_BULLETS) StepBullets();
+                else if (_phase == _PHASE_BURSTS) StepBursts();
                 else if (_phase == _PHASE_REST)
                 {
-                    if (_sourceReader) WriteDecodedHits(_shift, _end);
-                    else WriteHits(recorder_Singleton.BulletSources, _shift, _end);
+                    // Bursts have no hits.
+                    if (!_bursts && _sourceReader) WriteDecodedHits(_shift, _end);
+                    else if (!_bursts) WriteHits(recorder_Singleton.BulletSources, _shift, _end);
                     WriteEvents(_shift, _end);
                     BeginWeapons();
                 }
@@ -676,7 +783,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _stage = _STAGE_QUANTIZE;
             _cursor = 0;
             if (_vehicle < _srcVehicleCount) return;
-            _phase = _PHASE_BULLETS;
+            _phase = _bursts ? _PHASE_BURSTS : _PHASE_BULLETS;
             _cursor = -1;
         }
 
@@ -1332,6 +1439,482 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         #endregion // BULLETS AND HITS
+
+        #region BURSTS
+
+        /// <summary>
+        /// A piece of the bursts. From the recorder: each source's shots in the range in spawn order, each shot's aim, then
+        /// each gun's bursts. From a decoded recording: its bursts, cut to the range. Then they're sorted by start and
+        /// written, as Compact.WriteBursts does.
+        /// </summary>
+        private void StepBursts()
+        {
+            if (_shotStage == _SHOT_SORT) StepBurstSort();
+            else if (_shotStage == _SHOT_GUNS) WriteGuns();
+            else if (_shotStage == _SHOT_WRITE) StepBurstWrite();
+            else if (_sourceReader) StepDecodedBursts();
+            else
+            {
+                TV_BulletSource[] sources = recorder_Singleton.BulletSources;
+                if (_shotSource >= sources.Length) BeginBurstSort();
+                else if (_shotStage == _SHOT_ORDER) StepShotOrder(sources[_shotSource]);
+                else if (_shotStage == _SHOT_AIM) StepShotAims(sources[_shotSource]);
+                else if (_shotStage == _SHOT_GUN) BeginGun(sources[_shotSource]);
+                else StepGunBurst(sources[_shotSource]);
+            }
+        }
+
+        /// <summary>Puts a chunk of the source's bullets that spawned in the range in spawn order, without the ones found twice.</summary>
+        private void StepShotOrder(TV_BulletSource source)
+        {
+            int total = source.SpawnCount;
+            float[] spawns = source.SpawnTimes;
+            uint[] ids = source.SpawnIds;
+            int[] guns = source.SpawnGuns;
+            if (_shotIndex == 0)
+            {
+                _shotCount = 0;
+                if (_shots.Length < total)
+                {
+                    _shots = new int[total];
+                    _gunShots = new int[total];
+                    _shotYaws = new float[total];
+                    _shotPitches = new float[total];
+                }
+            }
+            int[] shots = _shots;
+            int end = _shotIndex + _ORDER_CHUNK < total ? _shotIndex + _ORDER_CHUNK : total;
+            for (int b = _shotIndex; b < end; b++)
+            {
+                float spawn = spawns[b];
+                if (spawn < _shift || spawn > _end) continue;
+
+                // Bullets come nearly in order, so the place is close to the end, and so is the same bullet found before.
+                int at = _shotCount;
+                while (at > 0 && spawns[shots[at - 1]] > spawn) at--;
+                bool repeat = false;
+                for (int k = at - 1; k >= 0 && spawn - spawns[shots[k]] < _SAME_BULLET_GAP && !repeat; k--)
+                    repeat = ids[shots[k]] == ids[b] && guns[shots[k]] == guns[b];
+                for (int k = at; k < _shotCount && spawns[shots[k]] - spawn < _SAME_BULLET_GAP && !repeat; k++)
+                    repeat = ids[shots[k]] == ids[b] && guns[shots[k]] == guns[b];
+                if (repeat) continue;
+
+                if (at < _shotCount) Array.Copy(shots, at, shots, at + 1, _shotCount - at);
+                shots[at] = b;
+                _shotCount++;
+            }
+            _shotIndex = end;
+            if (_shotIndex < total) return;
+
+            int gunCount = source.GunCount;
+            _gunOffsets = new Vector3[gunCount];
+            _gunSpeeds = new float[gunCount];
+            _gunTotals = new int[gunCount];
+            _shotStage = _SHOT_AIM;
+            _shotIndex = 0;
+            _poseFrame = 0;
+        }
+
+        /// <summary>A chunk of shots' aims relative to the vehicle, and what they say about their guns' offsets and speeds.</summary>
+        private void StepShotAims(TV_BulletSource source)
+        {
+            int vehicle = source.VehicleIndex;
+            float[] samples = source.SpawnSampleTimes;
+            float[] spawns = source.SpawnTimes;
+            Vector3[] positions = source.SpawnPositions;
+            Vector3[] velocities = source.SpawnVelocities;
+            float[] scales = source.SpawnGravityScales;
+            int[] guns = source.SpawnGuns;
+            int end = _shotIndex + _AIM_CHUNK < _shotCount ? _shotIndex + _AIM_CHUNK : _shotCount;
+            for (int i = _shotIndex; i < end; i++)
+            {
+                int b = _shots[i];
+                int gun = guns[b];
+                float age = samples[b] - spawns[b];
+                Vector3 fall = _srcGravity * scales[b];
+                Vector3 velocity = velocities[b] - fall * age;
+                Vector3 position = positions[b] - velocity * age - fall * (0.5f * age * age);
+                Pose(vehicle, spawns[b]);
+                Quaternion inverse = Quaternion.Inverse(_poseRotation);
+                _gunOffsets[gun] += inverse * (position - _posePosition);
+                Vector3 relative = inverse * (velocity - _poseVelocity);
+                float speed = relative.magnitude;
+                _gunSpeeds[gun] += speed;
+                _gunTotals[gun]++;
+                bool moving = speed >= 0.01f;
+                _shotYaws[i] = moving ? Mathf.Atan2(relative.x, relative.z) * _AIM_STEPS_PER_RADIAN : 0f;
+                _shotPitches[i] = moving ? -Mathf.Asin(Mathf.Clamp(relative.y / speed, -1f, 1f)) * _AIM_STEPS_PER_RADIAN : 0f;
+            }
+            _shotIndex = end;
+            if (_shotIndex < _shotCount) return;
+            _shotStage = _SHOT_GUN;
+            _shotGun = 0;
+        }
+
+        /// <summary>Collects the next gun's shots, or goes on to the next source.</summary>
+        private void BeginGun(TV_BulletSource source)
+        {
+            while (_shotGun < _gunTotals.Length && _gunTotals[_shotGun] == 0) _shotGun++;
+            if (_shotGun >= _gunTotals.Length)
+            {
+                _shotSource++;
+                _shotStage = _SHOT_ORDER;
+                _shotIndex = 0;
+                return;
+            }
+
+            int[] guns = source.SpawnGuns;
+            _gunShotCount = 0;
+            int count = _shotCount;
+            for (int i = 0; i < count; i++)
+                if (guns[_shots[i]] == _shotGun) _gunShots[_gunShotCount++] = i;
+            _gunError = 0f;
+            _shotIndex = 0;
+            _shotStage = _SHOT_BURST;
+        }
+
+        /// <summary>The gun's next burst, and after the last one, the gun.</summary>
+        private void StepGunBurst(TV_BulletSource source)
+        {
+            float[] spawns = source.SpawnTimes;
+            float[] deaths = source.DeathTimes;
+            int first = _shotIndex;
+            int past = first;
+            float lifeSum = 0f;
+            float last = 0f;
+            while (past < _gunShotCount)
+            {
+                int shot = _gunShots[past];
+                int b = _shots[shot];
+                float spawn = spawns[b];
+                if (past > first)
+                {
+                    if (spawn - last > _BURST_GAP) break;
+                    // Yaw a whole number of turns from the shot before's, so turning past behind doesn't jump.
+                    float before = _shotYaws[_gunShots[past - 1]];
+                    _shotYaws[shot] -= Mathf.Round((_shotYaws[shot] - before) / _AIM_STEPS) * _AIM_STEPS;
+                }
+                last = spawn;
+                lifeSum += deaths[b] - spawn;
+                past++;
+            }
+
+            int count = past - first;
+            FitAims(first, count);
+            _gunError += _bestError;
+            int start = Cs(spawns[_shots[_gunShots[first]]] - _shift);
+            int life = Cs(lifeSum / count);
+            AddBurst(start, Cs(last - _shift) - start, _gunCount, count, life > 0 ? life : 1);
+            _shotIndex = past;
+            if (_shotIndex < _gunShotCount) return;
+
+            int total = _gunTotals[_shotGun];
+            Vector3 offset = _gunOffsets[_shotGun] * (10f / total);
+            int fields = AddGun();
+            _gunFields[fields] = source.VehicleIndex;
+            _gunFields[fields + 1] = Mathf.RoundToInt(offset.x);
+            _gunFields[fields + 2] = Mathf.RoundToInt(offset.y);
+            _gunFields[fields + 3] = Mathf.RoundToInt(offset.z);
+            _gunFields[fields + 4] = Mathf.RoundToInt(_gunSpeeds[_shotGun] / total);
+            _gunFields[fields + 5] = Mathf.RoundToInt(Mathf.Sqrt(_gunError / (2 * total)) / _AIM_STEPS_PER_RADIAN * 1000f);
+            _gunFields[fields + 6] = Mm(source.SpawnGravityScales[_shots[_gunShots[0]]]);
+            _shotGun++;
+            _shotStage = _SHOT_GUN;
+        }
+
+        /// <summary>The fewest evenly spaced aims that follow a burst's shots about as well as more would, into the best fields. As CompactBursts.Fit.</summary>
+        private void FitAims(int first, int count)
+        {
+            _bestError = float.MaxValue;
+            _bestCode = 0;
+            for (int code = 0; code <= _MAX_AIM_CODE; code++)
+            {
+                int n = AimCount(code);
+                if (code > 0 && n * 2 > count) break;
+                for (int k = 0; k < n; k++)
+                {
+                    _fitYaws[k] = 0f;
+                    _fitPitches[k] = 0f;
+                    _fitOwn[k] = 0f;
+                    _fitShared[k] = 0f;
+                }
+                // Least squares: each shot is a blend of two neighbouring aims, so the equations only tie neighbours
+                // together, and one pass down and one back up solves them.
+                float scale = n > 1 ? (float)(n - 1) / (count - 1) : 0f;
+                for (int i = 0; i < count; i++)
+                {
+                    int shot = _gunShots[first + i];
+                    float yaw = _shotYaws[shot];
+                    float pitch = _shotPitches[shot];
+                    float u = i * scale;
+                    int k = Mathf.Min((int)u, n - 1);
+                    float s = u - k;
+                    float w = 1f - s;
+                    _fitYaws[k] += yaw * w;
+                    _fitPitches[k] += pitch * w;
+                    _fitOwn[k] += w * w;
+                    if (k + 1 >= n) continue;
+                    _fitYaws[k + 1] += yaw * s;
+                    _fitPitches[k + 1] += pitch * s;
+                    _fitOwn[k + 1] += s * s;
+                    _fitShared[k] += s * w;
+                }
+                for (int k = 1; k < n; k++)
+                {
+                    float factor = _fitShared[k - 1] / _fitOwn[k - 1];
+                    _fitOwn[k] -= factor * _fitShared[k - 1];
+                    _fitYaws[k] -= _fitYaws[k - 1] * factor;
+                    _fitPitches[k] -= _fitPitches[k - 1] * factor;
+                }
+                for (int k = n - 1; k >= 0; k--)
+                {
+                    if (k + 1 < n)
+                    {
+                        _fitYaws[k] -= _fitYaws[k + 1] * _fitShared[k];
+                        _fitPitches[k] -= _fitPitches[k + 1] * _fitShared[k];
+                    }
+                    _fitYaws[k] /= _fitOwn[k];
+                    _fitPitches[k] /= _fitOwn[k];
+                    _tryYaws[k] = Mathf.RoundToInt(_fitYaws[k]);
+                    _tryPitches[k] = Mathf.RoundToInt(_fitPitches[k]);
+                }
+                float error = 0f;
+                for (int i = 0; i < count; i++)
+                {
+                    int shot = _gunShots[first + i];
+                    float u = i * scale;
+                    int k = Mathf.Min((int)u, n - 1);
+                    int next = k + 1 < n ? k + 1 : k;
+                    float s = u - k;
+                    float yaw = _shotYaws[shot] - (_tryYaws[k] + (_tryYaws[next] - _tryYaws[k]) * s);
+                    float pitch = _shotPitches[shot] - (_tryPitches[k] + (_tryPitches[next] - _tryPitches[k]) * s);
+                    error += yaw * yaw + pitch * pitch;
+                }
+                // More aims have to be clearly better, or they're only following the gun's spread.
+                if (error < _bestError * 0.5f)
+                {
+                    Array.Copy(_tryYaws, _bestYaws, n);
+                    Array.Copy(_tryPitches, _bestPitches, n);
+                    _bestCode = code;
+                    _bestError = error;
+                }
+                if (_bestError <= _GOOD_FIT * _GOOD_FIT * 2 * count) break;
+            }
+        }
+
+        /// <summary>Adds a burst with the aims in the best fields.</summary>
+        private void AddBurst(int start, int length, int gun, int count, int life)
+        {
+            int at = _burstCount * _BURST_DATA;
+            if (at + _BURST_DATA > _burstData.Length) _burstData = GrowInts(_burstData, at, at + _BURST_DATA);
+            int aims = AimCount(_bestCode);
+            if (_aimCount + aims > _aimYaws.Length)
+            {
+                _aimYaws = GrowInts(_aimYaws, _aimCount, _aimCount + aims);
+                _aimPitches = GrowInts(_aimPitches, _aimCount, _aimCount + aims);
+            }
+            _burstData[at] = start;
+            _burstData[at + 1] = length;
+            _burstData[at + 2] = gun;
+            _burstData[at + 3] = count;
+            _burstData[at + 4] = life;
+            _burstData[at + 5] = _aimCount;
+            _burstData[at + 6] = _bestCode;
+            Array.Copy(_bestYaws, 0, _aimYaws, _aimCount, aims);
+            Array.Copy(_bestPitches, 0, _aimPitches, _aimCount, aims);
+            _aimCount += aims;
+            _burstCount++;
+        }
+
+        /// <summary>Makes room for a gun, and returns where its fields start.</summary>
+        private int AddGun()
+        {
+            int at = _gunCount * _GUN_FIELDS;
+            if (at + _GUN_FIELDS > _gunFields.Length) _gunFields = GrowInts(_gunFields, at, at + _GUN_FIELDS);
+            _gunCount++;
+            return at;
+        }
+
+        private static int[] GrowInts(int[] values, int count, int needed)
+        {
+            var grown = new int[Mathf.Max(needed, 64, values.Length * 2)];
+            Array.Copy(values, grown, count);
+            return grown;
+        }
+
+        /// <summary>A decoded recording's next burst, cut to the bullets that spawn in the range.</summary>
+        private void StepDecodedBursts()
+        {
+            TV_CompactReader d = _sourceReader;
+            if (_shotIndex == 0)
+            {
+                _gunCount = d.GunCount;
+                _gunFields = d.GunFields;
+            }
+            if (_shotIndex >= d.BurstCount)
+            {
+                BeginBurstSort();
+                return;
+            }
+
+            int burst = _shotIndex++;
+            int start = d.BurstStarts[burst];
+            int count = d.BurstBullets[burst];
+            float step = count > 1 ? (float)d.BurstLengths[burst] / (count - 1) : 0f;
+            int from = Cs(_shift);
+            int to = Cs(_end);
+            int first = 0;
+            int last = count - 1;
+            if (step > 0f)
+            {
+                first = Mathf.Max(Mathf.CeilToInt((from - start) / step - 0.001f), 0);
+                last = Mathf.Min(Mathf.FloorToInt((to - start) / step + 0.001f), count - 1);
+            }
+            else if (start < from || start > to) return;
+            int kept = last - first + 1;
+            if (kept < 1) return;
+
+            // The aims at the kept bullets, at most one for every two.
+            int aims = AimCount(d.BurstAimCodes[burst]);
+            int aimStart = d.BurstAimStarts[burst];
+            int[] yaws = d.AimYaws;
+            int[] pitches = d.AimPitches;
+            _bestCode = d.BurstAimCodes[burst];
+            if (kept < count)
+                while (_bestCode > 0 && AimCount(_bestCode) * 2 > kept) _bestCode--;
+            int keptAims = AimCount(_bestCode);
+            for (int k = 0; k < keptAims; k++)
+            {
+                float bullet = first + (keptAims > 1 ? (float)k * (kept - 1) / (keptAims - 1) : 0.5f * (kept - 1));
+                float u = count > 1 ? bullet * (aims - 1) / (count - 1) : 0f;
+                int a = Mathf.Min((int)u, aims - 1);
+                int next = a + 1 < aims ? a + 1 : a;
+                _bestYaws[k] = Mathf.RoundToInt(Mathf.Lerp(yaws[aimStart + a], yaws[aimStart + next], u - a));
+                _bestPitches[k] = Mathf.RoundToInt(Mathf.Lerp(pitches[aimStart + a], pitches[aimStart + next], u - a));
+            }
+            AddBurst(Mathf.RoundToInt(start + step * first) - from, Mathf.RoundToInt(step * (kept - 1)), d.BurstGuns[burst], kept, d.BurstLives[burst]);
+        }
+
+        private void BeginBurstSort()
+        {
+            if (_burstOrder.Length < _burstCount) _burstOrder = new int[_burstCount];
+            _shotIndex = 0;
+            _shotStage = _SHOT_SORT;
+        }
+
+        /// <summary>A chunk of an insertion sort of the bursts by start, keeping the order of ties.</summary>
+        private void StepBurstSort()
+        {
+            int end = _shotIndex + _SORT_CHUNK < _burstCount ? _shotIndex + _SORT_CHUNK : _burstCount;
+            for (int b = _shotIndex; b < end; b++)
+            {
+                int start = _burstData[b * _BURST_DATA];
+                int at = b;
+                while (at > 0 && _burstData[_burstOrder[at - 1] * _BURST_DATA] > start) at--;
+                if (at < b) Array.Copy(_burstOrder, at, _burstOrder, at + 1, b - at);
+                _burstOrder[at] = b;
+            }
+            _shotIndex = end;
+            if (_shotIndex == _burstCount) _shotStage = _SHOT_GUNS;
+        }
+
+        private void WriteGuns()
+        {
+            int guns = _gunCount;
+            Write(_COUNT, guns);
+            int fieldCount = guns * _GUN_FIELDS;
+            for (int i = 0; i < fieldCount; i++) Write(_GUN_FIELD, _gunFields[i]);
+            if (_sourceReader) _gunFields = new int[0]; // It was the reader's own.
+            Write(_COUNT, _burstCount);
+            _lastLives = new int[guns];
+            _lastYaws = new int[guns];
+            _lastPitches = new int[guns];
+            _lastStart = 0;
+            _shotIndex = 0;
+            _shotStage = _SHOT_WRITE;
+        }
+
+        private void StepBurstWrite()
+        {
+            int end = _shotIndex + _WRITE_CHUNK < _burstCount ? _shotIndex + _WRITE_CHUNK : _burstCount;
+            for (int i = _shotIndex; i < end; i++)
+            {
+                int at = _burstOrder[i] * _BURST_DATA;
+                int gun = _burstData[at + 2];
+                Write(_BURST_START, _burstData[at] - _lastStart);
+                _lastStart = _burstData[at];
+                Write(_BURST_LENGTH, _burstData[at + 1]);
+                Write(_BURST_GUN, gun);
+                Write(_BURST_COUNT, _burstData[at + 3]);
+                Write(_BURST_LIFE, _burstData[at + 4] - _lastLives[gun]);
+                _lastLives[gun] = _burstData[at + 4];
+                int code = _burstData[at + 6];
+                Write(_AIM_CODE, code);
+                int aim = _burstData[at + 5];
+                int aimEnd = aim + AimCount(code);
+                for (; aim < aimEnd; aim++)
+                {
+                    Write(_AIM_YAW, _aimYaws[aim] - _lastYaws[gun]);
+                    Write(_AIM_PITCH, _aimPitches[aim] - _lastPitches[gun]);
+                    _lastYaws[gun] = _aimYaws[aim];
+                    _lastPitches[gun] = _aimPitches[aim];
+                }
+            }
+            _shotIndex = end;
+            if (_shotIndex == _burstCount) _phase = _PHASE_REST;
+        }
+
+        /// <summary>How many aims a code stands for: 1, 2, 3, 5, 9, 17 or 33.</summary>
+        private static int AimCount(int code) => code == 0 ? 1 : (1 << (code - 1)) + 1;
+
+        /// <summary>
+        /// A vehicle's position, rotation and velocity between frames, into the pose fields. Velocity is the frames' central
+        /// differences. A vehicle of -1 is the world.
+        /// </summary>
+        private void Pose(int vehicle, float time)
+        {
+            if (vehicle < 0)
+            {
+                _posePosition = Vector3.zero;
+                _poseRotation = Quaternion.identity;
+                _poseVelocity = Vector3.zero;
+                return;
+            }
+            int n = _srcVehicleCount;
+            int last = _srcFrameCount - 1;
+            float[] times = _srcFrameTimes;
+            if (last <= 0)
+            {
+                _posePosition = _srcPositions[vehicle];
+                _poseRotation = _srcRotations[vehicle];
+                _poseVelocity = Vector3.zero;
+                return;
+            }
+
+            // Times asked for are nearly in order, so the frame is close to the last one found.
+            int a = _poseFrame < last ? _poseFrame : last - 1;
+            while (a > 0 && times[a] > time) a--;
+            while (a + 2 <= last && times[a + 1] <= time) a++;
+            _poseFrame = a;
+
+            float length = times[a + 1] - times[a];
+            float s = length > 0f ? Mathf.Clamp01((time - times[a]) / length) : 0f;
+            int slot = a * n + vehicle;
+            _posePosition = Vector3.Lerp(_srcPositions[slot], _srcPositions[slot + n], s);
+            _poseRotation = Quaternion.Slerp(_srcRotations[slot], _srcRotations[slot + n], s);
+            _poseVelocity = Vector3.Lerp(FrameVelocity(a, vehicle, last), FrameVelocity(a + 1, vehicle, last), s);
+        }
+
+        private Vector3 FrameVelocity(int frame, int vehicle, int last)
+        {
+            int before = frame > 0 ? frame - 1 : 0;
+            int after = frame < last ? frame + 1 : last;
+            float span = _srcFrameTimes[after] - _srcFrameTimes[before];
+            int n = _srcVehicleCount;
+            return span > 0f ? (_srcPositions[after * n + vehicle] - _srcPositions[before * n + vehicle]) / span : Vector3.zero;
+        }
+
+        #endregion // BURSTS
 
         #region EVENTS
 
