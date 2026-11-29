@@ -12,6 +12,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         Violet
     }
 
+    /// <summary>How a weapon is recorded: guided ones are sampled as they fly, bombs only where they start and end.</summary>
+    public enum TV_WeaponKind
+    {
+        Guided,
+        Bomb
+    }
+
     public static class ObjectColorExtensions
     {
         public static string UdonEnumToString(this ObjectColor color)

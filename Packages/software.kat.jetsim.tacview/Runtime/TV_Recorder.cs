@@ -119,6 +119,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 else ExportStep();
             }
             if (!_isRecording) return;
+            if (_flyingCount > 0) WeaponStep();
 
             _recordingTimer += Time.deltaTime;
             if (_recordingTimer < _secondsPerFrame) return;
@@ -144,6 +145,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _recordingTimer = 0f;
             _frameCount = 0;
             _eventCount = 0;
+            ResetWeapons();
             _recordingStartTime = Time.time;
             _recordingStartUtc = DateTime.UtcNow;
             _recordingId = _recordingStartUtc.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
@@ -178,6 +180,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (!_isRecording) return;
 
+            EndAllFlights();
             _isRecording = false;
             foreach (TV_BulletSource source in bulletSources)
                 source._StopRecording();
@@ -347,7 +350,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // [JetSimTacview] <recordingId> <chunk>/<total> <tokens...>
         // Text tokens are escaped with TV_Utils.EscapeToken so they never contain spaces.
         //
-        // JSTV 4
+        // JSTV 5
         // REF <referenceLatitude> <referenceLongitude> <seaLevel> <startUtc> <gravityX> <gravityY> <gravityZ>
         // OBJ <vehicleCount>, then per vehicle: <name> <objectType> <color> <callsign> <pilot>
         // FRAMES <frameCount>, then per frame: <time>, then per vehicle: <x> <y> <z> <qx> <qy> <qz> <qw> <tas>
@@ -356,6 +359,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // EVENTS <eventCount>, then per event: <time> <kind> <vehicle> <otherVehicle> <text>
         //   kind 0 is a new pilot (text), 1 destroyed (otherVehicle is the killer or -1, text its pilot), 2 take-off, 3 landing,
         //   4 the vehicle's object turned off, 5 it turned back on, 6 respawned
+        // WEAPONS <trackCount>, then per track: <kind> <name> <launcher> <start> <end> <exploded> <endX> <endY> <endZ>
+        //   <releaseTime> <releaseX> <releaseY> <releaseZ> <releaseVX> <releaseVY> <releaseVZ> <drag> <fixedStep>
+        //   kind 0 is guided, sampled below; 1 a bomb, whose fall is worked out from the release; launcher is a vehicle or -1
+        // WSAMPLES <sampleCount>, then per guided weapon sample: <time> <track> <x> <y> <z> <qx> <qy> <qz> <qw>
         // TRIM <start> <end>, only if trimmed: the part to keep, which the converter cuts the recording to
         // END
         //
@@ -366,7 +373,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // works out each bullet's path from its sampled position and velocity, and ends a bullet at the closest hit.
 
         private const string _LOG_TAG = "[JetSimTacview] ";
-        private const int _FORMAT_VERSION = 4;
+        private const int _FORMAT_VERSION = 5;
         private const int _TOKENS_PER_CHUNK = 512; // About 4 KB per log line.
         // About one chunk per Update. Udon spends 3 to 5 us per token, so that's 1.5 to 2.5 ms a frame,
         // and a 30 minute recording of 8 aircraft exports in about 12 seconds at 90 fps.
@@ -376,6 +383,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _EXPORT_SPAWNS = 1;
         private const int _EXPORT_HITS = 2;
         private const int _EXPORT_EVENTS = 3;
+        private const int _EXPORT_WEAPONS = 4;
+        private const int _EXPORT_WEAPON_SAMPLES = 5;
 
         private bool _isExporting;
         private int _exportPhase;
@@ -462,6 +471,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 + 2 + _spawnTotal * 11 // SPAWNS
                 + 2 + _hitTotal * 5 // HITS
                 + 2 + _eventCount * 5 // EVENTS
+                + 2 + _trackCount * 18 // WEAPONS
+                + 2 + _weaponSampleCount * 9 // WSAMPLES
                 + (_exportTrimmed ? 3 : 0) // TRIM
                 + 1; // END
 
@@ -529,6 +540,32 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 {
                     if (_exportIndex == _eventCount)
                     {
+                        AddToken("WEAPONS");
+                        AddToken(_trackCount.ToString());
+                        _exportPhase = _EXPORT_WEAPONS;
+                        _exportIndex = 0;
+                        continue;
+                    }
+
+                    WriteEvent(_exportIndex);
+                }
+                else if (_exportPhase == _EXPORT_WEAPONS)
+                {
+                    if (_exportIndex == _trackCount)
+                    {
+                        AddToken("WSAMPLES");
+                        AddToken(_weaponSampleCount.ToString());
+                        _exportPhase = _EXPORT_WEAPON_SAMPLES;
+                        _exportIndex = 0;
+                        continue;
+                    }
+
+                    WriteTrack(_exportIndex);
+                }
+                else if (_exportPhase == _EXPORT_WEAPON_SAMPLES)
+                {
+                    if (_exportIndex == _weaponSampleCount)
+                    {
                         if (_exportTrimmed)
                         {
                             AddToken("TRIM");
@@ -540,7 +577,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                         return;
                     }
 
-                    WriteEvent(_exportIndex);
+                    WriteWeaponSample(_exportIndex);
                 }
                 else if (_exportIndex == _sourceCount)
                 {
@@ -661,6 +698,46 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             AddToken(_eventVehicles[index].ToString());
             AddToken(_eventOthers[index].ToString());
             AddToken(TV_Utils.EscapeToken(_eventTexts[index]));
+        }
+
+        private void WriteTrack(int track)
+        {
+            Vector3 end = _trackEndPositions[track];
+            Vector3 release = _trackReleasePositions[track];
+            Vector3 velocity = _trackReleaseVelocities[track];
+            AddToken(_trackKinds[track].ToString());
+            AddToken(TV_Utils.EscapeToken(_trackNames[track]));
+            AddToken(_trackLaunchers[track].ToString());
+            AddToken(TV_Utils.Format(_trackStarts[track], "0.###"));
+            AddToken(TV_Utils.Format(_trackEnds[track], "0.###"));
+            AddToken(_trackExploded[track] ? "1" : "0");
+            AddToken(TV_Utils.Format(end.x, "0.##"));
+            AddToken(TV_Utils.Format(end.y, "0.##"));
+            AddToken(TV_Utils.Format(end.z, "0.##"));
+            AddToken(TV_Utils.Format(_trackReleaseTimes[track], "0.###"));
+            AddToken(TV_Utils.Format(release.x, "0.##"));
+            AddToken(TV_Utils.Format(release.y, "0.##"));
+            AddToken(TV_Utils.Format(release.z, "0.##"));
+            AddToken(TV_Utils.Format(velocity.x, "0.##"));
+            AddToken(TV_Utils.Format(velocity.y, "0.##"));
+            AddToken(TV_Utils.Format(velocity.z, "0.##"));
+            AddToken(TV_Utils.Format(_trackDrags[track], "0.#####"));
+            AddToken(TV_Utils.Format(_trackFixedSteps[track], "0.######"));
+        }
+
+        private void WriteWeaponSample(int sample)
+        {
+            Vector3 p = _weaponSamplePositions[sample];
+            Quaternion q = _weaponSampleRotations[sample];
+            AddToken(TV_Utils.Format(_weaponSampleTimes[sample], "0.###"));
+            AddToken(_weaponSampleTracks[sample].ToString());
+            AddToken(TV_Utils.Format(p.x, "0.##"));
+            AddToken(TV_Utils.Format(p.y, "0.##"));
+            AddToken(TV_Utils.Format(p.z, "0.##"));
+            AddToken(TV_Utils.Format(q.x, "0.#####"));
+            AddToken(TV_Utils.Format(q.y, "0.#####"));
+            AddToken(TV_Utils.Format(q.z, "0.#####"));
+            AddToken(TV_Utils.Format(q.w, "0.#####"));
         }
 
         private void AddToken(string token)

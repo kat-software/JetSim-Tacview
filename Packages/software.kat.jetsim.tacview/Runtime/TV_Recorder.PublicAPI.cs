@@ -143,6 +143,66 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public TV_BulletSource[] BulletSources => bulletSources;
 
+        // Missiles and bombs: one track per flight, indexed [track]. Guided weapons' samples are indexed [sample], in time order.
+
+        [PublicAPI]
+        public int TrackCount => _trackCount;
+
+        /// <summary>0 guided, 1 bomb.</summary>
+        [PublicAPI]
+        public int[] TrackKinds => _trackKinds;
+
+        [PublicAPI]
+        public string[] TrackNames => _trackNames;
+
+        /// <summary>The launching vehicle's slot, or -1.</summary>
+        [PublicAPI]
+        public int[] TrackLaunchers => _trackLaunchers;
+
+        [PublicAPI]
+        public float[] TrackStarts => _trackStarts;
+
+        /// <summary>When the flight ended, or -1 while it still flies.</summary>
+        [PublicAPI]
+        public float[] TrackEnds => _trackEnds;
+
+        [PublicAPI]
+        public bool[] TrackExploded => _trackExploded;
+
+        [PublicAPI]
+        public Vector3[] TrackEndPositions => _trackEndPositions;
+
+        /// <summary>A bomb's release: when, where, how fast, its drag and the fixed timestep it fell with.</summary>
+        [PublicAPI]
+        public float[] TrackReleaseTimes => _trackReleaseTimes;
+
+        [PublicAPI]
+        public Vector3[] TrackReleasePositions => _trackReleasePositions;
+
+        [PublicAPI]
+        public Vector3[] TrackReleaseVelocities => _trackReleaseVelocities;
+
+        [PublicAPI]
+        public float[] TrackDrags => _trackDrags;
+
+        [PublicAPI]
+        public float[] TrackFixedSteps => _trackFixedSteps;
+
+        [PublicAPI]
+        public int WeaponSampleCount => _weaponSampleCount;
+
+        [PublicAPI]
+        public float[] WeaponSampleTimes => _weaponSampleTimes;
+
+        [PublicAPI]
+        public int[] WeaponSampleTracks => _weaponSampleTracks;
+
+        [PublicAPI]
+        public Vector3[] WeaponSamplePositions => _weaponSamplePositions;
+
+        [PublicAPI]
+        public Quaternion[] WeaponSampleRotations => _weaponSampleRotations;
+
         [PublicAPI]
         public double ReferenceLatitude => referenceLatitude;
 

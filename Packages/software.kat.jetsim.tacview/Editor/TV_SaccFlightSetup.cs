@@ -47,5 +47,51 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 }
             }
         }
+
+        /// <summary>
+        /// Gives each missile and bomb launcher's weapon object under a recorded vehicle a SaccWeaponRecorder, so its
+        /// flights are recorded. Copies the launcher makes of the weapon object keep it.
+        /// </summary>
+        [RunOnBuild(1003)]
+        public static void AddWeaponRecorders()
+        {
+            var recorder = Object.FindObjectOfType<TV_Recorder>(true);
+            if (!recorder) return;
+
+            var weapons = new System.Collections.Generic.List<GameObject>();
+            var controllers = new System.Collections.Generic.List<UdonSharp.UdonSharpBehaviour>();
+            var kinds = new System.Collections.Generic.List<TV_WeaponKind>();
+            foreach (SaccAirVehicleRecorder vehicle in Object.FindObjectsOfType<SaccAirVehicleRecorder>(true))
+            {
+                weapons.Clear();
+                controllers.Clear();
+                kinds.Clear();
+                vehicle.GetWeapons(weapons, controllers, kinds);
+
+                for (int i = 0; i < weapons.Count; i++)
+                {
+                    GameObject weapon = weapons[i];
+                    if (EditorUtility.IsPersistent(weapon))
+                    {
+                        Debug.LogWarning($"[Tacview] {weapon.name} on {vehicle.name} is a prefab asset, not an object in the scene, so its flights aren't recorded.", vehicle);
+                        continue;
+                    }
+
+                    var weaponRecorder = weapon.GetComponent<SaccWeaponRecorder>();
+                    if (!weaponRecorder) weaponRecorder = UdonSharpUndo.AddComponent<SaccWeaponRecorder>(weapon);
+
+                    var serialized = new SerializedObject(weaponRecorder);
+                    serialized.FindProperty("recorder_Singleton").objectReferenceValue = recorder;
+                    serialized.FindProperty("kind").enumValueIndex = (int)kinds[i];
+                    serialized.FindProperty("displayName").stringValue = weapon.name;
+                    serialized.FindProperty("launcher").objectReferenceValue = vehicle;
+                    serialized.FindProperty("body").objectReferenceValue = weapon.GetComponent<Rigidbody>();
+                    serialized.FindProperty("controller").objectReferenceValue = controllers[i];
+                    if (!serialized.hasModifiedProperties) continue;
+                    serialized.ApplyModifiedProperties();
+                    UdonSharpEditorUtility.CopyProxyToUdon(weaponRecorder);
+                }
+            }
+        }
     }
 }
