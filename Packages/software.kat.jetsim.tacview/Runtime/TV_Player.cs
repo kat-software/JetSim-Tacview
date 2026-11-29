@@ -79,6 +79,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private string fadeColorProperty = "_Color";
         [Tooltip("Shows the bullets in flight. A particle system that simulates in local space, emits nothing by itself, and has room for every bullet in the air at once. Leave it empty for no tracers.")]
         [SerializeField] private ParticleSystem tracerPrefab;
+        [Tooltip("Lists the kills of the last few seconds as the replay plays, such as a TextMeshPro beside the table. Optional.")]
+        [SerializeField] private TMP_Text killFeedText;
 
         private const float _MIN_SPEED = 0.25f;
         private const float _MAX_SPEED = 8f;
@@ -202,6 +204,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _eventTimes = recorder_Singleton.EventTimes;
             _eventKinds = recorder_Singleton.EventKinds;
             _eventVehicles = recorder_Singleton.EventVehicles;
+            _eventOthers = recorder_Singleton.EventOthers;
+            _eventTexts = recorder_Singleton.EventTexts;
             GatherRecorderBullets();
             Load();
         }
@@ -228,6 +232,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _eventTimes = reader.EventTimes;
             _eventKinds = reader.EventKinds;
             _eventVehicles = reader.EventVehicles;
+            _eventOthers = reader.EventOthers;
+            _eventTexts = reader.EventTexts;
             GatherReaderBullets(reader);
             Load();
         }
@@ -250,6 +256,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _planeAlpha = new float[_vehicleCount];
             _fullAlpha = new float[_vehicleCount];
             for (int i = 0; i < _vehicleCount; i++) _fullAlpha[i] = 1f;
+            PrepareEvents();
             PrepareModels();
             PrepareDeaths();
             PrepareTracers();
@@ -359,7 +366,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private string LabelText(int vehicle)
         {
-            string pilot = _pilots[vehicle];
+            string pilot = _currentPilots[vehicle];
             return string.IsNullOrEmpty(pilot) ? _callsigns[vehicle] : _callsigns[vehicle] + "\n" + pilot;
         }
 
@@ -423,6 +430,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             else if (pair < lastPair && _frameTimes[pair + 1] <= _time) pair++;
 
             if (pair != _pair) SetPair(pair);
+            ApplyEvents();
             ApplyDeaths();
             ApplyTracers();
 
@@ -437,7 +445,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < _vehicleCount; i++)
             {
                 float alpha = _planeAlpha[i];
-                bool visible = _onMap[i] && alpha > 0f;
+                bool visible = _onMap[i] && _present[i] && alpha > 0f;
                 SetVisible(i, visible);
                 if (!visible) continue;
                 if (_modelAlpha[i] != alpha) SetModelAlpha(i, alpha);

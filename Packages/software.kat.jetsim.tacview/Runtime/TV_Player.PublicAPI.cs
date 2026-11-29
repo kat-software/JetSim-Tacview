@@ -51,6 +51,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void Seek(float time) => Seek_Internal(time);
 
+        /// <summary>The loaded recording's events, in time order: 0 pilot, 1 destroyed, 2 take-off, 3 landing, 4 left, 5 returned, 6 respawned.</summary>
+        [PublicAPI]
+        public int EventCount => _isLoaded ? _eventCount : 0;
+
+        [PublicAPI]
+        public float[] EventTimes => _eventTimes;
+
+        [PublicAPI]
+        public int[] EventKinds => _eventKinds;
+
+        /// <summary>When the first kill after a time is, or -1 if there's none.</summary>
+        [PublicAPI]
+        public float NextKillTime(float after) => NextKillTime_Internal(after);
+
+        /// <summary>When the last kill before a time is, or -1 if there's none.</summary>
+        [PublicAPI]
+        public float PreviousKillTime(float before) => PreviousKillTime_Internal(before);
+
         /// <summary>Keeps playback between two times. Loading a recording resets it to the whole recording.</summary>
         /// <param name="start">Seconds since the recording started, clamped to the recording.</param>
         /// <param name="end">Clamped between start and the end of the recording.</param>

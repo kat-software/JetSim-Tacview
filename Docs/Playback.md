@@ -112,11 +112,12 @@ Built (`TV_Player.Tracers.cs`), with a `tracerPrefab` particle system on the pla
   - An explosion appears where it died, between the frames on either side. It grows to 60 m across in world terms, slowing as it grows, and fades out over 1.5 seconds.
   - On the table this needs an explosion prefab (a sphere 1 unit across with a transparent material), and fades through a colour property, `_Color` by default. Models with opaque materials don't fade; they vanish when the fade ends.
   - In Tacview the plane gets two `Visible` keyframes for the fade, and Tacview fills in between. It gets `Visible=0` again just before it respawns, so it doesn't fade back in while dead, then `Visible=1`. The explosion is a `Misc+Explosion` object with `Radius` steps every 0.1 s, since its growth slows, and two `Visible` keyframes. It's removed when it's done.
-  - Still to come: a kill-feed line naming the killer.
-- **Left and returned:** hide and show the model.
-- **Pilot:** update the label.
-- **Take-off and landing:** timeline marks only.
-- Kills get ticks on the timeline, so you can jump to them.
+- **Left and returned:** done. A vehicle is hidden from its Left event until it returns.
+- **Pilot:** done. Labels show the pilot at the clock's time.
+- **Kill feed:** done. An optional `killFeedText` on the player lists the kills of the last 6 seconds, up to 4, as "Callsign (pilot) shot down Callsign", or "Callsign was destroyed" with no killer. Its text is only rebuilt when the set of kills in it changes.
+- **Timeline marks:** done. The controls put a copy of `killMark`, `takeOffMark` or `landingMark` in `marksRoot` at each event's place on the timeline, whenever the loaded recording changes.
+- **Jumping to kills:** done. `NextKill` and `PreviousKill` (or buttons on `_NextKill` and `_PreviousKill`) seek to 2 seconds before a kill, to see it coming, and never before the trim. They skip kills whose landing point isn't ahead of or behind the current time, so a jump never lands where it already is.
+- Events are applied in time order as the clock passes them; going back starts over from the beginning. Tested headless: the label forwards and back, leaving and returning, the kill feed, a mark per kill, and jumps on a 10-minute recording.
 
 ## Controls and the lock
 
@@ -296,6 +297,6 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 8. Done: The compact format: the C# reference writer and reader in the converter, and the Udon writer and reader, sliced over frames.
 9. Done: Play for everyone: chunks of synced `byte[]`, decoding over several frames, and the shared replay loading once it's decoded. Tested headless in ClientSim; real networking isn't tested yet.
 10. Done: The log export button: the preview's trimmed recording at full rate, and the shared recording in the compact format. Progress for every slow step. Tested headless, and with the converter on the harness's own log.
-11. Tracers (done), then events.
+11. Done: Tracers, then events: pilots on the labels, leaving and returning, the kill feed, timeline marks, and jumping to kills.
 12. The save flow: persistence with the storage budget, copying other players' recordings, and trimming saved ones.
 13. VRCUrl loading.

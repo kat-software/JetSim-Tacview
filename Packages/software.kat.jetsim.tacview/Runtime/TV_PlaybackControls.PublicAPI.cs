@@ -69,6 +69,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public string ProgressStage => GetProgressStage();
 
+        /// <summary>Seeks to 2 seconds before the next kill, so it's seen coming. In the preview, or for everyone if not.</summary>
+        [PublicAPI]
+        public void NextKill() => NextKill_Internal();
+
+        /// <summary>Seeks to 2 seconds before the previous kill.</summary>
+        [PublicAPI]
+        public void PreviousKill() => PreviousKill_Internal();
+
         /// <summary>How far whatever is in progress has got, from 0 to 1. 1 when nothing is.</summary>
         [PublicAPI]
         public float Progress => ProgressValue();

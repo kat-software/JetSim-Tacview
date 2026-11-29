@@ -78,6 +78,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("Says when the shared recording is on its way, or loading, or too long to send.")]
         [SerializeField] private TextMeshProUGUI statusText;
 
+        [Header("Timeline marks")]
+        [Tooltip("Spans the timeline from start to end. Marks are put in it at their times. Optional.")]
+        [SerializeField] private RectTransform marksRoot;
+        [Tooltip("Copied for each kill. A small UI object, such as a red tick. Optional.")]
+        [SerializeField] private GameObject killMark;
+        [Tooltip("Copied for each take-off. Optional.")]
+        [SerializeField] private GameObject takeOffMark;
+        [Tooltip("Copied for each landing. Optional.")]
+        [SerializeField] private GameObject landingMark;
+
         [Header("Export and progress")]
         [Tooltip("Exports the preview, or the shared recording, to the log for the converter. Point its On Click at _ExportToLog.")]
         [SerializeField] private Selectable exportButton;
@@ -101,6 +111,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _sharing; // Encoding the preview to play it for everyone.
         private string _status = "";
         private const float _PROGRESS_INTERVAL = 0.1f;
+        private const float _KILL_LEAD = 2f; // Seconds before a kill that jumping to it lands, to see it coming.
+        private const float _JUMP_MARGIN = 0.05f; // So a jump doesn't land where it already is.
+        private GameObject[] _marks = new GameObject[0];
+        private int _markCount;
+        private float _marksDuration = -1f; // The recording the marks were made for, by its length and events.
+        private int _marksEvents = -1;
         private VRCTweenHandle _progressTick;
         private VRCTweenHandle _tick;
         private VRCTweenHandle _timelineTween;
@@ -296,6 +312,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             StartTimers();
             UpdatePermissionUI();
             UpdateTrimUI();
+            UpdateMarks();
         }
 
         /// <summary>Sets the part of the preview to keep, at least a second long.</summary>
@@ -428,6 +445,70 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #endregion // PROGRESS
 
+        #region MARKS
+
+        /// <summary>Puts a mark on the timeline for each kill, take-off and landing, when the player's recording changes.</summary>
+        private void UpdateMarks()
+        {
+            if (!marksRoot) return;
+            float duration = player.IsLoaded ? player.Duration : 0f;
+            int events = player.EventCount;
+            if (Mathf.Approximately(duration, _marksDuration) && events == _marksEvents) return;
+            _marksDuration = duration;
+            _marksEvents = events;
+
+            for (int i = 0; i < _markCount; i++) Destroy(_marks[i]);
+            _markCount = 0;
+            if (duration <= 0f) return;
+
+            float[] times = player.EventTimes;
+            int[] kinds = player.EventKinds;
+            if (_marks.Length < events) _marks = new GameObject[events];
+            for (int e = 0; e < events; e++)
+            {
+                float time = times[e];
+                if (time < 0f || time > duration) continue;
+                int kind = kinds[e];
+                GameObject template = kind == 1 ? killMark : kind == 2 ? takeOffMark : kind == 3 ? landingMark : null;
+                if (!template) continue;
+
+                GameObject mark = Instantiate(template);
+                mark.SetActive(true);
+                var rect = (RectTransform)mark.transform;
+                rect.SetParent(marksRoot, false);
+                float x = time / duration;
+                rect.anchorMin = new Vector2(x, rect.anchorMin.y);
+                rect.anchorMax = new Vector2(x, rect.anchorMax.y);
+                rect.anchoredPosition = new Vector2(0f, rect.anchoredPosition.y);
+                _marks[_markCount++] = mark;
+            }
+        }
+
+        /// <summary>Where jumping to a kill lands: 2 seconds before it, but not before the trim.</summary>
+        private float KillLanding(float kill) => Mathf.Max(kill - _KILL_LEAD, player.TrimStart);
+
+        /// <summary>Seeks to just before the next kill whose landing point is ahead of the current time, if there is one.</summary>
+        private void NextKill_Internal()
+        {
+            if (!player.IsLoaded) return;
+            float now = player.CurrentTime;
+            float kill = player.NextKillTime(now);
+            while (kill >= 0f && KillLanding(kill) <= now + _JUMP_MARGIN) kill = player.NextKillTime(kill);
+            if (kill >= 0f) Seek_Internal(KillLanding(kill));
+        }
+
+        /// <summary>Seeks to just before the last kill whose landing point is behind the current time, if there is one.</summary>
+        private void PreviousKill_Internal()
+        {
+            if (!player.IsLoaded) return;
+            float now = player.CurrentTime;
+            float kill = player.PreviousKillTime(now + _KILL_LEAD + _JUMP_MARGIN);
+            while (kill >= 0f && KillLanding(kill) >= now - _JUMP_MARGIN) kill = player.PreviousKillTime(kill);
+            if (kill >= 0f) Seek_Internal(KillLanding(kill));
+        }
+
+        #endregion // MARKS
+
         #region CALLBACKS
 
         /// <remarks>Called by TV_SharedRecording once a share has been decoded here.</remarks>
@@ -501,6 +582,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             UpdatePermissionUI();
             UpdateTrimUI();
             UpdateStatusUI();
+            UpdateMarks();
         }
 
         /// <summary>
@@ -702,6 +784,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _ExportToLog() => ExportToLog_Internal();
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _NextKill() => NextKill_Internal();
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _PreviousKill() => PreviousKill_Internal();
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _TogglePreview()
