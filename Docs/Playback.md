@@ -352,13 +352,13 @@ A button on the table exports the recording on the table to the log, for the con
 
 ## VRCUrl
 
-A recording hosted somewhere VRChat can load text from. The converter can write the compact format next to each `.acmi` file, ready to upload. Parsing runs in slices over several frames, like the export.
+A recording hosted somewhere VRChat can load strings from. The converter writes the compact bytes as they are next to each `.acmi` file, ready to upload. `VRCStringDownloader` hands back the download as bytes too (`ResultBytes`), so there's no base64: about 21 KB for 10 minutes of 4 jets. Decoding runs in slices over several frames, and the recording opens in the preview, like a saved one.
 
 ## To verify before building on it
 
 1. **Persistence:** how long 100 KB of player data or player object data takes to reach the other players (at the measured 8 KB a second, about 12 s), and whether a late joiner gets it before they open the table. ClientSim doesn't sync, so this needs two real clients.
 2. **String loading:** which domains `VRCStringDownloader` allows, how often it can be called, and whether players have to paste URLs into a `VRCUrlInputField`.
-3. **Decoding in Udon:** bit-unpacking is measured (see "Compact format"). Still to measure: `Convert.FromBase64String`, for VRCUrl text.
+3. **Decoding in Udon:** bit-unpacking is measured (see "Compact format"). A VRCUrl download comes back as bytes, so there's nothing else to decode.
 4. **Real noise:** run the encoder over a real recording to set the drop tolerances.
 5. **Sending:** that a late joiner gets the synced bytes, and that 280,496 bytes really fit in one serialization. The calculator already measured the rate, about 8 KB a second. Needs two real clients.
 
