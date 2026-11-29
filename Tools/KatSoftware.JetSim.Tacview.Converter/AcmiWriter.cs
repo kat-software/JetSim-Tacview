@@ -35,7 +35,7 @@ public static class AcmiWriter
     private static readonly (string Name, string Format)[] _telemetry =
     [
         ("VerticalGForce", "0.##"), ("Throttle", "0.###"), ("AGL", "0.##"), ("Afterburner", "0.##"), ("LandingGear", "0.##"), ("Flaps", "0.##"),
-        ("AirBrakes", "0.##"), ("Tailhook", "0.##"), ("OnGround", "0"), ("Health", "0.###"), ("FuelWeight", "0.#"),
+        ("AirBrakes", "0.##"), ("Tailhook", "0.##"), ("OnGround", "0"), ("Health", "0.###"), ("", ""), ("FuelWeight", "0.#"), // ACMI has no fuel fraction, only weights.
     ];
 
     public static string FileName(Recording recording) =>
@@ -126,7 +126,7 @@ public static class AcmiWriter
                 Recording.VehicleState state = frame.States[v];
                 string[] parts = projection.VehicleTransform(state.Position, state.Rotation).Split('|');
                 string speed = Format(state.TrueAirSpeed, "0.##");
-                string[] telemetry = TelemetryTexts(state);
+                string[] telemetry = TelemetryTexts(state, recording.Vehicles[v]);
                 var line = new StringBuilder();
                 line.Append(Id((ulong)v + 1));
 
@@ -208,8 +208,14 @@ public static class AcmiWriter
     }
 
     /// <summary>A state's telemetry as text, with an empty one for what the recorder doesn't know.</summary>
-    private static string[] TelemetryTexts(Recording.VehicleState state) =>
-        state.Telemetry == null ? [] : state.Telemetry.Select((value, i) => float.IsNaN(value) ? "" : Format(Math.Round(value, 3) + 0d, _telemetry[i].Format)).ToArray();
+    private static string[] TelemetryTexts(Recording.VehicleState state, Recording.Vehicle vehicle)
+    {
+        if (state.Telemetry == null) return [];
+        float[] values = (float[])state.Telemetry.Clone();
+        if (float.IsNaN(values[Recording.TelemetryIndex.FuelWeight]) && vehicle.FullFuelKilograms > 0f)
+            values[Recording.TelemetryIndex.FuelWeight] = values[Recording.TelemetryIndex.Fuel] * vehicle.FullFuelKilograms;
+        return values.Select((value, i) => float.IsNaN(value) || i == Recording.TelemetryIndex.Fuel ? "" : Format(Math.Round(value, 3) + 0d, _telemetry[i].Format)).ToArray();
+    }
 
     /// <summary>What a weapon or bullet takes from the vehicle that fired it: its parent and its side.</summary>
     private static string OwnerProperties(Recording recording, int vehicle)

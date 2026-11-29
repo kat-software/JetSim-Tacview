@@ -21,6 +21,7 @@
     <None Include="SampleLog.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="CompactV1.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="CompactV3.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="CompactV4.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

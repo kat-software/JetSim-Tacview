@@ -1,7 +1,7 @@
 namespace KatSoftware.JetSim.Tacview.Converter;
 
 /// <summary>
-/// The coding under compact format versions 3 and 4: every value after the header is an integer with a context, coded either by
+/// The coding under compact format versions 3 to 5: every value after the header is an integer with a context, coded either by
 /// an adaptive range coder or by Huffman-coded bit lengths. TV_CompactWriter and TV_CompactReader do the same in Udon, so
 /// everything a prediction depends on is integer arithmetic that both sides get exactly the same.
 /// </summary>
@@ -31,8 +31,12 @@ public static class CompactCoding
     public const int GunField = 39;
     public const int BurstStart = 40, BurstLength = 41, BurstGun = 42, BurstCount = 43, BurstLife = 44;
     public const int AimCode = 45, AimYaw = 46, AimPitch = 47;
-    public const int Contexts = 48;
-    public const int ContextsInVersion3 = 39; // Huffman's tables come one per context, so a reader has to know how many.
+    // Version 5: health and fuel.
+    public const int HealthGap = 48, HealthValue = 49, FuelGap = 50, FuelValue = 51;
+    public const int Contexts = 52;
+
+    /// <summary>Huffman's tables come one per context, so a reader has to know how many each version had.</summary>
+    public static int ContextsIn(int version) => version == 3 ? 39 : version == 4 ? 48 : Contexts;
 
     #endregion
 

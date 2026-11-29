@@ -38,8 +38,9 @@ public sealed class Recording
     public static class TelemetryIndex
     {
         public const int VerticalG = 0, Throttle = 1, Agl = 2; // Recorded on every frame.
-        public const int Afterburner = 3, LandingGear = 4, Flaps = 5, AirBrakes = 6, Tailhook = 7, OnGround = 8, Health = 9, FuelWeight = 10; // Recorded on change.
-        public const int Count = 11;
+        public const int Afterburner = 3, LandingGear = 4, Flaps = 5, AirBrakes = 6, Tailhook = 7, OnGround = 8, Health = 9, Fuel = 10; // Recorded on change. Fuel is a fraction of a full tank.
+        public const int FuelWeight = 11; // In kg. Only version 6 exports have it; later ones have the fraction and what a full tank weighs.
+        public const int Count = 12;
     }
 
     public enum WeaponKind
@@ -55,7 +56,7 @@ public sealed class Recording
     public sealed record WeaponSample(float Time, int Track, Vector3 Position, Quaternion Rotation);
 
     public sealed record Vehicle(string Name, string ObjectType, string Color, string Callsign, string Pilot,
-        string Registration = "", string Group = "", string Coalition = "", string Country = "");
+        string Registration = "", string Group = "", string Coalition = "", string Country = "", float FullFuelKilograms = 0f);
 
     /// <summary>Unity world space, with the floating origin offset already removed by the recorder.</summary>
     /// <param name="Telemetry">By TelemetryIndex, or null when the recording has none.</param>
@@ -111,7 +112,7 @@ public sealed class Recording
 
         tokens.Expect("JSTV");
         int version = tokens.Int();
-        if (version is < 2 or > 6) throw new FormatException($"Unsupported export version {version}. This converter reads versions 2 to 6.");
+        if (version is < 2 or > 7) throw new FormatException($"Unsupported export version {version}. This converter reads versions 2 to 7.");
 
         tokens.Expect("REF");
         double latitude = tokens.Double();
@@ -129,6 +130,8 @@ public sealed class Recording
             vehicles[i] = new Vehicle(tokens.Text(), tokens.Text(), tokens.Text(), tokens.Text(), tokens.Text());
             if (version >= 6)
                 vehicles[i] = vehicles[i] with { Registration = tokens.Text(), Group = tokens.Text(), Coalition = tokens.Text(), Country = tokens.Text() };
+            // Version 7 has fuel as a fraction, so it says what a full tank weighs.
+            if (version >= 7) vehicles[i] = vehicles[i] with { FullFuelKilograms = tokens.Float() };
         }
 
         tokens.Expect("FRAMES");
@@ -172,9 +175,10 @@ public sealed class Recording
             {
                 int frame = tokens.Int(), vehicle = tokens.Int(), index = tokens.Int();
                 float value = tokens.FloatOrNaN();
-                if (frame < filled || frame >= frames.Length || vehicle < 0 || vehicle >= vehicles.Length || index <= TelemetryIndex.Agl || index >= TelemetryIndex.Count)
+                if (frame < filled || frame >= frames.Length || vehicle < 0 || vehicle >= vehicles.Length || index <= TelemetryIndex.Agl || index > TelemetryIndex.Fuel)
                     throw new FormatException($"A change that doesn't fit the recording: frame {frame}, vehicle {vehicle}, property {index}.");
                 FillTo(frame);
+                if (version == 6 && index == TelemetryIndex.Fuel) index = TelemetryIndex.FuelWeight;
                 last[vehicle * TelemetryIndex.Count + index] = value;
             }
             FillTo(frames.Length);

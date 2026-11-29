@@ -4,15 +4,15 @@ using static KatSoftware.JetSim.Tacview.Converter.CompactCoding;
 namespace KatSoftware.JetSim.Tacview.Converter;
 
 /// <summary>
-/// The compact format, version 4: what the world shares, saves and exports. A plain header, then every value predicted
+/// The compact format, version 5: what the world shares, saves and exports. A plain header, then every value predicted
 /// from the ones before it and coded with a range coder or Huffman-coded bit lengths. See Docs/Compression.md for why, and
-/// Docs/Playback.md for the layout. Version 3 is read here too, and versions 1 and 2
+/// Docs/Playback.md for the layout. Versions 3 and 4 are read here too, and versions 1 and 2
 /// by CompactV2.
 /// </summary>
 /// <remarks>The reference implementation. TV_CompactWriter and TV_CompactReader follow it in Udon, value for value.</remarks>
 public static class Compact
 {
-    public const int Version = 4; // 4 added bursts and said how bullets are stored.
+    public const int Version = 5; // 4 added bursts and said how bullets are stored; 5 added health and fuel.
     public const float PositionTolerance = 2f; // Metres.
     public const float RotationTolerance = 2f; // Degrees.
     public const int MaxGap = 32; // Frames between kept frames, at most, unless the vehicle sits still.
@@ -21,6 +21,8 @@ public static class Compact
     public const float BulletPositionUnit = 2f, BulletVelocityUnit = 4f; // m and m/s.
     public const float HitPositionUnit = 4f, HitTimeSteps = 20f; // m, and steps a second.
     public const float DragScale = 100000f, StepScale = 1000000f;
+
+    public const int FuelInterval = 1000; // Hundredths of a second between looks at the fuel, which changes slowly.
 
     public enum Coder
     {
@@ -81,6 +83,7 @@ public static class Compact
             header.Text(vehicle.Color);
             header.Text(vehicle.Callsign);
             header.Text(Trimming.PilotAt(recording, v, shift));
+            header.UInt((int)MathF.Round(vehicle.FullFuelKilograms));
         }
 
         var w = new ValueWriter();
@@ -98,6 +101,13 @@ public static class Compact
             Quantized q = Quantize(frames.Select(f => f.States[v]).ToArray());
             int[] kept = Keep(q, times);
             WriteTrack(w, q, kept, times, Count, KeptGap, Yaw, Speed, PositionX, true);
+        }
+
+        for (int v = 0; v < n; v++)
+        {
+            WriteLevel(w, frames, times, v, Recording.TelemetryIndex.Health, HealthGap, HealthValue, 0);
+            // What was decoded has its fuel at that rate already. Looking at it that rarely again would make it late twice.
+            WriteLevel(w, frames, times, v, Recording.TelemetryIndex.Fuel, FuelGap, FuelValue, recording.Source == Recording.Quality.Full ? FuelInterval : 0);
         }
 
         if (detail == BulletDetail.Bursts) WriteBursts(w, recording, shift, end);
@@ -220,6 +230,59 @@ public static class Compact
             for (int i = 0; i < count; i++) w.Write(HitX + c, position[c][i] - (i > 0 ? position[c][i - 1] : 0));
         for (int i = 0; i < count; i++) w.Write(HitRadius, M(hits[i].Radius));
     }
+
+    /// <summary>
+    /// Health or fuel in whole percent, where it changes: the count, then per change the frames since the last one, as a
+    /// difference from the gap before it, and the percent as a difference. It's unknown, which is -1, before the first.
+    /// It's looked at on the first frame, then on the first frame at least an interval after the last look.
+    /// </summary>
+    static void WriteLevel(ValueWriter w, Recording.Frame[] frames, int[] times, int vehicle, int index, int gapContext, int valueContext, int interval)
+    {
+        var changes = new List<(int Frame, int Percent)>();
+        int last = -1, look = 0;
+        for (int f = 0; f < frames.Length; f++)
+        {
+            if (times[f] < look) continue;
+            look = times[f] + interval;
+            int percent = frames[f].States[vehicle].Telemetry is { } telemetry ? Percent(telemetry[index]) : -1;
+            if (percent == last) continue;
+            last = percent;
+            changes.Add((f, percent));
+        }
+        w.Write(Count, changes.Count);
+        int frame = 0, gap = 0, value = 0;
+        foreach ((int Frame, int Percent) change in changes)
+        {
+            w.Write(gapContext, change.Frame - frame - gap);
+            gap = change.Frame - frame;
+            frame = change.Frame;
+            w.Write(valueContext, change.Percent - value);
+            value = change.Percent;
+        }
+    }
+
+    static void ReadLevel(IValueReader r, Recording.Frame[] frames, int vehicle, int index, int gapContext, int valueContext)
+    {
+        int count = r.Read(Count);
+        int frame = 0, gap = 0, value = 0, filled = 0, held = -1;
+        for (int i = 0; i <= count; i++)
+        {
+            int next = frames.Length;
+            if (i < count)
+            {
+                gap += r.Read(gapContext);
+                next = frame + gap;
+                if (gap < 0 || next >= frames.Length) throw new FormatException("A change past the last frame.");
+                frame = next;
+                value += r.Read(valueContext);
+            }
+            for (; filled < next; filled++) frames[filled].States[vehicle].Telemetry![index] = held < 0 ? float.NaN : held / 100f;
+            held = value;
+        }
+    }
+
+    /// <summary>Anything above nothing is at least 1%, so a plane on its last bit of health doesn't look dead. -1 is unknown.</summary>
+    static int Percent(float value) => float.IsNaN(value) ? -1 : value <= 0f ? 0 : Math.Max((int)MathF.Round(value * 100f), 1);
 
     /// <summary>Guns, then their bursts by start time. A burst's life and first aim are differences from its gun's last burst, so a fixed gun's cost almost nothing.</summary>
     static void WriteBursts(ValueWriter w, Recording recording, float shift, float end)
@@ -506,13 +569,17 @@ public static class Compact
         var gravity = new Vector3(r.Int() / 1000f, r.Int() / 1000f, r.Int() / 1000f);
         string recordedBy = r.Text();
         var vehicles = new Recording.Vehicle[r.UInt()];
-        for (int v = 0; v < vehicles.Length; v++) vehicles[v] = new Recording.Vehicle(r.Text(), r.Text(), r.Text(), r.Text(), r.Text());
+        for (int v = 0; v < vehicles.Length; v++)
+        {
+            vehicles[v] = new Recording.Vehicle(r.Text(), r.Text(), r.Text(), r.Text(), r.Text());
+            if (version >= 5) vehicles[v] = vehicles[v] with { FullFuelKilograms = r.UInt() };
+        }
 
         int payload = (r.BitPosition + 7) / 8;
         IValueReader values = coder switch
         {
             Coder.Range => new RangeReader(data, payload),
-            Coder.Huffman => new HuffmanReader(new CompactV2.BitReader(data[payload..]), version >= 4 ? Contexts : ContextsInVersion3),
+            Coder.Huffman => new HuffmanReader(new CompactV2.BitReader(data[payload..]), ContextsIn(version)),
             _ => throw new FormatException($"Unknown coder {(int)coder}."),
         };
 
@@ -555,6 +622,19 @@ public static class Compact
             for (int v = 0; v < vehicles.Length; v++) frameStates[v] = states[f, v];
             frames[f] = new Recording.Frame(times[f] / 100f, frameStates);
         }
+
+        if (version >= 5)
+            for (int v = 0; v < vehicles.Length; v++)
+            {
+                foreach (Recording.Frame frame in frames)
+                {
+                    var telemetry = new float[Recording.TelemetryIndex.Count];
+                    Array.Fill(telemetry, float.NaN);
+                    frame.States[v] = frame.States[v] with { Telemetry = telemetry };
+                }
+                ReadLevel(values, frames, v, Recording.TelemetryIndex.Health, HealthGap, HealthValue);
+                ReadLevel(values, frames, v, Recording.TelemetryIndex.Fuel, FuelGap, FuelValue);
+            }
 
         Recording.Bullet[] bullets = detail == BulletDetail.Bursts ? ReadBursts(values, frames, vehicles.Length) : ReadBullets(values);
         Recording.Hit[] hits = detail == BulletDetail.Bursts ? [] : ReadHits(values);

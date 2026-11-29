@@ -76,7 +76,12 @@ public class CompactTests(ITestOutputHelper output)
         Recording a = Compact.Decode(range), b = Compact.Decode(huffman);
         Assert.Equal(a.Frames.Length, b.Frames.Length);
         for (int f = 0; f < a.Frames.Length; f++)
-            for (int v = 0; v < a.Vehicles.Length; v++) Assert.Equal(a.Frames[f].States[v], b.Frames[f].States[v]);
+            for (int v = 0; v < a.Vehicles.Length; v++)
+            {
+                // A record compares its array by reference, so the telemetry is compared by itself.
+                Assert.Equal(a.Frames[f].States[v] with { Telemetry = null }, b.Frames[f].States[v] with { Telemetry = null });
+                Assert.Equal(a.Frames[f].States[v].Telemetry, b.Frames[f].States[v].Telemetry);
+            }
         Assert.True(huffman.Length > range.Length);
     }
 

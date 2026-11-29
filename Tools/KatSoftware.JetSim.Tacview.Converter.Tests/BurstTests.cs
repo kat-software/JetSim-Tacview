@@ -141,6 +141,75 @@ public class BurstTests(ITestOutputHelper output)
         Assert.Equal(Compact.Peek(Convert.FromBase64String(files[0])).RecordedBy, range.RecordedBy);
     }
 
+    [Fact]
+    public void Version4_StillDecodes()
+    {
+        // From the Udon writer before version 5, with each coder: the harness's dogfight, 212 shots in five bursts.
+        foreach (string file in File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "CompactV4.txt")))
+        {
+            Recording r = Compact.Decode(Convert.FromBase64String(file));
+            Assert.Equal((4, 2400, 212), (r.Vehicles.Length, r.Frames.Length, r.Bullets.Length));
+            Assert.Null(r.Frames[0].States[0].Telemetry);
+        }
+    }
+
+    [Theory]
+    [InlineData(Compact.Coder.Range)]
+    [InlineData(Compact.Coder.Huffman)]
+    public void HealthAndFuel_SurviveCompact(Compact.Coder coder)
+    {
+        const int health = Recording.TelemetryIndex.Health, fuel = Recording.TelemetryIndex.Fuel;
+        Recording recording = Shooting();
+        for (int f = 0; f < recording.Frames.Length; f++)
+            for (int v = 0; v < 2; v++)
+            {
+                var telemetry = new float[Recording.TelemetryIndex.Count];
+                Array.Fill(telemetry, float.NaN);
+                // Hit twice, down to almost nothing, then repaired. Fuel burns, then fills up. The other one knows neither until frame 20.
+                telemetry[health] = v == 0 ? f < 30 ? 1f : f < 41 ? 0.553f : f < 60 ? 0.001f : 1f : f < 20 ? float.NaN : 0.5f;
+                telemetry[fuel] = v == 0 ? f < 70 ? 1f - f * 0.0123f : 1f : float.NaN;
+                recording.Frames[f].States[v] = recording.Frames[f].States[v] with { Telemetry = telemetry };
+            }
+        recording.Vehicles[0] = recording.Vehicles[0] with { FullFuelKilograms = 3200f };
+        byte[] data = Compact.Encode(recording, coder: coder);
+        Recording decoded = Compact.Decode(data);
+
+        Assert.Equal(3200f, decoded.Vehicles[0].FullFuelKilograms);
+        for (int f = 0; f < recording.Frames.Length; f++)
+            for (int v = 0; v < 2; v++)
+                foreach (int index in new[] { health, fuel })
+                {
+                    float was = recording.Frames[f].States[v].Telemetry![index], now = decoded.Frames[f].States[v].Telemetry![index];
+                    Assert.Equal(float.IsNaN(was), float.IsNaN(now));
+                    if (float.IsNaN(was)) continue;
+                    // Fuel is what it was at the last look, 10 s apart.
+                    if (index == fuel) was = recording.Frames[f / 40 * 40].States[v].Telemetry![fuel];
+                    Assert.True(Math.Abs(was - now) <= 0.0091f, $"frame {f}: {was} to {now}");
+                }
+        Assert.Equal(0.01f, decoded.Frames[50].States[0].Telemetry![health]); // Not dead.
+
+        string[] lines = AcmiWriter.Write(decoded).Split('\n');
+        Assert.Contains(lines, l => l.StartsWith("1,") && l.Contains(",Health=0.55"));
+        Assert.Contains(lines, l => l.StartsWith("1,") && l.Contains(",FuelWeight=3200"));
+        Assert.DoesNotContain(lines, l => l.StartsWith("2,") && l.Contains("FuelWeight"));
+
+        // Trimmed, it starts with what it had at the cut.
+        Recording cut = Compact.Decode(Compact.Encode(decoded, 10f, 12f, coder));
+        Assert.Equal(decoded.Frames[40].States[0].Telemetry![health], cut.Frames[0].States[0].Telemetry![health]);
+        Assert.Equal(decoded.Frames[44].States[0].Telemetry![fuel], cut.Frames[4].States[0].Telemetry![fuel]);
+        // A decoded recording isn't looked at that rarely again: cut 2.5 s before its next look, the fuel still changes there.
+        Recording late = Compact.Decode(Compact.Encode(decoded, 7.5f, 15f, coder));
+        for (int f = 0; f < late.Frames.Length; f++) Assert.Equal(decoded.Frames[30 + f].States[0].Telemetry![fuel], late.Frames[f].States[0].Telemetry![fuel]);
+    }
+
+    [Fact]
+    public void Version7_HasFuelAsAFraction()
+    {
+        Recording recording = Recording.Parse(_VERSION6.Replace("JSTV 6", "JSTV 7").Replace("Allies no ", "Allies no 3000 ").Replace("10 2800", "10 0.75"));
+        Assert.Equal(0.75f, recording.Frames[2].States[0].Telemetry![Recording.TelemetryIndex.Fuel]);
+        Assert.Contains(AcmiWriter.Write(recording).Split('\n'), l => l.StartsWith("1,T=") && l.Contains(",FuelWeight=2250"));
+    }
+
     private const string _VERSION6 = "JSTV 6 REF 0 0 0 2026-01-01T00:00:00.25Z 0 -9.81 0 Kat Top%20Gun From%20the%20test. "
         + "OBJ 1 F-16C Air+FixedWing Blue Viper Kat 86-0254 Red%20Flag Allies no "
         + "FRAMES 3 0 0.0014 1000 0 0 0 0 1 200.25 1.016 0.5 990.5 0.25 0 1000 50 0 0 0 1 200.25 3.5 - - 0.5 0 1000 100 0 0 0 1 200.25 3.5 - - "
