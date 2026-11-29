@@ -71,6 +71,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _CHANNELS = 7; // Position x, y, z; yaw, pitch, roll; speed.
         private const int _WEAPON_CHANNELS = 6; // No speed.
         private const int _FUEL_INTERVAL = 1000; // Hundredths of a second between looks at the fuel, which changes slowly.
+        private const int _FUEL_JUMP = 5; // Percent of change that's stored at once, like refuelling.
         private const int _WEAPON_BOMB = 1;
         private const float _DRAG_SCALE = 100000f; // Drag in hundred-thousandths.
         private const float _STEP_SCALE = 1000000f; // The fixed timestep in microseconds.
@@ -1177,7 +1178,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>
         /// A chunk of one vehicle's health or fuel, as Compact.WriteLevel writes it: the frames where it changes, in whole
         /// percent, with -1 for unknown. The fuel is looked at on the first frame, then on the first frame at least an
-        /// interval after the last look.
+        /// interval after the last look, or at once when it jumps, runs out, or becomes known or unknown.
         /// </summary>
         private void StepLevels()
         {
@@ -1195,12 +1196,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 for (int f = _cursor; f < end; f++)
                 {
                     int time = times[f];
-                    if (time < _levelLook) continue;
-                    _levelLook = time + interval;
                     float value = values[(_first + f) * n + _vehicle];
                     // Anything above nothing is at least 1%, so a plane on its last bit of health doesn't look dead.
                     int percent = float.IsNaN(value) ? -1 : value <= 0f ? 0 : Mathf.Max(Mathf.RoundToInt(value * 100f), 1);
-                    if (percent == _levelLast) continue;
+                    // Between looks, only a jump, running out, or becoming known or unknown.
+                    int last = _levelLast;
+                    if (time < _levelLook && Mathf.Abs(percent - last) < _FUEL_JUMP && (percent == 0) == (last == 0) && (percent < 0) == (last < 0)) continue;
+                    _levelLook = time + interval;
+                    if (percent == last) continue;
                     _levelLast = percent;
                     _levelFrames[_levelCount] = f;
                     _levelPercents[_levelCount] = percent;
@@ -1216,15 +1219,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Write(_COUNT, count);
             int frame = 0;
             int gap = 0;
-            int last = 0;
+            int lastPercent = 0;
             for (int i = 0; i < count; i++)
             {
                 int next = _levelFrames[i] - frame;
                 Write(gapContext, next - gap);
                 gap = next;
                 frame = _levelFrames[i];
-                Write(valueContext, _levelPercents[i] - last);
-                last = _levelPercents[i];
+                Write(valueContext, _levelPercents[i] - lastPercent);
+                lastPercent = _levelPercents[i];
             }
 
             _level++;

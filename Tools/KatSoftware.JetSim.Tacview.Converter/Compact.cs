@@ -23,6 +23,7 @@ public static class Compact
     public const float DragScale = 100000f, StepScale = 1000000f;
 
     public const int FuelInterval = 1000; // Hundredths of a second between looks at the fuel, which changes slowly.
+    public const int FuelJump = 5; // Percent of change that's stored at once, like refuelling.
 
     public enum Coder
     {
@@ -234,7 +235,8 @@ public static class Compact
     /// <summary>
     /// Health or fuel in whole percent, where it changes: the count, then per change the frames since the last one, as a
     /// difference from the gap before it, and the percent as a difference. It's unknown, which is -1, before the first.
-    /// It's looked at on the first frame, then on the first frame at least an interval after the last look.
+    /// It's looked at on the first frame, then on the first frame at least an interval after the last look, or at once when
+    /// it jumps, runs out, or becomes known or unknown.
     /// </summary>
     static void WriteLevel(ValueWriter w, Recording.Frame[] frames, int[] times, int vehicle, int index, int gapContext, int valueContext, int interval)
     {
@@ -242,9 +244,10 @@ public static class Compact
         int last = -1, look = 0;
         for (int f = 0; f < frames.Length; f++)
         {
-            if (times[f] < look) continue;
-            look = times[f] + interval;
             int percent = frames[f].States[vehicle].Telemetry is { } telemetry ? Percent(telemetry[index]) : -1;
+            // Between looks, only a jump, running out, or becoming known or unknown.
+            if (times[f] < look && Math.Abs(percent - last) < FuelJump && (percent == 0) == (last == 0) && (percent < 0) == (last < 0)) continue;
+            look = times[f] + interval;
             if (percent == last) continue;
             last = percent;
             changes.Add((f, percent));

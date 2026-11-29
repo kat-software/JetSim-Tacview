@@ -182,11 +182,11 @@ public class BurstTests(ITestOutputHelper output)
                     float was = recording.Frames[f].States[v].Telemetry![index], now = decoded.Frames[f].States[v].Telemetry![index];
                     Assert.Equal(float.IsNaN(was), float.IsNaN(now));
                     if (float.IsNaN(was)) continue;
-                    // Fuel is what it was at the last look, 10 s apart.
-                    if (index == fuel) was = recording.Frames[f / 40 * 40].States[v].Telemetry![fuel];
-                    Assert.True(Math.Abs(was - now) <= 0.0091f, $"frame {f}: {was} to {now}");
+                    // Fuel is at most a jump behind, between looks.
+                    Assert.True(Math.Abs(was - now) <= (index == fuel ? 0.0501f : 0.0091f), $"frame {f}: {was} to {now}");
                 }
         Assert.Equal(0.01f, decoded.Frames[50].States[0].Telemetry![health]); // Not dead.
+        Assert.Equal(1f, decoded.Frames[70].States[0].Telemetry![fuel]); // Refuelled, at once.
 
         string[] lines = AcmiWriter.Write(decoded).Split('\n');
         Assert.Contains(lines, l => l.StartsWith("1,") && l.Contains(",Health=0.55"));
@@ -200,6 +200,28 @@ public class BurstTests(ITestOutputHelper output)
         // A decoded recording isn't looked at that rarely again: cut 2.5 s before its next look, the fuel still changes there.
         Recording late = Compact.Decode(Compact.Encode(decoded, 7.5f, 15f, coder));
         for (int f = 0; f < late.Frames.Length; f++) Assert.Equal(decoded.Frames[30 + f].States[0].Telemetry![fuel], late.Frames[f].States[0].Telemetry![fuel]);
+    }
+
+    [Fact]
+    public void Fuel_IsStoredEvery10Seconds_OrWhenItJumps()
+    {
+        const int fuel = Recording.TelemetryIndex.Fuel;
+        Recording recording = Shooting(); // 20 s, 4 frames a second.
+        // Burns 4% in 20 s, so only the looks at 0, 10 and 20 s see it, but at 5.5 s it fills up by 20%, at 13 s it runs out, and at 15 s it isn't known.
+        float Fuel(int f) => f < 22 ? 0.7f - f * 0.0005f : f < 52 ? 0.9f - f * 0.0005f : f < 60 ? 0f : float.NaN;
+        for (int f = 0; f < recording.Frames.Length; f++)
+        {
+            var telemetry = new float[Recording.TelemetryIndex.Count];
+            Array.Fill(telemetry, float.NaN);
+            telemetry[fuel] = Fuel(f);
+            recording.Frames[f].States[0] = recording.Frames[f].States[0] with { Telemetry = telemetry };
+        }
+        Recording decoded = Compact.Decode(Compact.Encode(recording));
+        float[] now = decoded.Frames.Select(x => x.States[0].Telemetry![fuel]).ToArray();
+        Assert.All(now[..22], x => Assert.Equal(0.7f, x));
+        Assert.All(now[22..52], x => Assert.Equal(0.89f, x)); // The next look, 10 s after the jump, comes after it ran out.
+        Assert.All(now[52..60], x => Assert.Equal(0f, x));
+        Assert.All(now[60..], x => Assert.True(float.IsNaN(x)));
     }
 
     [Fact]
