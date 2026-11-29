@@ -111,6 +111,38 @@ public class CompactTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Header_SaysWhoRecordedIt_AndHowLong()
+    {
+        Recording recording = Dogfight(jets: 2, seconds: 60, seed: 7);
+        recording = new Recording
+        {
+            ReferenceLatitude = recording.ReferenceLatitude, ReferenceLongitude = recording.ReferenceLongitude, SeaLevel = recording.SeaLevel,
+            StartUtc = recording.StartUtc, Gravity = recording.Gravity, RecordedBy = "Kat, the pilot", Vehicles = recording.Vehicles,
+            Frames = recording.Frames, Bullets = [], Hits = [], Events = [],
+        };
+        byte[] data = Compact.Encode(recording, 10.1f, 40f);
+
+        Compact.Summary summary = Compact.Peek(data);
+        Assert.Equal(recording.StartUtc.AddSeconds(10), summary.StartUtc);
+        Assert.Equal(30f, summary.Length, 2);
+        Assert.Equal("Kat, the pilot", summary.RecordedBy);
+        Assert.Equal("Kat, the pilot", Compact.Decode(data).RecordedBy);
+        Assert.Contains("0,Author=Kat\\, the pilot", AcmiWriter.Write(Compact.Decode(data)).Split('\n'));
+    }
+
+    [Fact]
+    public void Version1_StillDecodes()
+    {
+        // From the Udon writer before version 2: 16 vehicles over 13 frames.
+        byte[] data = Convert.FromBase64String(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "CompactV1.txt")).Trim());
+        Recording decoded = Compact.Decode(data);
+        Assert.Equal(16, decoded.Vehicles.Length);
+        Assert.Equal(13, decoded.Frames.Length);
+        Assert.Equal("", decoded.RecordedBy);
+        Assert.Equal(0f, Compact.Peek(data).Length);
+    }
+
+    [Fact]
     public void LogExport_OfACompactRecording_ReadsBack()
     {
         Recording recording = Sample();

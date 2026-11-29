@@ -5,6 +5,7 @@ using System.Globalization;
 using UnityEngine;
 
 using UdonSharp;
+using VRC.SDKBase;
 using VRRefAssist;
 
 namespace KatSoftware.JetSim.Tacview.Runtime
@@ -58,6 +59,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _isRecording;
         private float _recordingStartTime;
         private DateTime _recordingStartUtc;
+        private string _recordedBy = "";
         private string _recordingId;
 
         private int _vehicleCount;
@@ -148,6 +150,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             ResetWeapons();
             _recordingStartTime = Time.time;
             _recordingStartUtc = DateTime.UtcNow;
+            VRCPlayerApi local = Networking.LocalPlayer;
+            _recordedBy = Utilities.IsValid(local) ? local.displayName : "";
             _recordingId = _recordingStartUtc.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
 
             // The static info only needs to be stored once per recording.

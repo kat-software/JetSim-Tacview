@@ -50,6 +50,7 @@ public static class AcmiWriter
         acmi.Append("FileType=text/acmi/tacview\n");
         acmi.Append("FileVersion=2.2\n");
         acmi.Append("0,DataSource=VRChat\n");
+        if (recording.RecordedBy != "") acmi.Append("0,Author=").Append(Escape(recording.RecordedBy)).Append('\n');
         acmi.Append("0,DataRecorder=JetSim Tacview\n");
         acmi.Append("0,ReferenceTime=").Append(start).Append('\n');
         acmi.Append("0,RecordingTime=").Append(start).Append('\n');

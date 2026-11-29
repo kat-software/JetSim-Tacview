@@ -11,6 +11,8 @@ public sealed class Recording
     public required double SeaLevel { get; init; }
     public required DateTime StartUtc { get; init; }
     public required Vector3 Gravity { get; init; }
+    /// <summary>The display name of the player who recorded it, when the format has it. Empty otherwise.</summary>
+    public string RecordedBy { get; init; } = "";
     public required Vehicle[] Vehicles { get; init; }
     public required Frame[] Frames { get; init; }
     public required Bullet[] Bullets { get; init; }

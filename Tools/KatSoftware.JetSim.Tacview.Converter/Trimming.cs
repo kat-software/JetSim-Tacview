@@ -33,6 +33,7 @@ public static class Trimming
             SeaLevel = recording.SeaLevel,
             StartUtc = recording.StartUtc.AddSeconds(shift),
             Gravity = recording.Gravity,
+            RecordedBy = recording.RecordedBy,
             Vehicles = recording.Vehicles.Select((v, i) => v with { Pilot = PilotAt(recording, i, shift) }).ToArray(),
             Frames = allFrames[first..(last + 1)].Select(f => f with { Time = f.Time - shift }).ToArray(),
             Bullets = recording.Bullets.Where(b => b.DeathTime >= shift && b.SpawnTime <= stop)

@@ -27,7 +27,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region PRIVATE FIELDS
 
-        private const int _VERSION = 1;
+        private const int _VERSION = 2;
         private const float _POSITION_TOLERANCE = 2f; // Metres.
         private const float _ROTATION_TOLERANCE = 2f; // Degrees.
         private const int _MAX_GAP = 32;
@@ -99,6 +99,52 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private string _doneEvent;
         private byte[] _encoded = new byte[0];
 
+        // What's being encoded: the recorder's last recording, or a decoded one when _sourceReader is set. Read once at
+        // the start, so the stages don't go back to the other behaviour for every value.
+        private TV_CompactReader _sourceReader;
+        private bool[] _srcFrameKept; // A decoded recording's kept frames, or null for the recorder's.
+        private double _srcReferenceLatitude;
+        private double _srcReferenceLongitude;
+        private float _srcSeaLevel;
+        private DateTime _srcStartUtc;
+        private Vector3 _srcGravity;
+        private string _srcRecordedBy = "";
+        private int _srcVehicleCount;
+        private string[] _srcVehicleNames = new string[0];
+        private string[] _srcVehicleObjectTypes = new string[0];
+        private string[] _srcVehicleColors = new string[0];
+        private string[] _srcVehicleCallsigns = new string[0];
+        private string[] _srcVehiclePilots = new string[0];
+        private int _srcFrameCount;
+        private float[] _srcFrameTimes = new float[0];
+        private Vector3[] _srcPositions = new Vector3[0];
+        private Quaternion[] _srcRotations = new Quaternion[0];
+        private float[] _srcSpeeds = new float[0];
+        private int _srcEventCount;
+        private float[] _srcEventTimes = new float[0];
+        private int[] _srcEventKinds = new int[0];
+        private int[] _srcEventVehicles = new int[0];
+        private int[] _srcEventOthers = new int[0];
+        private string[] _srcEventTexts = new string[0];
+        private int _srcTrackCount;
+        private int[] _srcTrackKinds = new int[0];
+        private string[] _srcTrackNames = new string[0];
+        private int[] _srcTrackLaunchers = new int[0];
+        private float[] _srcTrackStarts = new float[0];
+        private float[] _srcTrackEnds = new float[0];
+        private bool[] _srcTrackExploded = new bool[0];
+        private Vector3[] _srcTrackEndPositions = new Vector3[0];
+        private float[] _srcTrackReleaseTimes = new float[0];
+        private Vector3[] _srcTrackReleasePositions = new Vector3[0];
+        private Vector3[] _srcTrackReleaseVelocities = new Vector3[0];
+        private float[] _srcTrackDrags = new float[0];
+        private float[] _srcTrackFixedSteps = new float[0];
+        private int _srcWeaponSampleCount;
+        private float[] _srcWeaponSampleTimes = new float[0];
+        private int[] _srcWeaponSampleTracks = new int[0];
+        private Vector3[] _srcWeaponSamplePositions = new Vector3[0];
+        private Quaternion[] _srcWeaponSampleRotations = new Quaternion[0];
+
         #endregion // PRIVATE FIELDS
 
         ////////////////
@@ -131,6 +177,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public bool StartEncode(float trimStart, float trimEnd, UdonSharpBehaviour listener, string doneEvent)
         {
             if (_phase != _PHASE_IDLE) return false;
+            LoadSource(null);
             Begin(trimStart, trimEnd);
             _listener = listener;
             _doneEvent = doneEvent;
@@ -146,10 +193,135 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public byte[] Encode(float trimStart, float trimEnd)
         {
             if (_phase != _PHASE_IDLE) return new byte[0];
+            LoadSource(null);
             Begin(trimStart, trimEnd);
             while (!Step(false)) { }
             Finish();
             return _encoded;
+        }
+
+        /// <summary>
+        /// Like StartEncode, but encodes a recording a reader decoded, such as a saved one, to trim it. Frames it dropped
+        /// stay dropped: it keeps the frames the reader kept, and only adds one where the trim changes the curve too much.
+        /// </summary>
+        [JetBrains.Annotations.PublicAPI]
+        public bool StartEncodeDecoded(TV_CompactReader reader, float trimStart, float trimEnd, UdonSharpBehaviour listener, string doneEvent)
+        {
+            if (_phase != _PHASE_IDLE || !reader.HasRecording) return false;
+            LoadSource(reader);
+            Begin(trimStart, trimEnd);
+            _listener = listener;
+            _doneEvent = doneEvent;
+            enabled = true;
+            return true;
+        }
+
+        /// <summary>Like Encode, for a recording a reader decoded.</summary>
+        [JetBrains.Annotations.PublicAPI]
+        public byte[] EncodeDecoded(TV_CompactReader reader, float trimStart, float trimEnd)
+        {
+            if (_phase != _PHASE_IDLE || !reader.HasRecording) return new byte[0];
+            LoadSource(reader);
+            Begin(trimStart, trimEnd);
+            while (!Step(false)) { }
+            Finish();
+            return _encoded;
+        }
+
+        /// <summary>Reads what's being encoded into the source fields: the recorder's last recording, or the reader's.</summary>
+        private void LoadSource(TV_CompactReader reader)
+        {
+            _sourceReader = reader;
+            if (reader)
+            {
+                _srcFrameKept = reader.FrameKept;
+                _srcReferenceLatitude = reader.ReferenceLatitude;
+                _srcReferenceLongitude = reader.ReferenceLongitude;
+                _srcSeaLevel = reader.SeaLevel;
+                _srcStartUtc = reader.StartUtc;
+                _srcGravity = reader.Gravity;
+                _srcRecordedBy = reader.RecordedBy;
+                _srcVehicleCount = reader.VehicleCount;
+                _srcVehicleNames = reader.VehicleNames;
+                _srcVehicleObjectTypes = reader.VehicleObjectTypes;
+                _srcVehicleColors = reader.VehicleColors;
+                _srcVehicleCallsigns = reader.VehicleCallsigns;
+                _srcVehiclePilots = reader.VehiclePilots;
+                _srcFrameCount = reader.FrameCount;
+                _srcFrameTimes = reader.FrameTimes;
+                _srcPositions = reader.Positions;
+                _srcRotations = reader.Rotations;
+                _srcSpeeds = reader.Speeds;
+                _srcEventCount = reader.EventCount;
+                _srcEventTimes = reader.EventTimes;
+                _srcEventKinds = reader.EventKinds;
+                _srcEventVehicles = reader.EventVehicles;
+                _srcEventOthers = reader.EventOthers;
+                _srcEventTexts = reader.EventTexts;
+                _srcTrackCount = reader.TrackCount;
+                _srcTrackKinds = reader.TrackKinds;
+                _srcTrackNames = reader.TrackNames;
+                _srcTrackLaunchers = reader.TrackLaunchers;
+                _srcTrackStarts = reader.TrackStarts;
+                _srcTrackEnds = reader.TrackEnds;
+                _srcTrackExploded = reader.TrackExploded;
+                _srcTrackEndPositions = reader.TrackEndPositions;
+                _srcTrackReleaseTimes = reader.TrackReleaseTimes;
+                _srcTrackReleasePositions = reader.TrackReleasePositions;
+                _srcTrackReleaseVelocities = reader.TrackReleaseVelocities;
+                _srcTrackDrags = reader.TrackDrags;
+                _srcTrackFixedSteps = reader.TrackFixedSteps;
+                _srcWeaponSampleCount = reader.WeaponSampleCount;
+                _srcWeaponSampleTimes = reader.WeaponSampleTimes;
+                _srcWeaponSampleTracks = reader.WeaponSampleTracks;
+                _srcWeaponSamplePositions = reader.WeaponSamplePositions;
+                _srcWeaponSampleRotations = reader.WeaponSampleRotations;
+                return;
+            }
+
+            TV_Recorder r = recorder_Singleton;
+            _srcFrameKept = null;
+            _srcReferenceLatitude = r.ReferenceLatitude;
+            _srcReferenceLongitude = r.ReferenceLongitude;
+            _srcSeaLevel = r.SeaLevel;
+            _srcStartUtc = r.StartUtc;
+            _srcGravity = Physics.gravity;
+            _srcRecordedBy = r.RecordedBy;
+            _srcVehicleCount = r.VehicleCount;
+            _srcVehicleNames = r.VehicleNames;
+            _srcVehicleObjectTypes = r.VehicleObjectTypes;
+            _srcVehicleColors = r.VehicleColors;
+            _srcVehicleCallsigns = r.VehicleCallsigns;
+            _srcVehiclePilots = r.VehiclePilots;
+            _srcFrameCount = r.FrameCount;
+            _srcFrameTimes = r.FrameTimes;
+            _srcPositions = r.Positions;
+            _srcRotations = r.Rotations;
+            _srcSpeeds = r.Speeds;
+            _srcEventCount = r.EventCount;
+            _srcEventTimes = r.EventTimes;
+            _srcEventKinds = r.EventKinds;
+            _srcEventVehicles = r.EventVehicles;
+            _srcEventOthers = r.EventOthers;
+            _srcEventTexts = r.EventTexts;
+            _srcTrackCount = r.TrackCount;
+            _srcTrackKinds = r.TrackKinds;
+            _srcTrackNames = r.TrackNames;
+            _srcTrackLaunchers = r.TrackLaunchers;
+            _srcTrackStarts = r.TrackStarts;
+            _srcTrackEnds = r.TrackEnds;
+            _srcTrackExploded = r.TrackExploded;
+            _srcTrackEndPositions = r.TrackEndPositions;
+            _srcTrackReleaseTimes = r.TrackReleaseTimes;
+            _srcTrackReleasePositions = r.TrackReleasePositions;
+            _srcTrackReleaseVelocities = r.TrackReleaseVelocities;
+            _srcTrackDrags = r.TrackDrags;
+            _srcTrackFixedSteps = r.TrackFixedSteps;
+            _srcWeaponSampleCount = r.WeaponSampleCount;
+            _srcWeaponSampleTimes = r.WeaponSampleTimes;
+            _srcWeaponSampleTracks = r.WeaponSampleTracks;
+            _srcWeaponSamplePositions = r.WeaponSamplePositions;
+            _srcWeaponSampleRotations = r.WeaponSampleRotations;
         }
 
         [JetBrains.Annotations.PublicAPI]
@@ -163,7 +335,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 if (_phase == _PHASE_IDLE) return 1f;
                 if (_phase == _PHASE_REST || _phase == _PHASE_WEAPONS) return 0.98f; // Weapons are a small part.
-                int vehicles = recorder_Singleton.VehicleCount;
+                int vehicles = _srcVehicleCount;
                 if (vehicles == 0) return 1f;
 
                 // Within a vehicle: quantizing about a tenth, picking frames about half, checking them most of the rest.
@@ -183,10 +355,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void Begin(float trimStart, float trimEnd)
         {
-            TV_Recorder r = recorder_Singleton;
-            int n = r.VehicleCount;
-            int allFrames = r.FrameCount;
-            float[] frameTimes = r.FrameTimes;
+            int n = _srcVehicleCount;
+            int allFrames = _srcFrameCount;
+            float[] frameTimes = _srcFrameTimes;
 
             int first = 0;
             while (first + 1 < allFrames && frameTimes[first + 1] <= trimStart) first++;
@@ -211,23 +382,25 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Bits(67u, 8);
             UInt(_VERSION);
 
-            Int((int)Math.Round(r.ReferenceLatitude * 1e7));
-            Int((int)Math.Round(r.ReferenceLongitude * 1e7));
-            Int((int)Math.Round(r.SeaLevel * 1000.0));
-            DateTime start = r.StartUtc.AddSeconds(_shift);
+            Int((int)Math.Round(_srcReferenceLatitude * 1e7));
+            Int((int)Math.Round(_srcReferenceLongitude * 1e7));
+            Int((int)Math.Round(_srcSeaLevel * 1000.0));
+            DateTime start = _srcStartUtc.AddSeconds(_shift);
             long startMs = (long)Math.Round((start - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds);
             long startSeconds = startMs / 1000;
             UInt((int)startSeconds);
             UInt((int)(startMs - startSeconds * 1000)); // Udon has no long remainder.
-            Vector3 gravity = Physics.gravity;
+            UInt(Cs(_end - _shift)); // The length, so a saved recording can be listed without decoding it.
+            Vector3 gravity = _srcGravity;
             Int(Mm(gravity.x));
             Int(Mm(gravity.y));
             Int(Mm(gravity.z));
+            Text(_srcRecordedBy);
 
-            string[] names = r.VehicleNames;
-            string[] objectTypes = r.VehicleObjectTypes;
-            string[] colors = r.VehicleColors;
-            string[] callsigns = r.VehicleCallsigns;
+            string[] names = _srcVehicleNames;
+            string[] objectTypes = _srcVehicleObjectTypes;
+            string[] colors = _srcVehicleColors;
+            string[] callsigns = _srcVehicleCallsigns;
             UInt(n);
             for (int v = 0; v < n; v++)
             {
@@ -263,9 +436,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             if (_phase == _PHASE_REST)
             {
-                TV_BulletSource[] sources = recorder_Singleton.BulletSources;
-                WriteBullets(sources, _shift, _end);
-                WriteHits(sources, _shift, _end);
+                if (_sourceReader)
+                {
+                    WriteDecodedBullets(_shift, _end);
+                    WriteDecodedHits(_shift, _end);
+                }
+                else
+                {
+                    TV_BulletSource[] sources = recorder_Singleton.BulletSources;
+                    WriteBullets(sources, _shift, _end);
+                    WriteHits(sources, _shift, _end);
+                }
                 WriteEvents(_shift, _end);
                 BeginWeapons();
                 if (budgeted && _watch.Elapsed.TotalMilliseconds > _STEP_MILLISECONDS) return false;
@@ -305,6 +486,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 for (int f = 0; f < count; f++) _keep[f] = false;
                 _keep[0] = true;
                 _keep[count - 1] = true;
+
+                // A decoded recording keeps the frames it kept, so dropped ones stay dropped. Checking still adds any the
+                // trim moved too far, near the cuts, where the curve's tangents change.
+                if (_srcFrameKept != null && !_seriesIsWeapon)
+                {
+                    int n = _srcVehicleCount;
+                    for (int f = 1; f < count - 1; f++) _keep[f] = _srcFrameKept[(_first + f) * n + _vehicle];
+                    CollectKept(count);
+                    _stage = _STAGE_VERIFY;
+                    _cursor = 0;
+                    _pass = 0;
+                    _added = false;
+                    return;
+                }
                 _stage = _STAGE_GREEDY;
                 _cursor = 0;
                 return;
@@ -381,16 +576,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _vehicle++;
             _stage = _STAGE_QUANTIZE;
             _cursor = 0;
-            if (_vehicle == recorder_Singleton.VehicleCount) _phase = _PHASE_REST;
+            if (_vehicle == _srcVehicleCount) _phase = _PHASE_REST;
         }
 
         /// <summary>The weapons flying at some point in the range, then the first one's start. As in Compact.WriteWeapons.</summary>
         private void BeginWeapons()
         {
-            TV_Recorder r = recorder_Singleton;
-            int tracks = r.TrackCount;
-            float[] starts = r.TrackStarts;
-            float[] ends = r.TrackEnds;
+            int tracks = _srcTrackCount;
+            float[] starts = _srcTrackStarts;
+            float[] ends = _srcTrackEnds;
             if (_weaponTracks.Length < tracks) _weaponTracks = new int[tracks];
             _weaponTrackCount = 0;
             for (int t = 0; t < tracks; t++)
@@ -409,45 +603,44 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// </summary>
         private void StartWeaponTrack()
         {
-            TV_Recorder r = recorder_Singleton;
             while (_weaponIndex < _weaponTrackCount)
             {
                 int t = _weaponTracks[_weaponIndex];
-                int kind = r.TrackKinds[t];
+                int kind = _srcTrackKinds[t];
                 UInt(kind);
-                Int(r.TrackLaunchers[t]);
-                Text(r.TrackNames[t]);
-                int start = Cs(r.TrackStarts[t] - _shift);
+                Int(_srcTrackLaunchers[t]);
+                Text(_srcTrackNames[t]);
+                int start = Cs(_srcTrackStarts[t] - _shift);
                 Int(start);
-                int length = Cs(r.TrackEnds[t] - _shift) - start;
+                int length = Cs(_srcTrackEnds[t] - _shift) - start;
                 UInt(length > 0 ? length : 0);
-                UInt(r.TrackExploded[t] ? 1 : 0);
-                Vector3 end = r.TrackEndPositions[t];
+                UInt(_srcTrackExploded[t] ? 1 : 0);
+                Vector3 end = _srcTrackEndPositions[t];
                 Int(Mathf.RoundToInt(end.x));
                 Int(Mathf.RoundToInt(end.y));
                 Int(Mathf.RoundToInt(end.z));
 
                 if (kind == _WEAPON_BOMB)
                 {
-                    Vector3 release = r.TrackReleasePositions[t];
-                    Vector3 velocity = r.TrackReleaseVelocities[t];
-                    Int(Cs(r.TrackReleaseTimes[t] - _shift));
+                    Vector3 release = _srcTrackReleasePositions[t];
+                    Vector3 velocity = _srcTrackReleaseVelocities[t];
+                    Int(Cs(_srcTrackReleaseTimes[t] - _shift));
                     Int(Mathf.RoundToInt(release.x));
                     Int(Mathf.RoundToInt(release.y));
                     Int(Mathf.RoundToInt(release.z));
                     Int(Dm(velocity.x));
                     Int(Dm(velocity.y));
                     Int(Dm(velocity.z));
-                    UInt(Mathf.RoundToInt(r.TrackDrags[t] * _DRAG_SCALE));
-                    UInt(Mathf.RoundToInt(r.TrackFixedSteps[t] * _STEP_SCALE));
+                    UInt(Mathf.RoundToInt(_srcTrackDrags[t] * _DRAG_SCALE));
+                    UInt(Mathf.RoundToInt(_srcTrackFixedSteps[t] * _STEP_SCALE));
                     _weaponIndex++;
                     continue;
                 }
 
                 // Its samples, which are in time order among everyone's.
-                int sampleCount = r.WeaponSampleCount;
-                int[] sampleTracks = r.WeaponSampleTracks;
-                float[] sampleTimes = r.WeaponSampleTimes;
+                int sampleCount = _srcWeaponSampleCount;
+                int[] sampleTracks = _srcWeaponSampleTracks;
+                float[] sampleTimes = _srcWeaponSampleTimes;
                 if (_seriesSamples.Length < sampleCount) _seriesSamples = new int[sampleCount];
                 int n = 0;
                 for (int i = 0; i < sampleCount; i++)
@@ -468,9 +661,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Quantizes a guided weapon's samples, like Quantize does a vehicle's frames.</summary>
         private void QuantizeWeapon(int from, int to)
         {
-            TV_Recorder r = recorder_Singleton;
-            Vector3[] positions = r.WeaponSamplePositions;
-            Quaternion[] rotations = r.WeaponSampleRotations;
+            Vector3[] positions = _srcWeaponSamplePositions;
+            Quaternion[] rotations = _srcWeaponSampleRotations;
             int[] px = _values[0], py = _values[1], pz = _values[2], qx = _values[3], qy = _values[4], qz = _values[5], qw = _values[6];
             for (int f = from; f < to; f++)
             {
@@ -509,11 +701,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Quantizes one vehicle's frames from one index up to another.</summary>
         private void Quantize(int vehicle, int from, int to)
         {
-            TV_Recorder r = recorder_Singleton;
-            int n = r.VehicleCount;
-            Vector3[] positions = r.Positions;
-            Quaternion[] rotations = r.Rotations;
-            float[] speeds = r.Speeds;
+            int n = _srcVehicleCount;
+            Vector3[] positions = _srcPositions;
+            Quaternion[] rotations = _srcRotations;
+            float[] speeds = _srcSpeeds;
             int[] px = _values[0], py = _values[1], pz = _values[2], qx = _values[3], qy = _values[4], qz = _values[5], qw = _values[6], sp = _values[7];
 
             for (int f = from; f < to; f++)
@@ -693,6 +884,77 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return count;
         }
 
+        /// <summary>A decoded recording's bullets alive in the range. They're in sample time order without repeats already.</summary>
+        private void WriteDecodedBullets(float shift, float end)
+        {
+            TV_CompactReader d = _sourceReader;
+            int total = d.BulletCount;
+            float[] samples = d.BulletSampleTimes;
+            float[] spawns = d.BulletSpawnTimes;
+            float[] deaths = d.BulletDeathTimes;
+            Vector3[] positions = d.BulletPositions;
+            Vector3[] velocities = d.BulletVelocities;
+            float[] gravityScales = d.BulletGravityScales;
+            var index = new int[total];
+            int count = 0;
+            for (int i = 0; i < total; i++)
+                if (deaths[i] >= shift && spawns[i] <= end) index[count++] = i;
+
+            UInt(count);
+            int[] values = Scratch(count);
+            for (int field = 0; field < 10; field++)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    int b = index[i];
+                    float sample = samples[b];
+                    if (field == 0) values[i] = Ms(sample - shift);
+                    else if (field == 1) values[i] = Cs(sample - spawns[b]);
+                    else if (field == 2) values[i] = Cs(deaths[b] - sample);
+                    else if (field == 3) values[i] = Mathf.RoundToInt(positions[b].x);
+                    else if (field == 4) values[i] = Mathf.RoundToInt(positions[b].y);
+                    else if (field == 5) values[i] = Mathf.RoundToInt(positions[b].z);
+                    else if (field == 6) values[i] = Mathf.RoundToInt(velocities[b].x);
+                    else if (field == 7) values[i] = Mathf.RoundToInt(velocities[b].y);
+                    else if (field == 8) values[i] = Mathf.RoundToInt(velocities[b].z);
+                    else values[i] = Mm(gravityScales[b]);
+                }
+                if (field == 1 || field == 2) Channel(values, count);
+                else DeltaChannel(values, count);
+            }
+        }
+
+        /// <summary>A decoded recording's hits in the range, in time order already.</summary>
+        private void WriteDecodedHits(float shift, float end)
+        {
+            TV_CompactReader d = _sourceReader;
+            int total = d.HitCount;
+            float[] times = d.HitTimes;
+            Vector3[] positions = d.HitPositions;
+            float[] radii = d.HitRadii;
+            var index = new int[total];
+            int count = 0;
+            for (int i = 0; i < total; i++)
+                if (times[i] >= shift && times[i] <= end) index[count++] = i;
+
+            UInt(count);
+            int[] values = Scratch(count);
+            for (int field = 0; field < 5; field++)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    int h = index[i];
+                    if (field == 0) values[i] = Cs(times[h] - shift);
+                    else if (field == 1) values[i] = Mathf.RoundToInt(positions[h].x);
+                    else if (field == 2) values[i] = Mathf.RoundToInt(positions[h].y);
+                    else if (field == 3) values[i] = Mathf.RoundToInt(positions[h].z);
+                    else values[i] = Mathf.RoundToInt(radii[h]);
+                }
+                if (field == 4) Channel(values, count);
+                else DeltaChannel(values, count);
+            }
+        }
+
         private void WriteHits(TV_BulletSource[] sources, float shift, float end)
         {
             int total = 0;
@@ -770,13 +1032,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private string PilotAt(int vehicle, float time)
         {
-            TV_Recorder r = recorder_Singleton;
-            string pilot = r.VehiclePilots[vehicle];
-            float[] times = r.EventTimes;
-            int[] kinds = r.EventKinds;
-            int[] vehicles = r.EventVehicles;
-            string[] texts = r.EventTexts;
-            for (int e = 0; e < r.EventCount; e++)
+            string pilot = _srcVehiclePilots[vehicle];
+            float[] times = _srcEventTimes;
+            int[] kinds = _srcEventKinds;
+            int[] vehicles = _srcEventVehicles;
+            string[] texts = _srcEventTexts;
+            for (int e = 0; e < _srcEventCount; e++)
                 if (kinds[e] == _EVENT_PILOT && vehicles[e] == vehicle && times[e] <= time) pilot = texts[e];
             return pilot;
         }
@@ -787,12 +1048,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// </summary>
         private void WriteEvents(float shift, float end)
         {
-            TV_Recorder r = recorder_Singleton;
-            int eventCount = r.EventCount;
-            float[] times = r.EventTimes;
-            int[] kinds = r.EventKinds;
-            int[] vehicles = r.EventVehicles;
-            int n = r.VehicleCount;
+            int eventCount = _srcEventCount;
+            float[] times = _srcEventTimes;
+            int[] kinds = _srcEventKinds;
+            int[] vehicles = _srcEventVehicles;
+            int n = _srcVehicleCount;
 
             // Starting state: up to two events per vehicle, as indices into the recorder's events, with the Left ones
             // marked so they're written at the start.
@@ -843,13 +1103,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private int WriteEvent(int e, float time, float shift, int lastTime)
         {
-            TV_Recorder r = recorder_Singleton;
             int ms = Ms(time - shift);
             Int(ms - lastTime);
-            UInt(r.EventKinds[e]);
-            Int(r.EventVehicles[e]);
-            Int(r.EventOthers[e]);
-            Text(r.EventTexts[e]);
+            UInt(_srcEventKinds[e]);
+            Int(_srcEventVehicles[e]);
+            Int(_srcEventOthers[e]);
+            Text(_srcEventTexts[e]);
             return ms;
         }
 

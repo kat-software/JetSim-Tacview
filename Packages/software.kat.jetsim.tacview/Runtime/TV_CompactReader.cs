@@ -19,7 +19,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     {
         #region PRIVATE FIELDS
 
-        private const int _VERSION = 1;
+        private const int _VERSION = 2; // 2 added the length and who recorded it. Version 1 still reads.
         private const float _ROTATION_SCALE = 256f;
         private const int _BLOCK = 16;
         private const int _WIDTH_BITS = 6;
@@ -61,6 +61,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private double _referenceLongitude;
         private float _seaLevel;
         private DateTime _startUtc;
+        private float _length;
+        private string _recordedBy = "";
+        private double _peekReferenceLatitude;
+        private double _peekReferenceLongitude;
+        private float _peekSeaLevel;
+        private DateTime _peekStartUtc;
+        private float _peekLength;
+        private Vector3 _peekGravity;
+        private string _peekRecordedBy = "";
         private Vector3 _gravity;
 
         private int _vehicleCount;
@@ -75,6 +84,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Vector3[] _positions = new Vector3[0];
         private Quaternion[] _rotations = new Quaternion[0];
         private float[] _speeds = new float[0];
+        private bool[] _frameKept = new bool[0];
 
         private int _bulletCount;
         private float[] _bulletSampleTimes = new float[0];
@@ -196,15 +206,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _hasRecording = false;
             if (_watch == null) _watch = new System.Diagnostics.Stopwatch();
 
-            if (Bits(8) != 74u || Bits(8) != 83u || Bits(8) != 84u || Bits(8) != 67u) return false; // "JSTC"
-            if (UInt() != _VERSION) return false;
-
-            _referenceLatitude = Int() / 1e7;
-            _referenceLongitude = Int() / 1e7;
-            _seaLevel = Int() / 1000f;
-            long startMs = UInt() * 1000L + UInt();
-            _startUtc = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(startMs);
-            _gravity = new Vector3(Int() / 1000f, Int() / 1000f, Int() / 1000f);
+            if (!Header()) return false;
+            _referenceLatitude = _peekReferenceLatitude;
+            _referenceLongitude = _peekReferenceLongitude;
+            _seaLevel = _peekSeaLevel;
+            _startUtc = _peekStartUtc;
+            _length = _peekLength;
+            _gravity = _peekGravity;
+            _recordedBy = _peekRecordedBy;
 
             int n = UInt();
             if (_failed || n > _data.Length) return false;
@@ -241,12 +250,51 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _positions = new Vector3[frameCount * n];
             _rotations = new Quaternion[frameCount * n];
             _speeds = new float[frameCount * n];
+            _frameKept = new bool[frameCount * n];
             _vehicle = 0;
             _segment = -1;
             _weaponIndex = -1;
             _trackCount = 0;
             _decoding = true;
             return true;
+        }
+
+        /// <summary>
+        /// Reads the header, up to the vehicles, into the peek fields, so peeking leaves the decoded recording's alone.
+        /// Returns false if it isn't a compact recording this can read.
+        /// </summary>
+        private bool Header()
+        {
+            if (Bits(8) != 74u || Bits(8) != 83u || Bits(8) != 84u || Bits(8) != 67u) return false; // "JSTC"
+            int version = UInt();
+            if (version < 1 || version > _VERSION) return false;
+
+            _peekReferenceLatitude = Int() / 1e7;
+            _peekReferenceLongitude = Int() / 1e7;
+            _peekSeaLevel = Int() / 1000f;
+            long startMs = UInt() * 1000L + UInt();
+            _peekStartUtc = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(startMs);
+            _peekLength = version >= 2 ? UInt() / 100f : 0f;
+            _peekGravity = new Vector3(Int() / 1000f, Int() / 1000f, Int() / 1000f);
+            _peekRecordedBy = version >= 2 ? Text() : "";
+            return !_failed;
+        }
+
+        /// <summary>
+        /// Reads only the header of a compact recording, for a list of saved ones: PeekedStartUtc, PeekedLength and
+        /// PeekedRecordedBy. It leaves the decoded recording alone, but can't run while one is decoding. Version 1 has no
+        /// length or name.
+        /// </summary>
+        [JetBrains.Annotations.PublicAPI]
+        public bool Peek(byte[] data)
+        {
+            if (_decoding || data == null) return false;
+            _data = data;
+            _position = 0;
+            _bits = 0;
+            _bitCount = 0;
+            _failed = false;
+            return Header();
         }
 
         /// <summary>Does the next pieces of work. Budgeted, it stops after about 2 ms. Returns true when it's all done.</summary>
@@ -455,6 +503,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             int n = _vehicleCount;
+            for (int k = 0; k < keptCount; k++) _frameKept[_kept[k] * n + _vehicle] = true;
             Vector3 position = KeptPosition(0);
             Quaternion rotation = KeptRotation(0);
             for (int f = 0; f <= _kept[0]; f++) SetFrame(f * n + _vehicle, position, rotation, _channels[7][0]);
@@ -709,6 +758,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public double ReferenceLongitude => _referenceLongitude;
         public float SeaLevel => _seaLevel;
         public DateTime StartUtc => _startUtc;
+        /// <summary>From the header: how long the recording is, in seconds. 0 for version 1.</summary>
+        public float Length => _length;
+        /// <summary>The display name of the player who recorded it. Empty for version 1.</summary>
+        public string RecordedBy => _recordedBy;
+        public DateTime PeekedStartUtc => _peekStartUtc;
+        public float PeekedLength => _peekLength;
+        public string PeekedRecordedBy => _peekRecordedBy;
+        /// <summary>Whether each vehicle's frame was kept, rather than rebuilt, by frame times vehicle count plus vehicle.</summary>
+        public bool[] FrameKept => _frameKept;
         public Vector3 Gravity => _gravity;
         public int VehicleCount => _vehicleCount;
         public string[] VehicleNames => _vehicleNames;

@@ -15,7 +15,7 @@ namespace KatSoftware.JetSim.Tacview.Converter;
 /// </remarks>
 public static class Compact
 {
-    public const int Version = 1;
+    public const int Version = 2; // 2 added the length and who recorded it to the header. Version 1 still decodes.
     public const float PositionTolerance = 2f; // Metres.
     public const float RotationTolerance = 2f; // Degrees.
     public const int MaxGap = 32; // Frames between kept frames, at most.
@@ -52,9 +52,12 @@ public static class Compact
         long startMs = (long)Math.Round((start - DateTime.UnixEpoch).TotalMilliseconds);
         w.UInt((int)(startMs / 1000));
         w.UInt((int)(startMs % 1000));
+        // The length, so a saved recording can be listed without decoding it.
+        w.UInt(frameCount > 0 ? Cs(frames[frameCount - 1].Time - shift) : 0);
         w.Int(Mm(recording.Gravity.X));
         w.Int(Mm(recording.Gravity.Y));
         w.Int(Mm(recording.Gravity.Z));
+        w.Text(recording.RecordedBy);
 
         // Vehicles, with each one's pilot as of the first frame.
         w.UInt(n);
@@ -360,6 +363,28 @@ public static class Compact
 
     #region DECODING
 
+    /// <summary>What a saved recording's list shows, read from the header alone. Version 1 has no length or name, so they're 0 and empty.</summary>
+    public sealed record Summary(DateTime StartUtc, float Length, string RecordedBy);
+
+    public static Summary Peek(byte[] data)
+    {
+        var r = new BitReader(data);
+        foreach (byte b in _magic)
+            if (r.Bits(8) != b) throw new FormatException("Not a compact recording.");
+        int version = r.UInt();
+        if (version < 1 || version > Version) throw new FormatException($"Unsupported compact version {version}.");
+        r.Int();
+        r.Int();
+        r.Int();
+        DateTime start = DateTime.UnixEpoch.AddMilliseconds(r.UInt() * 1000L + r.UInt());
+        if (version < 2) return new Summary(start, 0f, "");
+        float length = r.UInt() / 100f;
+        r.Int();
+        r.Int();
+        r.Int();
+        return new Summary(start, length, r.Text());
+    }
+
     /// <summary>Decodes a compact recording, rebuilding every vehicle's frames on the full frame grid.</summary>
     public static Recording Decode(byte[] data)
     {
@@ -367,14 +392,16 @@ public static class Compact
         foreach (byte b in _magic)
             if (r.Bits(8) != b) throw new FormatException("Not a compact recording.");
         int version = r.UInt();
-        if (version != Version) throw new FormatException($"Unsupported compact version {version}. This converter reads version {Version}.");
+        if (version < 1 || version > Version) throw new FormatException($"Unsupported compact version {version}. This converter reads versions 1 to {Version}.");
 
         double latitude = r.Int() / 1e7;
         double longitude = r.Int() / 1e7;
         double seaLevel = r.Int() / 1000.0;
         long startMs = r.UInt() * 1000L + r.UInt();
         DateTime start = DateTime.UnixEpoch.AddMilliseconds(startMs);
+        if (version >= 2) r.UInt(); // The length. The frame times say it too.
         var gravity = new Vector3(r.Int() / 1000f, r.Int() / 1000f, r.Int() / 1000f);
+        string recordedBy = version >= 2 ? r.Text() : "";
 
         var vehicles = new Recording.Vehicle[r.UInt()];
         for (int v = 0; v < vehicles.Length; v++)
@@ -456,6 +483,7 @@ public static class Compact
             SeaLevel = seaLevel,
             StartUtc = start,
             Gravity = gravity,
+            RecordedBy = recordedBy,
             Vehicles = vehicles,
             Frames = frames,
             Bullets = bullets,
