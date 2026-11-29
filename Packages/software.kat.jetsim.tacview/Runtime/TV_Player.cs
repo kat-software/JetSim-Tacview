@@ -272,6 +272,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             PrepareEvents();
             PrepareModels();
             PrepareDeaths();
+            PrepareWeapons();
             PrepareTracers();
 
             _isLoaded = true;
@@ -493,26 +494,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector3 powers = new Vector3(s, s2, s2 * s);
 
             bool hasLabels = labelPrefab;
-            Quaternion labelRotation = hasLabels ? LabelRotation() : Quaternion.identity;
+            Quaternion labelRotation = hasLabels ? Quaternion.Inverse(_mapRoot.rotation) * LabelRotation() : Quaternion.identity;
             Vector3 labelOffset = new Vector3(0f, labelHeight, 0f);
 
             for (int i = 0; i < _vehicleCount; i++)
             {
                 float alpha = _planeAlpha[i];
                 bool visible = _onMap[i] && _present[i] && alpha > 0f;
-                SetVisible(i, visible);
+                if (_visible[i] != visible) SetVisible(i, visible);
                 if (!visible) continue;
                 if (_modelAlpha[i] != alpha) SetModelAlpha(i, alpha);
 
                 Vector3 position = _curves[i].MultiplyPoint3x4(powers);
-                Transform model = _models[i];
-                model.localPosition = position;
-                model.localRotation = Quaternion.Slerp(_q0[i], _q1[i], s);
+                _models[i].SetLocalPositionAndRotation(position, Quaternion.Slerp(_q0[i], _q1[i], s));
 
                 if (!hasLabels) continue;
-                Transform label = _labels[i];
-                label.localPosition = position + labelOffset;
-                label.rotation = labelRotation;
+                _labels[i].SetLocalPositionAndRotation(position + labelOffset, labelRotation);
             }
         }
 

@@ -30,6 +30,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float[] _trackFixedSteps = new float[0];
         private Vector3 _weaponGravity;
 
+        // Where the clock has got to among the tracks by launch, and the ones in the air or exploding then.
+        private int[] _trackOrder = new int[0];
+        private int _trackCursor;
+        private float _trackTime;
+        private int[] _activeTracks = new int[0];
+        private int _activeCount;
+
         // Guided weapons' samples, grouped by track.
         private int[] _trackSampleStarts = new int[0];
         private int[] _trackSampleCounts = new int[0];
@@ -170,6 +177,28 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             System.Array.Copy(steps, _trackFixedSteps, count);
         }
 
+        /// <summary>The tracks by launch time. They come in that order already, so the insertion sort has nothing to do.</summary>
+        private void PrepareWeapons()
+        {
+            if (_trackOrder.Length < _trackCount)
+            {
+                _trackOrder = new int[_trackCount];
+                _activeTracks = new int[_trackCount];
+            }
+            for (int t = 0; t < _trackCount; t++)
+            {
+                float start = _trackStarts[t];
+                int j = t;
+                while (j > 0 && _trackStarts[_trackOrder[j - 1]] > start)
+                {
+                    _trackOrder[j] = _trackOrder[j - 1];
+                    j--;
+                }
+                _trackOrder[j] = t;
+            }
+            _trackTime = float.PositiveInfinity; // So the first time starts from the beginning.
+        }
+
         private void AllocateWeaponSamples(int count)
         {
             if (_weaponTimes.Length >= count) return;
@@ -186,11 +215,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int bombs = 0;
             int bursts = 0;
             float time = _time;
-            for (int t = 0; t < _trackCount; t++)
+
+            // Forward, only the launches since the last time join the ones in the air. Back, from the start again.
+            if (time < _trackTime)
             {
-                float start = _trackStarts[t];
+                _trackCursor = 0;
+                _activeCount = 0;
+            }
+            _trackTime = time;
+            while (_trackCursor < _trackCount && _trackStarts[_trackOrder[_trackCursor]] <= time) _activeTracks[_activeCount++] = _trackOrder[_trackCursor++];
+
+            int active = _activeCount;
+            int kept = 0;
+            for (int i = 0; i < active; i++)
+            {
+                int t = _activeTracks[i];
                 float end = _trackEnds[t];
-                if (time < start) continue;
+                if (time >= (_trackExploded[t] ? end + _WEAPON_EXPLOSION_SECONDS : end)) continue; // Over.
+                _activeTracks[kept++] = t;
 
                 if (time < end)
                 {
@@ -214,7 +256,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     continue;
                 }
 
-                if (!_trackExploded[t] || time >= end + _WEAPON_EXPLOSION_SECONDS || !explosionPrefab) continue;
+                if (!explosionPrefab) continue;
                 float s = (time - end) / _WEAPON_EXPLOSION_SECONDS;
                 Transform burst = PooledBurst(bursts);
                 burst.localPosition = (_trackEndPositions[t] - _worldCentre) * _inverseScale;
@@ -230,9 +272,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 bursts++;
             }
 
-            HidePooled(_missiles, missiles, _missilesShown);
-            HidePooled(_bombs, bombs, _bombsShown);
-            HidePooled(_bursts, bursts, _burstsShown);
+            _activeCount = kept;
+            if (missiles < _missilesShown) HidePooled(_missiles, missiles, _missilesShown);
+            if (bombs < _bombsShown) HidePooled(_bombs, bombs, _bombsShown);
+            if (bursts < _burstsShown) HidePooled(_bursts, bursts, _burstsShown);
             _missilesShown = missiles;
             _bombsShown = bombs;
             _burstsShown = bursts;

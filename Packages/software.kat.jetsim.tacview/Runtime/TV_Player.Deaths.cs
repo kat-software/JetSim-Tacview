@@ -32,6 +32,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float[] _planeAlpha = new float[0]; // Worked out each ApplyTime.
         private float[] _fullAlpha = new float[0];
 
+        // Where the clock has got to among the deaths, which are in time order.
+        private int _deathCursor;
+        private float _deathTime;
+        private int[] _deadBy = new int[0]; // The death each vehicle is gone by, or -1.
+        private int _burningFirst; // The explosions showing.
+        private int _burningEnd;
+
         // One explosion per death, kept between recordings.
         private Transform[] _explosions = new Transform[0];
         private Renderer[] _explosionRenderers = new Renderer[0];
@@ -75,6 +82,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int explosionCount = _explosions.Length;
             for (int i = 0; i < explosionCount; i++)
                 SetExplosionActive(i, false);
+            System.Array.Copy(_fullAlpha, _planeAlpha, _vehicleCount);
+            _deadBy = new int[_vehicleCount];
+            _deathTime = float.PositiveInfinity; // So the first time starts from the beginning.
+            _burningFirst = 0;
+            _burningEnd = 0;
         }
 
         private bool IsDeath(int e) => _eventKinds[e] == _EVENT_DESTROYED && _eventVehicles[e] >= 0 && _eventVehicles[e] < _vehicleCount;
@@ -129,26 +141,52 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Works out how faded each plane is, and grows and fades the explosions, at the clock's time.</summary>
         private void ApplyDeaths()
         {
+            int count = _deathCount;
+            if (count == 0) return;
+
+            // Forward, only the deaths since the last time. Back, from the start again.
+            float time = _time;
+            if (time < _deathTime)
+            {
+                _deathCursor = 0;
+                for (int i = 0; i < _vehicleCount; i++) _deadBy[i] = -1;
+            }
+            _deathTime = time;
+            int cursor = _deathCursor;
+            while (cursor < count && _deathTimes[cursor] <= time)
+            {
+                // One that dies again before it respawns has been gone since the first time.
+                int vehicle = _deathVehicles[cursor];
+                int held = _deadBy[vehicle];
+                if (held < 0 || _respawnTimes[held] <= _deathTimes[cursor]) _deadBy[vehicle] = cursor;
+                cursor++;
+            }
+            _deathCursor = cursor;
+
             System.Array.Copy(_fullAlpha, _planeAlpha, _vehicleCount);
-            if (_deathCount == 0) return;
+            for (int i = 0; i < _vehicleCount; i++)
+            {
+                int d = _deadBy[i];
+                if (d < 0) continue;
+                if (time >= _respawnTimes[d]) _deadBy[i] = -1;
+                else _planeAlpha[i] = Mathf.Max(1f - (time - _deathTimes[d]) / _PLANE_FADE, 0f);
+            }
+            if (_explosions.Length == 0) return;
+
+            // The explosions still going are the last few before the cursor.
+            int first = cursor;
+            while (first > 0 && time - _deathTimes[first - 1] < _EXPLOSION_DURATION) first--;
+            for (int d = _burningFirst; d < _burningEnd; d++)
+                if (d < first || d >= cursor) SetExplosionActive(d, false);
+            _burningFirst = first;
+            _burningEnd = cursor;
+            if (first == cursor) return;
 
             float fullScale = 2f * _EXPLOSION_RADIUS * _inverseScale; // The explosion model is a sphere 1 unit across.
-            for (int d = 0; d < _deathCount; d++)
+            for (int d = first; d < cursor; d++)
             {
-                float since = _time - _deathTimes[d];
-                if (since >= 0f && _time < _respawnTimes[d])
-                {
-                    int vehicle = _deathVehicles[d];
-                    float alpha = Mathf.Max(1f - since / _PLANE_FADE, 0f);
-                    if (alpha < _planeAlpha[vehicle]) _planeAlpha[vehicle] = alpha;
-                }
-
-                if (d >= _explosions.Length) continue;
-                bool active = since >= 0f && since < _EXPLOSION_DURATION;
-                SetExplosionActive(d, active);
-                if (!active) continue;
-
-                float s = since / _EXPLOSION_DURATION;
+                SetExplosionActive(d, true);
+                float s = (time - _deathTimes[d]) / _EXPLOSION_DURATION;
                 float grown = 1f - (1f - s) * (1f - s);
                 _explosions[d].localScale = Vector3.one * (fullScale * grown);
                 Renderer explosionRenderer = _explosionRenderers[d];
@@ -184,11 +222,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Renderer[] renderers = _modelRenderers[vehicle];
             if (renderers == null || !_modelFades[vehicle]) return;
 
-            Color color = _modelColors[vehicle];
-            color.a *= alpha;
-            _propertyBlock.SetColor(fadeColorProperty, color);
+            // Unfaded, it goes back to its materials' own colours, and batches again.
+            MaterialPropertyBlock block = null;
+            if (alpha < 1f)
+            {
+                block = _propertyBlock;
+                Color color = _modelColors[vehicle];
+                color.a *= alpha;
+                block.SetColor(fadeColorProperty, color);
+            }
             foreach (Renderer modelRenderer in renderers)
-                modelRenderer.SetPropertyBlock(_propertyBlock);
+                modelRenderer.SetPropertyBlock(block);
         }
 
         #endregion // DEATHS

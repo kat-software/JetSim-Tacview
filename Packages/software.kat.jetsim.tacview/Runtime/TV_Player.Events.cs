@@ -26,6 +26,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _eventCursor; // Events before it have been applied.
         private float _eventTime;
         private bool _eventsStale;
+        private bool _pilotsStale; // Someone's pilot may not be the one on their label.
         private string[] _currentPilots = new string[0];
         private string[] _labelPilots = new string[0]; // The pilot each label shows, so a text is only set when it changes.
         private bool[] _present = new bool[0];
@@ -63,6 +64,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 }
                 _eventCursor = 0;
                 _eventsStale = false;
+                _pilotsStale = true;
             }
 
             while (_eventCursor < _eventCount && _eventTimes[_eventCursor] <= _time)
@@ -73,14 +75,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _eventTime = _time;
 
             // A text change rebuilds the label's mesh, so only the labels whose pilot changed are set.
+            if (_pilotsStale) ApplyPilots();
+
+            if (killFeedText) UpdateKillFeed();
+        }
+
+        private void ApplyPilots()
+        {
+            _pilotsStale = false;
             for (int i = 0; i < _vehicleCount; i++)
             {
                 if (_labelPilots[i] == _currentPilots[i]) continue;
                 _labelPilots[i] = _currentPilots[i];
                 if (_labelTexts[i]) _labelTexts[i].text = LabelText(i);
             }
-
-            if (killFeedText) UpdateKillFeed();
         }
 
         private void ApplyEvent(int e)
@@ -89,7 +97,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (vehicle < 0 || vehicle >= _vehicleCount) return;
 
             int kind = _eventKinds[e];
-            if (kind == _EVENT_PILOT) _currentPilots[vehicle] = _eventTexts[e];
+            if (kind == _EVENT_PILOT)
+            {
+                _currentPilots[vehicle] = _eventTexts[e];
+                _pilotsStale = true;
+            }
             else if (kind == _EVENT_LEFT) _present[vehicle] = false;
             else if (kind == _EVENT_RETURNED) _present[vehicle] = true;
         }
