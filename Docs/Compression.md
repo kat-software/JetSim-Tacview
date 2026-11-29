@@ -40,6 +40,20 @@ The range coder is about 4.8 times slower: about 1.8 µs per binary decision, an
 
 The middle way is **bit lengths by Huffman, the rest plain**, like Deflate's distance codes: each value's bit length is looked up in a small table per channel, then its other bits are read as they are. It decodes with one table lookup a value instead of about six decisions, so it should be close to today's speed (not measured yet). It keeps 86 to 91% of the range coder's gain on the dogfights and the lobby. Its tables cost about 130 bytes, which only shows on a very short recording like the sample log.
 
+### Zipped
+
+Each whole file, header included, raw and then through Deflate (what ZIP uses) and Brotli, with all the other changes in:
+
+| Recording | Huffman lengths: raw → Deflate (Brotli) | Range coder: raw → Deflate (Brotli) |
+|---|---|---|
+| Sample log | 1,010 → 524 (529) | 525 → 516 (508) |
+| Dogfight | 17,015 → 16,352 (16,246) | 15,391 → 15,324 (15,299) |
+| Parked half | 9,353 → 8,817 (8,773) | 8,368 → 8,302 (8,283) |
+| Gunfight | 32,672 → 31,231 (30,979) | 29,900 → 29,837 (29,802) |
+| Lobby | 135,884 → 131,198 (129,425) | 124,947 → 124,474 (124,952) |
+
+The range coder's output is already as dense as it gets, so zipping it saves under 1%. Huffman's output zips by 3 to 5%, because each code is a whole number of bits, and on a tiny recording because its tables compress. That narrows the gap from about 10% to 4 to 6%, but zipped Huffman is still bigger than the range coder's output, zipped or not. Zipping on top of Huffman would need a Deflate decoder in Udon as well, so it isn't worth it. If VRChat zips player data before counting it, the range coder's lead in the budget is 4 to 6%. The longest Huffman code in the corpus is 12 bits, well inside the tables' 15.
+
 ## What didn't help
 
 - **General-purpose compressors on today's bytes:** Deflate saves 5%, Brotli at its best 6%. Bit-packed data has no repeated byte patterns for them to find. On the same residuals as plain bytes, Brotli matches the range coder, but its decoder is far bigger.
