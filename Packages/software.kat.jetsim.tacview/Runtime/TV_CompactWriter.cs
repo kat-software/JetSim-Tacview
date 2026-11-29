@@ -25,7 +25,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     }
 
     /// <summary>
-    /// Writes the recorder's last recording in the compact format, version 4, for sharing, saving and exporting.
+    /// Writes the recorder's last recording in the compact format, version 5, for sharing, saving and exporting.
     /// </summary>
     /// <remarks>
     /// Follows the converter's Compact and CompactCoding classes, the reference implementation, value for value. See
@@ -54,7 +54,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region PRIVATE FIELDS
 
-        private const int _VERSION = 4;
+        private const int _VERSION = 5;
         private const float _POSITION_TOLERANCE = 2f; // Metres.
         private const float _ROTATION_TOLERANCE = 2f; // Degrees.
         private const int _MAX_GAP = 32;
@@ -70,6 +70,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _HIT_TIME_STEPS = 20f;
         private const int _CHANNELS = 7; // Position x, y, z; yaw, pitch, roll; speed.
         private const int _WEAPON_CHANNELS = 6; // No speed.
+        private const int _FUEL_INTERVAL = 1000; // Hundredths of a second between looks at the fuel, which changes slowly.
         private const int _WEAPON_BOMB = 1;
         private const float _DRAG_SCALE = 100000f; // Drag in hundred-thousandths.
         private const float _STEP_SCALE = 1000000f; // The fixed timestep in microseconds.
@@ -109,7 +110,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _AIM_CODE = 45;
         private const int _AIM_YAW = 46;
         private const int _AIM_PITCH = 47;
-        private const int _CONTEXTS = 48;
+        private const int _HEALTH_GAP = 48;
+        private const int _HEALTH_VALUE = 49;
+        private const int _FUEL_GAP = 50;
+        private const int _FUEL_VALUE = 51;
+        private const int _CONTEXTS = 52;
 
         // Bursts, as CompactBursts in the converter.
         private const int _AIM_STEPS = 2048; // Per turn.
@@ -259,6 +264,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _PHASE_WEAPONS = 4;
         private const int _PHASE_CODE = 5;
         private const int _PHASE_BURSTS = 6; // Instead of bullets.
+        private const int _PHASE_LEVELS = 7; // Health and fuel.
         private const int _STAGE_QUANTIZE = 0;
         private const int _STAGE_GREEDY = 1;
         private const int _STAGE_VERIFY = 2;
@@ -309,6 +315,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Vector3[] _srcPositions = new Vector3[0];
         private Quaternion[] _srcRotations = new Quaternion[0];
         private float[] _srcSpeeds = new float[0];
+        private float[] _srcHealths = new float[0];
+        private float[] _srcFuels = new float[0];
+        private float[] _srcFullFuels = new float[0];
+
+        // Health or fuel: which, its changes so far, and its last percent.
+        private int _level;
+        private int _levelCount;
+        private int _levelLast;
+        private int _levelLook; // When to look at it next.
+        private int[] _levelFrames = new int[0];
+        private int[] _levelPercents = new int[0];
+
         private int _srcEventCount;
         private float[] _srcEventTimes = new float[0];
         private int[] _srcEventKinds = new int[0];
@@ -457,6 +475,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _srcPositions = reader.Positions;
                 _srcRotations = reader.Rotations;
                 _srcSpeeds = reader.Speeds;
+                _srcHealths = reader.Healths;
+                _srcFuels = reader.Fuels;
+                _srcFullFuels = reader.VehicleFullFuels;
                 _srcEventCount = reader.EventCount;
                 _srcEventTimes = reader.EventTimes;
                 _srcEventKinds = reader.EventKinds;
@@ -503,6 +524,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _srcPositions = r.Positions;
             _srcRotations = r.Rotations;
             _srcSpeeds = r.Speeds;
+            _srcHealths = r.Healths;
+            _srcFuels = r.Fuels;
+            _srcFullFuels = r.VehicleFullFuels;
             _srcEventCount = r.EventCount;
             _srcEventTimes = r.EventTimes;
             _srcEventKinds = r.EventKinds;
@@ -633,6 +657,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Text(colors[v]);
                 Text(callsigns[v]);
                 Text(PilotAt(v, _shift));
+                UInt(Mathf.RoundToInt(_srcFullFuels[v]));
             }
             // The coded values start on a whole byte.
             if (_bitCount > 0) Push((byte)(_bits & 0xFF));
@@ -663,6 +688,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (_phase == _PHASE_VEHICLES || _phase == _PHASE_WEAPONS) StepVehicle();
                 else if (_phase == _PHASE_BULLETS) StepBullets();
                 else if (_phase == _PHASE_BURSTS) StepBursts();
+                else if (_phase == _PHASE_LEVELS) StepLevels();
                 else if (_phase == _PHASE_REST)
                 {
                     // Bursts have no hits.
@@ -783,8 +809,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _stage = _STAGE_QUANTIZE;
             _cursor = 0;
             if (_vehicle < _srcVehicleCount) return;
-            _phase = _bursts ? _PHASE_BURSTS : _PHASE_BULLETS;
-            _cursor = -1;
+            _phase = _PHASE_LEVELS;
+            _vehicle = 0;
+            _level = 0;
+            BeginLevel();
         }
 
         /// <summary>
@@ -1132,6 +1160,89 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         #endregion // ENCODING
+
+        #region HEALTH AND FUEL
+
+        private void BeginLevel()
+        {
+            _cursor = 0;
+            _levelCount = 0;
+            _levelLast = -1;
+            _levelLook = 0;
+            if (_levelFrames.Length >= _frameCount) return;
+            _levelFrames = new int[_frameCount];
+            _levelPercents = new int[_frameCount];
+        }
+
+        /// <summary>
+        /// A chunk of one vehicle's health or fuel, as Compact.WriteLevel writes it: the frames where it changes, in whole
+        /// percent, with -1 for unknown. The fuel is looked at on the first frame, then on the first frame at least an
+        /// interval after the last look.
+        /// </summary>
+        private void StepLevels()
+        {
+            bool fuel = _level == 1;
+            float[] values = fuel ? _srcFuels : _srcHealths;
+            int frameCount = _frameCount;
+            // A decoded recording from before version 5 has none.
+            int end = values.Length == 0 ? frameCount : _cursor + _QUANTIZE_CHUNK < frameCount ? _cursor + _QUANTIZE_CHUNK : frameCount;
+            if (values.Length > 0)
+            {
+                int n = _srcVehicleCount;
+                int[] times = _times;
+                // A decoded recording has its fuel at that rate already. Looking at it that rarely again would make it late twice.
+                int interval = fuel && !_sourceReader ? _FUEL_INTERVAL : 0;
+                for (int f = _cursor; f < end; f++)
+                {
+                    int time = times[f];
+                    if (time < _levelLook) continue;
+                    _levelLook = time + interval;
+                    float value = values[(_first + f) * n + _vehicle];
+                    // Anything above nothing is at least 1%, so a plane on its last bit of health doesn't look dead.
+                    int percent = float.IsNaN(value) ? -1 : value <= 0f ? 0 : Mathf.Max(Mathf.RoundToInt(value * 100f), 1);
+                    if (percent == _levelLast) continue;
+                    _levelLast = percent;
+                    _levelFrames[_levelCount] = f;
+                    _levelPercents[_levelCount] = percent;
+                    _levelCount++;
+                }
+            }
+            _cursor = end;
+            if (_cursor < frameCount) return;
+
+            int count = _levelCount;
+            int gapContext = fuel ? _FUEL_GAP : _HEALTH_GAP;
+            int valueContext = fuel ? _FUEL_VALUE : _HEALTH_VALUE;
+            Write(_COUNT, count);
+            int frame = 0;
+            int gap = 0;
+            int last = 0;
+            for (int i = 0; i < count; i++)
+            {
+                int next = _levelFrames[i] - frame;
+                Write(gapContext, next - gap);
+                gap = next;
+                frame = _levelFrames[i];
+                Write(valueContext, _levelPercents[i] - last);
+                last = _levelPercents[i];
+            }
+
+            _level++;
+            if (_level == 2)
+            {
+                _level = 0;
+                _vehicle++;
+            }
+            if (_vehicle < _srcVehicleCount)
+            {
+                BeginLevel();
+                return;
+            }
+            _phase = _bursts ? _PHASE_BURSTS : _PHASE_BULLETS;
+            _cursor = -1;
+        }
+
+        #endregion // HEALTH AND FUEL
 
         #region BULLETS AND HITS
 

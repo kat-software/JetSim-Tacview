@@ -36,6 +36,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("A two letter ISO country code, like us or no.")]
         [SerializeField] private string country = "";
 
+        [Tooltip("What a full tank weighs in kg, for Tacview, which only has fuel weights. 0 leaves fuel out of Tacview; recordings still have how full the tank is.")]
+        [SerializeField] private float fullFuelKilograms;
+
         [Header("Objects")]
         [Tooltip("What the recorder follows. Leave it empty to use the Rigidbody under this object, or this object if there's none.")]
         [SerializeField] private Transform trackedTransform;
@@ -59,6 +62,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public string Group => group;
         public string Coalition => coalition;
         public string Country => country;
+        public float FullFuelKilograms => fullFuelKilograms;
         public GameObject TableModel => tableModel;
 
         /// <summary>The transform whose position and rotation get recorded.</summary>
@@ -95,7 +99,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public const int _TELEMETRY_TAILHOOK = 7; // 1 is down.
         public const int _TELEMETRY_ON_GROUND = 8;
         public const int _TELEMETRY_HEALTH = 9;
-        public const int _TELEMETRY_FUEL_WEIGHT = 10; // In kg.
+        public const int _TELEMETRY_FUEL = 10; // Of a full tank. Health and fuel are in shared and saved recordings too.
         public const int _TELEMETRY_COUNT = 11;
 
         /// <summary>

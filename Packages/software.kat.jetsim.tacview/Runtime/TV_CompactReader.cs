@@ -6,7 +6,7 @@ using UnityEngine;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
-    /// Reads a compact recording, version 3 or 4, into the same arrays TV_Recorder keeps, with every vehicle rebuilt on the full
+    /// Reads a compact recording, versions 3 to 5, into the same arrays TV_Recorder keeps, with every vehicle rebuilt on the full
     /// frame grid.
     /// </summary>
     /// <remarks>
@@ -22,7 +22,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region PRIVATE FIELDS
 
         private const int _OLDEST_VERSION = 3;
-        private const int _VERSION = 4; // 4 added bursts.
+        private const int _VERSION = 5; // 4 added bursts, 5 health and fuel.
         private const int _STEPS = 512; // Rotation steps per turn.
         private const float _DEGREES_PER_STEP = 360f / _STEPS;
         private const float _SPEED_UNIT = 2f;
@@ -69,8 +69,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _AIM_CODE = 45;
         private const int _AIM_YAW = 46;
         private const int _AIM_PITCH = 47;
-        private const int _CONTEXTS = 48;
+        private const int _HEALTH_GAP = 48;
+        private const int _HEALTH_VALUE = 49;
+        private const int _FUEL_GAP = 50;
+        private const int _FUEL_VALUE = 51;
+        private const int _CONTEXTS = 52;
         private const int _CONTEXTS_IN_VERSION_3 = 39; // Huffman's tables come one per context.
+        private const int _CONTEXTS_IN_VERSION_4 = 48;
         private const int _MAX_COUNT = 1 << 22; // More of anything than a recording could hold, so garbled data can't allocate gigabytes.
         private const int _PADDING = 64; // Zeros after the payload: more than one value can read past its end.
 
@@ -141,6 +146,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _SECTION_WEAPONS = 5;
         private const int _SECTION_DONE = 6;
         private const int _SECTION_BURSTS = 7; // Instead of bullets and hits.
+        private const int _SECTION_LEVELS = 8; // Health and fuel.
         private const int _BURST_CHUNK = 16;
         private const int _BULLET_CHUNK = 16; // Bullets to make up between clock checks.
         private System.Diagnostics.Stopwatch _watch;
@@ -170,6 +176,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int[] _gunYaws = new int[0];
         private int[] _gunPitches = new int[0];
         private int _burst;
+        // Health or fuel: which, its changes, and the one it's filling up to.
+        private int _level;
+        private int _levelCount;
+        private int _levelNext;
+        private int _levelHeld;
+        private int[] _levelFrames = new int[0];
+        private int[] _levelPercents = new int[0];
         private int _aimCount;
         private int _poseFrame;
         private Vector3 _posePosition;
@@ -200,6 +213,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _peekHuffman;
         private bool _peekBursts;
         private int _contexts;
+        private int _peekVersion;
+        private int _version;
         private Vector3 _gravity;
 
         private int _vehicleCount;
@@ -208,6 +223,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private string[] _vehicleColors = new string[0];
         private string[] _vehicleCallsigns = new string[0];
         private string[] _vehiclePilots = new string[0];
+        private float[] _vehicleFullFuels = new float[0];
 
         private int _frameCount;
         private float[] _frameTimes = new float[0];
@@ -215,6 +231,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Quaternion[] _rotations = new Quaternion[0];
         private float[] _speeds = new float[0];
         private bool[] _frameKept = new bool[0];
+        private float[] _healths = new float[0]; // Empty before version 5, like the fuels.
+        private float[] _fuels = new float[0];
 
         private int _bulletCount;
         private float[] _bulletSampleTimes = new float[0];
@@ -364,6 +382,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _recordedBy = _peekRecordedBy;
             _huffman = _peekHuffman;
             _hasBursts = _peekBursts;
+            _version = _peekVersion;
 
             int n = UInt();
             if (_failed || n > _data.Length) return false;
@@ -373,6 +392,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _vehicleColors = new string[n];
             _vehicleCallsigns = new string[n];
             _vehiclePilots = new string[n];
+            _vehicleFullFuels = new float[n];
             for (int v = 0; v < n; v++)
             {
                 _vehicleNames[v] = Text();
@@ -380,6 +400,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _vehicleColors[v] = Text();
                 _vehicleCallsigns[v] = Text();
                 _vehiclePilots[v] = Text();
+                if (_version >= 5) _vehicleFullFuels[v] = UInt();
             }
             if (_failed) return false;
 
@@ -422,7 +443,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (Bits(8) != 74u || Bits(8) != 83u || Bits(8) != 84u || Bits(8) != 67u) return false; // "JSTC"
             int version = UInt();
             if (version < _OLDEST_VERSION || version > _VERSION) return false;
-            _contexts = version >= 4 ? _CONTEXTS : _CONTEXTS_IN_VERSION_3;
+            _peekVersion = version;
+            _contexts = version >= 5 ? _CONTEXTS : version == 4 ? _CONTEXTS_IN_VERSION_4 : _CONTEXTS_IN_VERSION_3;
             int coder = UInt();
             if (coder < 0 || coder > 1) return false;
             _peekHuffman = coder == 1;
@@ -471,6 +493,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 else if (_section == _SECTION_BULLETS) StepBullets();
                 else if (_section == _SECTION_HITS) StepHits();
                 else if (_section == _SECTION_BURSTS) StepBursts();
+                else if (_section == _SECTION_LEVELS) StepLevels();
                 else if (_section == _SECTION_EVENTS) StepEvents();
                 else StepWeapons();
                 if (_failed)
@@ -507,6 +530,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _positions = new Vector3[slots];
                 _rotations = new Quaternion[slots];
                 _speeds = new float[slots];
+                _healths = new float[_version >= 5 ? slots : 0];
+                _fuels = new float[_version >= 5 ? slots : 0];
                 _frameKept = new bool[slots];
                 _field = 0;
                 _cursor = 0;
@@ -522,7 +547,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             _cursor = end;
             if (_cursor < _frameCount) return;
-            NextSection(_vehicleCount > 0 ? _SECTION_VEHICLES : _hasBursts ? _SECTION_BURSTS : _SECTION_BULLETS);
+            if (_vehicleCount > 0) NextSection(_SECTION_VEHICLES);
+            else StartShooting();
         }
 
         private void NextSection(int section)
@@ -574,7 +600,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _field = -1;
             _cursor = 0;
             _segment = -1;
-            if (_vehicle >= _vehicleCount) NextSection(_hasBursts ? _SECTION_BURSTS : _SECTION_BULLETS);
+            if (_vehicle < _vehicleCount) return;
+            if (_version >= 5)
+            {
+                _vehicle = 0;
+                _level = 0;
+                NextSection(_SECTION_LEVELS);
+            }
+            else StartShooting();
         }
 
         /// <summary>
@@ -928,6 +961,87 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         #endregion // BULLETS, HITS AND EVENTS
+
+        #region HEALTH AND FUEL
+
+        /// <summary>
+        /// One vehicle's health or fuel at a time, as Compact.WriteLevel wrote them: where it changes, in whole percent, then
+        /// a value on every frame. It's unknown, so NaN, before the first change.
+        /// </summary>
+        private void StepLevels()
+        {
+            bool fuel = _level == 1;
+            if (_field < 0)
+            {
+                int count = ReadCount(_frameCount);
+                if (_failed) return;
+                _levelCount = count;
+                if (_levelFrames.Length < count)
+                {
+                    _levelFrames = new int[count];
+                    _levelPercents = new int[count];
+                }
+                _levelNext = 0; // The gap before, while reading.
+                _field = 0;
+                _cursor = 0;
+                return;
+            }
+
+            if (_field == 0)
+            {
+                int count = _levelCount;
+                int end = ChunkEnd(count);
+                int gapContext = fuel ? _FUEL_GAP : _HEALTH_GAP;
+                int valueContext = fuel ? _FUEL_VALUE : _HEALTH_VALUE;
+                for (int i = _cursor; i < end; i++)
+                {
+                    _levelNext += ReadValue(gapContext);
+                    int frame = (i > 0 ? _levelFrames[i - 1] : 0) + _levelNext;
+                    if (_failed || _levelNext < 0 || frame >= _frameCount)
+                    {
+                        _failed = true;
+                        return;
+                    }
+                    _levelFrames[i] = frame;
+                    _levelPercents[i] = ReadValue(valueContext) + (i > 0 ? _levelPercents[i - 1] : 0);
+                }
+                _cursor = end;
+                if (_cursor < count) return;
+                _levelNext = 0;
+                _levelHeld = -1;
+                _field = 1;
+                _cursor = 0;
+                return;
+            }
+
+            float[] values = fuel ? _fuels : _healths;
+            int n = _vehicleCount;
+            int stop = ChunkEnd(_frameCount);
+            float value = _levelHeld < 0 ? float.NaN : _levelHeld / 100f;
+            for (int f = _cursor; f < stop; f++)
+            {
+                while (_levelNext < _levelCount && _levelFrames[_levelNext] <= f)
+                {
+                    _levelHeld = _levelPercents[_levelNext++];
+                    value = _levelHeld < 0 ? float.NaN : _levelHeld / 100f;
+                }
+                values[f * n + _vehicle] = value;
+            }
+            _cursor = stop;
+            if (_cursor < _frameCount) return;
+
+            _field = -1;
+            _cursor = 0;
+            _level++;
+            if (_level < 2) return;
+            _level = 0;
+            _vehicle++;
+            if (_vehicle >= _vehicleCount) StartShooting();
+        }
+
+        private void StartShooting() => NextSection(_hasBursts ? _SECTION_BURSTS : _SECTION_BULLETS);
+
+        #endregion // HEALTH AND FUEL
 
         #region BURSTS
 
@@ -1683,6 +1797,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public Vector3[] Positions => _positions;
         public Quaternion[] Rotations => _rotations;
         public float[] Speeds => _speeds;
+        /// <summary>From 0 to 1, NaN where it isn't known, and empty for a recording from before version 5.</summary>
+        public float[] Healths => _healths;
+        /// <summary>Of a full tank, from 0 to 1, like Healths.</summary>
+        public float[] Fuels => _fuels;
+        /// <summary>What each vehicle's full tank weighs in kg, or 0.</summary>
+        public float[] VehicleFullFuels => _vehicleFullFuels;
         public int BulletCount => _bulletCount;
         public float[] BulletSampleTimes => _bulletSampleTimes;
         public float[] BulletSpawnTimes => _bulletSpawnTimes;

@@ -32,9 +32,6 @@ namespace KatSoftware.JetSim.Tacview.Plugins
 
         #region PUBLIC FIELDS
 
-        [Tooltip("What a full tank weighs in kg, for Tacview. SaccFlight's fuel has no unit, so 0 leaves it out.")]
-        [SerializeField] private float fullFuelKilograms;
-
         /// <remarks>Internal. Public because SaccEntity sets EntityControl on every extension. Don't use this.</remarks>
         [System.NonSerialized] public SaccEntity EntityControl;
 
@@ -65,7 +62,7 @@ namespace KatSoftware.JetSim.Tacview.Plugins
             bool onGround = airVehicle.Taxiing;
             values[_TELEMETRY_ON_GROUND] = onGround ? 1f : 0f;
             if (airVehicle.FullHealth > 0f) values[_TELEMETRY_HEALTH] = Mathf.Clamp01(airVehicle.Health / airVehicle.FullHealth);
-            if (fullFuelKilograms > 0f && airVehicle.FullFuel > 0f) values[_TELEMETRY_FUEL_WEIGHT] = airVehicle.Fuel / airVehicle.FullFuel * fullFuelKilograms;
+            if (airVehicle.FullFuel > 0f) values[_TELEMETRY_FUEL] = Mathf.Clamp01(airVehicle.Fuel / airVehicle.FullFuel);
             if (gear) values[_TELEMETRY_LANDING_GEAR] = gear.GearUp ? 0f : 1f;
             if (flaps) values[_TELEMETRY_FLAPS] = flaps.Flaps ? 1f : 0f;
             // The same input is the wheel brakes on the ground.

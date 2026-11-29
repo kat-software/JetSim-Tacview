@@ -110,6 +110,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public float[] Speeds => _speeds;
 
+        /// <summary>From 0 to 1, or NaN where it isn't known.</summary>
+        [PublicAPI]
+        public float[] Healths => _healths;
+
+        /// <summary>Of a full tank, from 0 to 1, or NaN where it isn't known.</summary>
+        [PublicAPI]
+        public float[] Fuels => _fuels;
+
+        /// <summary>What each vehicle's full tank weighs in kg, or 0.</summary>
+        [PublicAPI]
+        public float[] VehicleFullFuels => _vehicleFullFuels;
+
         [PublicAPI]
         public string[] VehicleNames => _vehicleNames;
 
