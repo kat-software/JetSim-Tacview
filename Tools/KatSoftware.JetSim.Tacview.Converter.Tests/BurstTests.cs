@@ -1,0 +1,195 @@
+using System.Numerics;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace KatSoftware.JetSim.Tacview.Converter.Tests;
+
+public class BurstTests(ITestOutputHelper output)
+{
+    private static readonly Vector3 _gravity = new(0f, -9.81f, 0f);
+
+    /// <summary>A jet in a climbing 3 g turn, one in level flight, and guns: a tilted one, two on the wings, a sweeping turret and one on the ground.</summary>
+    private static Recording Shooting()
+    {
+        var frames = new Recording.Frame[81];
+        (Vector3, Quaternion, Vector3) Flight(int vehicle, float t)
+        {
+            if (vehicle == 1) return (new Vector3(500f, 800f, 150f * t), Quaternion.Identity, new Vector3(0f, 0f, 150f));
+            const float rate = 0.12f, speed = 250f, radius = speed / rate;
+            float heading = rate * t;
+            Quaternion rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, heading) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -1.2f);
+            return (new Vector3(radius * (1f - MathF.Cos(heading)), 1500f + 20f * t, radius * MathF.Sin(heading)), rotation,
+                new Vector3(speed * MathF.Sin(heading), 20f, speed * MathF.Cos(heading)));
+        }
+        for (int f = 0; f < frames.Length; f++)
+            frames[f] = new Recording.Frame(f / 4f, Enumerable.Range(0, 2).Select(v => Flight(v, f / 4f)).Select(x => new Recording.VehicleState(x.Item1, x.Item2, x.Item3.Length())).ToArray());
+
+        var bullets = new List<Recording.Bullet>();
+        var random = new Random(4191);
+        float Noise() => (float)(random.NextDouble() * 2 - 1) * 2f;
+        void Fire(int gun, int vehicle, Vector3 offset, Func<float, Vector3> direction, float start, float end, float interval, float life)
+        {
+            for (float t = start; t <= end + 0.0001f; t += interval)
+            {
+                (Vector3 p, Quaternion q, Vector3 v) = vehicle < 0 ? (Vector3.Zero, Quaternion.Identity, Vector3.Zero) : Flight(vehicle, t);
+                Vector3 velocity = v + Vector3.Transform(Vector3.Normalize(direction(t - start)) * 1000f + new Vector3(Noise(), Noise(), Noise()), q);
+                Vector3 at = p + Vector3.Transform(offset, q);
+                // Found at a later check, like the particle source does.
+                float sample = MathF.Floor(t / 0.2f + 1f) * 0.2f, age = sample - t;
+                bullets.Add(new Recording.Bullet(sample, t, t + life, (uint)bullets.Count, at + velocity * age + 0.5f * _gravity * age * age, velocity + _gravity * age, 1f, vehicle, gun));
+            }
+        }
+        Fire(0, 0, new Vector3(0.5f, 0.3f, 5f), _ => new Vector3(0f, MathF.Sin(0.035f), MathF.Cos(0.035f)), 2f, 3.5f, 0.04f, 3f); // 2 degrees up.
+        Fire(0, 0, new Vector3(0.5f, 0.3f, 5f), _ => new Vector3(0f, MathF.Sin(0.035f), MathF.Cos(0.035f)), 9f, 10f, 0.04f, 3f);
+        Fire(1, 1, new Vector3(-4f, 0f, 1f), _ => new Vector3(0.01f, 0f, 1f), 4f, 6f, 0.05f, 2f);
+        Fire(2, 1, new Vector3(4f, 0f, 1f), _ => new Vector3(-0.01f, 0f, 1f), 4f, 6f, 0.05f, 2f);
+        Fire(3, 1, new Vector3(0f, 2f, -3f), t => new Vector3(MathF.Sin(3f + t), 0.5f, MathF.Cos(3f + t)), 8f, 10f, 0.05f, 1.5f); // Sweeps past straight behind.
+        Fire(4, -1, new Vector3(100f, 10f, 300f), _ => new Vector3(1f, 1f, 0f), 12f, 13f, 0.1f, 4f);
+
+        return new Recording
+        {
+            ReferenceLatitude = 0, ReferenceLongitude = 0, SeaLevel = 0, StartUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), Gravity = _gravity,
+            Vehicles = [new("F-16C", "Air+FixedWing", "Blue", "Viper", "Kat"), new("B-17G", "Air+FixedWing", "Red", "Fort", "")],
+            Frames = frames, Bullets = bullets.OrderBy(b => b.SampleTime).ToArray(), Hits = [], Events = [],
+        };
+    }
+
+    [Theory]
+    [InlineData(Compact.Coder.Range)]
+    [InlineData(Compact.Coder.Huffman)]
+    public void Bursts_RebuildBulletsThatLookTheSame(Compact.Coder coder)
+    {
+        Recording recording = Shooting();
+        byte[] all = Compact.Encode(recording, coder: coder), bursts = Compact.Encode(recording, coder: coder, detail: Compact.BulletDetail.Bursts);
+        Recording decoded = Compact.Decode(bursts);
+        output.WriteLine($"{recording.Bullets.Length} bullets: {all.Length} bytes with every one, {bursts.Length} as bursts");
+
+        Assert.Equal(Recording.Quality.CompactBursts, decoded.Source);
+        Assert.Equal(Recording.Quality.Compact, Compact.Decode(all).Source);
+        Assert.True(bursts.Length < all.Length);
+        Assert.Equal(recording.Bullets.Length, decoded.Bullets.Length);
+
+        foreach (IGrouping<int, Recording.Bullet> gun in recording.Bullets.GroupBy(b => b.Gun))
+        {
+            Recording.Bullet[] real = gun.OrderBy(b => b.SpawnTime).ToArray(), made = decoded.Bullets.Where(b => b.Gun == gun.Key).OrderBy(b => b.SpawnTime).ToArray();
+            Assert.Equal(real.Length, made.Length);
+            Assert.All(made, b => Assert.Equal(real[0].Vehicle, b.Vehicle));
+            float worstTime = 0f, worstAngle = 0f, worstPlace = 0f, worstLife = 0f;
+            for (int i = 0; i < real.Length; i++)
+            {
+                float age = real[i].SampleTime - real[i].SpawnTime;
+                Vector3 velocity = real[i].Velocity - _gravity * age, spawn = real[i].Position - velocity * age - 0.5f * _gravity * age * age;
+                worstTime = Math.Max(worstTime, Math.Abs(real[i].SpawnTime - made[i].SpawnTime));
+                worstLife = Math.Max(worstLife, Math.Abs(real[i].DeathTime - real[i].SpawnTime - (made[i].DeathTime - made[i].SpawnTime)));
+                worstAngle = Math.Max(worstAngle, MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(velocity), Vector3.Normalize(made[i].Velocity)), -1f, 1f)) * 180f / MathF.PI);
+                worstPlace = Math.Max(worstPlace, Vector3.Distance(spawn, made[i].Position));
+            }
+            output.WriteLine($"Gun {gun.Key}: {real.Length} bullets, worst {worstTime * 1000f:F0} ms, {worstAngle:F2} degrees, {worstPlace:F1} m, life {worstLife * 1000f:F0} ms");
+            Assert.True(worstTime < 0.02f);
+            Assert.True(worstLife < 0.02f);
+            Assert.True(worstAngle < 1f);
+            Assert.True(worstPlace < 5f);
+        }
+    }
+
+    [Fact]
+    public void Bursts_AreSplitByGunAndGap_AndAFixedGunHasOneAim()
+    {
+        Recording recording = Shooting();
+        (CompactBursts.Gun[] guns, CompactBursts.Burst[] bursts) = CompactBursts.Build(recording.Frames, recording.Bullets, recording.Gravity, 0f, 20f);
+
+        Assert.Equal(5, guns.Length);
+        Assert.Equal(6, bursts.Length);
+        Assert.Equal(new[] { 0, 1, 1, 1, -1 }, guns.Select(g => g.Vehicle));
+        Assert.All(bursts.Where(b => b.Gun != 3), b => Assert.Single(b.Aims));
+        Assert.True(bursts.Single(b => b.Gun == 3).Aims.Length > 1);
+        // 2 degrees up is 11 steps, and up is negative pitch, like the rotations.
+        Assert.All(bursts.Where(b => b.Gun == 0), b => Assert.InRange(b.Aims[0].Pitch, -16, -6));
+        Assert.Equal((-40, 0, 10), (guns[1].X, guns[1].Y, guns[1].Z));
+        Assert.InRange(guns[0].Speed, 985, 1015);
+    }
+
+    [Fact]
+    public void Bursts_Trim()
+    {
+        Recording decoded = Compact.Decode(Compact.Encode(Shooting(), 5f, 9.5f, detail: Compact.BulletDetail.Bursts));
+        // Times start at 5 s: the wing guns' second half, the turret to 9.5 s, and the tilted gun's second burst to 9.5 s.
+        Assert.Equal([0, 1, 2, 3], decoded.Bullets.Select(b => b.Gun).Distinct().Order().Select(g => g));
+        Assert.All(decoded.Bullets, b => Assert.InRange(b.SpawnTime, -0.011f, 4.511f));
+    }
+
+    [Fact]
+    public void Bursts_NeedGuns()
+    {
+        Recording old = Recording.Parse(LogReader.Read(File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "SampleLog.txt"))).Complete[0].Payload);
+        Recording decoded = Compact.Decode(Compact.Encode(old, detail: Compact.BulletDetail.Bursts));
+        Assert.Equal(Recording.Quality.Compact, decoded.Source);
+        Assert.Equal(56, decoded.Bullets.Length);
+    }
+
+    [Fact]
+    public void Version3_StillDecodes()
+    {
+        // From this converter before version 4: the same recording with each coder.
+        string[] files = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "CompactV3.txt"));
+        Recording range = Compact.Decode(Convert.FromBase64String(files[0])), huffman = Compact.Decode(Convert.FromBase64String(files[1]));
+        foreach (Recording r in new[] { range, huffman })
+        {
+            Assert.Equal((16, 13, 3, 2, 2), (r.Vehicles.Length, r.Frames.Length, r.Bullets.Length, r.Hits.Length, r.Weapons.Length));
+            Assert.Equal(range.Frames[12].States[3].Position, r.Frames[12].States[3].Position);
+        }
+        Assert.Equal(Compact.Peek(Convert.FromBase64String(files[0])).RecordedBy, range.RecordedBy);
+    }
+
+    private const string _VERSION6 = "JSTV 6 REF 0 0 0 2026-01-01T00:00:00.25Z 0 -9.81 0 Kat Top%20Gun From%20the%20test. "
+        + "OBJ 1 F-16C Air+FixedWing Blue Viper Kat 86-0254 Red%20Flag Allies no "
+        + "FRAMES 3 0 0.0014 1000 0 0 0 0 1 200.25 1.016 0.5 990.5 0.25 0 1000 50 0 0 0 1 200.25 3.5 - - 0.5 0 1000 100 0 0 0 1 200.25 3.5 - - "
+        + "CHANGES 3 0 0 4 1 0 0 10 2800 1 0 4 0 "
+        + "SPAWNS 2 0.3 0.2 2 7 0 1000 100 0 0 1000 1 0 0 0.3 0.25 2 8 0 1000 50 0 0 1000 1 0 0 HITS 0 EVENTS 0 WEAPONS 0 WSAMPLES 0 END";
+
+    [Fact]
+    public void Version6_HasTelemetryAndMetadata()
+    {
+        Recording recording = Recording.Parse(_VERSION6);
+        Assert.Equal((0, 0), (recording.Bullets[1].Vehicle, recording.Bullets[1].Gun));
+        Assert.Equal(250, recording.StartUtc.Millisecond);
+        Assert.Equal(1f, recording.Frames[0].States[0].Telemetry![Recording.TelemetryIndex.LandingGear]);
+        Assert.Equal(0f, recording.Frames[2].States[0].Telemetry![Recording.TelemetryIndex.LandingGear]);
+        Assert.Equal(2800f, recording.Frames[2].States[0].Telemetry![Recording.TelemetryIndex.FuelWeight]);
+        Assert.True(float.IsNaN(recording.Frames[1].States[0].Telemetry![Recording.TelemetryIndex.Throttle]));
+        Assert.True(float.IsNaN(recording.Frames[1].States[0].Telemetry![Recording.TelemetryIndex.Flaps]));
+
+        string[] lines = AcmiWriter.Write(recording).Split('\n');
+        Assert.Contains("0,Author=Kat", lines);
+        Assert.Contains("0,Title=Top Gun", lines);
+        Assert.Contains("0,ReferenceTime=2026-01-01T00:00:00.25Z", lines);
+        Assert.Contains("0,Comments=From the test. Full recording: every recorded frame\\, bullet and hit.", lines);
+        string first = lines.First(l => l.StartsWith("1,T="));
+        foreach (string property in new[] { "VerticalGForce=1.02", "Throttle=0.5", "AGL=990.5", "LandingGear=1", "FuelWeight=2800", "Registration=86-0254", "Group=Red Flag", "Coalition=Allies", "Country=no", "TAS=200.25" })
+            Assert.Contains("," + property, first);
+        Assert.DoesNotContain("Flaps", first);
+        Assert.Contains("|-0.001|", first); // East, in millimetres.
+        // The gear comes up at the second frame, and what didn't change isn't written again.
+        string second = lines[(Array.IndexOf(lines, "#0.25") + 1)..].First(l => l.StartsWith("1,") && l.Contains("T="));
+        Assert.Contains(",LandingGear=0", second);
+        Assert.DoesNotContain("FuelWeight", second);
+        Assert.Contains("1,TriggerPressed=1", lines[Array.IndexOf(lines, "#0.2")..Array.IndexOf(lines, "#0.25")]);
+        Assert.Single(lines, l => l == "1,TriggerPressed=0");
+        Assert.Contains(lines, l => l.EndsWith(",Type=Projectile+Bullet,Parent=1,Color=Blue,Coalition=Allies"));
+        Assert.Equal("Top Gun", recording.Trimmed(0.25f, 0.5f).Title);
+    }
+
+    [Fact]
+    public void Version6_RefusesAChangeThatDoesntFit() =>
+        Assert.Throws<FormatException>(() => Recording.Parse(_VERSION6.Replace("CHANGES 3 0 0 4", "CHANGES 3 9 0 4")));
+
+    [Fact]
+    public void Destroyed_IsDisabledUntilItRespawns()
+    {
+        string payload = "JSTV 3 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 OBJ 1 F-16C Air+FixedWing Blue Viper Kat FRAMES 2 0 0 0 0 0 0 0 1 0 10 0 0 0 0 0 0 1 0 "
+            + "SPAWNS 0 HITS 0 EVENTS 2 2 1 0 -1 %00 6 6 0 -1 %00 END";
+        string[] lines = AcmiWriter.Write(Recording.Parse(payload)).Split('\n');
+        Assert.True(Array.IndexOf(lines, "1,Disabled=1") > Array.IndexOf(lines, "#2"));
+        Assert.True(Array.IndexOf(lines, "1,Disabled=0") > Array.IndexOf(lines, "#6"));
+    }
+}

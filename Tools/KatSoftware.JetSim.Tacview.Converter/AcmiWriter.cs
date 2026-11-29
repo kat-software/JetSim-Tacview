@@ -26,7 +26,17 @@ public static class AcmiWriter
 
     /// <summary>How often a fading plane or a growing explosion gets a new Visible and Radius.</summary>
     private const float _EFFECT_STEP = 0.1f;
-    private const float _HOLD_GAP = 0.01f; // The smallest gap the time stamps show.
+    private const float _HOLD_GAP = 0.01f;
+
+    /// <summary>A gun's shots further apart than this are separate bursts, for the trigger.</summary>
+    private const float _BURST_GAP = 1f;
+
+    /// <summary>ACMI's name and number format for each kind of telemetry, by TelemetryIndex.</summary>
+    private static readonly (string Name, string Format)[] _telemetry =
+    [
+        ("VerticalGForce", "0.##"), ("Throttle", "0.###"), ("AGL", "0.##"), ("Afterburner", "0.##"), ("LandingGear", "0.##"), ("Flaps", "0.##"),
+        ("AirBrakes", "0.##"), ("Tailhook", "0.##"), ("OnGround", "0"), ("Health", "0.###"), ("FuelWeight", "0.#"),
+    ];
 
     public static string FileName(Recording recording) =>
         $"VRChat-{recording.StartUtc.ToString("yyyy-MM-dd'T'HH-mm-ss'Z'", CultureInfo.InvariantCulture)}.zip.acmi";
@@ -45,13 +55,22 @@ public static class AcmiWriter
     {
         var acmi = new StringBuilder();
         var projection = new FlatWorldProjection(recording.ReferenceLatitude, recording.SeaLevel);
-        string start = recording.StartUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        // Sub-seconds only when there are any, so a whole second stays in the plain form.
+        string start = recording.StartUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.FFF'Z'", CultureInfo.InvariantCulture);
 
         acmi.Append("FileType=text/acmi/tacview\n");
         acmi.Append("FileVersion=2.2\n");
         acmi.Append("0,DataSource=VRChat\n");
         if (recording.RecordedBy != "") acmi.Append("0,Author=").Append(Escape(recording.RecordedBy)).Append('\n');
         acmi.Append("0,DataRecorder=JetSim Tacview\n");
+        if (recording.Title != "") acmi.Append("0,Title=").Append(Escape(recording.Title)).Append('\n');
+        string quality = recording.Source switch
+        {
+            Recording.Quality.Compact => "Compact recording: positions within about 3 m and rotations within about 2.5 degrees.",
+            Recording.Quality.CompactBursts => "Compact recording: positions within about 3 m and rotations within about 2.5 degrees. Bullets are made up from when each gun fired.",
+            _ => "Full recording: every recorded frame, bullet and hit.",
+        };
+        acmi.Append("0,Comments=").Append(Escape(recording.Comments == "" ? quality : recording.Comments + " " + quality)).Append('\n');
         acmi.Append("0,ReferenceTime=").Append(start).Append('\n');
         acmi.Append("0,RecordingTime=").Append(start).Append('\n');
         acmi.Append("0,ReferenceLongitude=").Append(Format(recording.ReferenceLongitude, "0.##########")).Append('\n');
@@ -72,6 +91,7 @@ public static class AcmiWriter
         // the still stretch.
         var lastParts = new string[recording.Vehicles.Length][];
         var lastSpeed = new string[recording.Vehicles.Length];
+        var lastTelemetry = new string[recording.Vehicles.Length][];
         var stillTime = new double[recording.Vehicles.Length];
         var still = new bool[recording.Vehicles.Length];
         int presenceIndex = 0;
@@ -105,13 +125,14 @@ public static class AcmiWriter
 
                 Recording.VehicleState state = frame.States[v];
                 string[] parts = projection.VehicleTransform(state.Position, state.Rotation).Split('|');
-                string speed = Format(state.TrueAirSpeed, "0.#");
+                string speed = Format(state.TrueAirSpeed, "0.##");
+                string[] telemetry = TelemetryTexts(state);
                 var line = new StringBuilder();
                 line.Append(Id((ulong)v + 1));
 
                 if (written[v])
                 {
-                    bool changed = speed != lastSpeed[v];
+                    bool changed = speed != lastSpeed[v] || !telemetry.SequenceEqual(lastTelemetry[v]);
                     for (int i = 0; i < parts.Length && !changed; i++) changed = parts[i] != lastParts[v][i];
                     if (!changed)
                     {
@@ -129,8 +150,11 @@ public static class AcmiWriter
                     if (speed != lastSpeed[v]) line.Append(",TAS=").Append(speed);
                 }
                 else line.Append(",T=").Append(string.Join('|', parts)).Append(",TAS=").Append(speed);
+                for (int i = 0; i < telemetry.Length; i++)
+                    if (telemetry[i] != "" && (!written[v] || telemetry[i] != lastTelemetry[v][i])) line.Append(',').Append(_telemetry[i].Name).Append('=').Append(telemetry[i]);
                 lastParts[v] = parts;
                 lastSpeed[v] = speed;
+                lastTelemetry[v] = telemetry;
 
                 // A removed object comes back as a new one, so it needs all its properties again.
                 if (!written[v])
@@ -140,6 +164,10 @@ public static class AcmiWriter
                     line.Append(",Type=").Append(vehicle.ObjectType);
                     line.Append(",Color=").Append(vehicle.Color);
                     line.Append(",CallSign=").Append(Escape(vehicle.Callsign));
+                    if (vehicle.Registration != "") line.Append(",Registration=").Append(Escape(vehicle.Registration));
+                    if (vehicle.Group != "") line.Append(",Group=").Append(Escape(vehicle.Group));
+                    if (vehicle.Coalition != "") line.Append(",Coalition=").Append(Escape(vehicle.Coalition));
+                    if (vehicle.Country != "") line.Append(",Country=").Append(Escape(vehicle.Country));
                     string pilot = PilotAt(recording, v, frame.Time);
                     if (pilot != "") line.Append(",Pilot=").Append(Escape(pilot));
                     written[v] = true;
@@ -161,12 +189,13 @@ public static class AcmiWriter
 
         float[] frameTimes = recording.Frames.Select(frame => frame.Time).ToArray();
         foreach (BulletPath bullet in BulletPath.Resolve(recording))
-            bullet.AddLines(lines, frameTimes, projection);
+            bullet.AddLines(lines, frameTimes, projection, OwnerProperties(recording, bullet.Bullet.Vehicle));
+        AddTriggerLines(lines, recording, presence);
 
         string? lastTimeStamp = null;
         foreach (TimedLine line in lines.OrderBy(l => l.Time).ThenBy(l => l.Order))
         {
-            string stamp = "#" + Format(line.Time, "0.##");
+            string stamp = "#" + Format(line.Time, "0.###");
             if (stamp != lastTimeStamp)
             {
                 lastTimeStamp = stamp;
@@ -176,6 +205,46 @@ public static class AcmiWriter
         }
 
         return acmi.ToString();
+    }
+
+    /// <summary>A state's telemetry as text, with an empty one for what the recorder doesn't know.</summary>
+    private static string[] TelemetryTexts(Recording.VehicleState state) =>
+        state.Telemetry == null ? [] : state.Telemetry.Select((value, i) => float.IsNaN(value) ? "" : Format(Math.Round(value, 3) + 0d, _telemetry[i].Format)).ToArray();
+
+    /// <summary>What a weapon or bullet takes from the vehicle that fired it: its parent and its side.</summary>
+    private static string OwnerProperties(Recording recording, int vehicle)
+    {
+        if (vehicle < 0 || vehicle >= recording.Vehicles.Length) return "";
+        Recording.Vehicle owner = recording.Vehicles[vehicle];
+        string text = ",Parent=" + Id((ulong)vehicle + 1) + ",Color=" + owner.Color;
+        return owner.Coalition != "" ? text + ",Coalition=" + Escape(owner.Coalition) : text;
+    }
+
+    /// <summary>TriggerPressed around each burst of a vehicle's recorded bullets. Only while Tacview has the vehicle, or the line would create it again.</summary>
+    private static void AddTriggerLines(List<TimedLine> lines, Recording recording, Recording.VehicleEvent[] presence)
+    {
+        bool Present(int vehicle, float time)
+        {
+            Recording.VehicleEvent? last = null;
+            foreach (Recording.VehicleEvent e in presence)
+                if (e.Vehicle == vehicle && e.Time <= time) last = e;
+            return last?.Kind != Recording.EventKind.Left;
+        }
+
+        float end = recording.Frames.Length > 0 ? recording.Frames[^1].Time : 0f;
+        foreach (IGrouping<int, Recording.Bullet> fired in recording.Bullets.Where(b => b.Vehicle >= 0 && b.Vehicle < recording.Vehicles.Length && b.SpawnTime >= 0f && b.SpawnTime <= end).GroupBy(b => b.Vehicle))
+        {
+            float[] times = fired.Select(b => b.SpawnTime).Order().ToArray();
+            string id = Id((ulong)fired.Key + 1);
+            for (int i = 0; i < times.Length; i++)
+            {
+                bool first = i == 0 || times[i] - times[i - 1] > _BURST_GAP, last = i == times.Length - 1 || times[i + 1] - times[i] > _BURST_GAP;
+                if (first && Present(fired.Key, times[i])) lines.Add(new TimedLine(times[i], 0, id + ",TriggerPressed=1"));
+                // A single shot still has to show, so the trigger is held for at least a moment.
+                float release = times[i] + _HOLD_GAP;
+                if (last && Present(fired.Key, release)) lines.Add(new TimedLine(release, 0, id + ",TriggerPressed=0"));
+            }
+        }
     }
 
     /// <summary>
@@ -200,6 +269,7 @@ public static class AcmiWriter
 
             case Recording.EventKind.Destroyed:
                 lines.Add(new TimedLine(vehicleEvent.Time, 0, "0,Event=Destroyed|" + id + "|"));
+                lines.Add(new TimedLine(vehicleEvent.Time, 0, id + ",Disabled=1"));
                 bool knownKiller = vehicleEvent.Other >= 0 && vehicleEvent.Other < recording.Vehicles.Length;
                 if (knownKiller || vehicleEvent.Text != "")
                 {
@@ -208,6 +278,10 @@ public static class AcmiWriter
                     if (vehicleEvent.Text != "") killer = killer == "" ? vehicleEvent.Text : killer + " (" + vehicleEvent.Text + ")";
                     lines.Add(new TimedLine(vehicleEvent.Time, 0, "0,Event=Message|" + id + killerIds + "|" + Escape(name + " was shot down by " + killer)));
                 }
+                break;
+
+            case Recording.EventKind.Respawned:
+                lines.Add(new TimedLine(vehicleEvent.Time, 0, id + ",Disabled=0"));
                 break;
 
             case Recording.EventKind.TakeOff:
@@ -281,7 +355,7 @@ public static class AcmiWriter
             if (!created)
             {
                 line += ",Type=" + (weapon.Kind == Recording.WeaponKind.Bomb ? "Weapon+Bomb" : "Weapon+Missile") + ",Name=" + Escape(weapon.Name);
-                if (weapon.Launcher >= 0 && weapon.Launcher < recording.Vehicles.Length) line += ",Parent=" + Id((ulong)weapon.Launcher + 1);
+                line += OwnerProperties(recording, weapon.Launcher);
                 created = true;
             }
             lines.Add(new TimedLine(time, 0, line));
@@ -407,10 +481,10 @@ public static class AcmiWriter
         }
 
         /// <summary>Writes the bullet at its spawn, at every recording frame it lives through, and where it dies.</summary>
-        internal void AddLines(List<TimedLine> lines, float[] frameTimes, FlatWorldProjection projection)
+        internal void AddLines(List<TimedLine> lines, float[] frameTimes, FlatWorldProjection projection, string owner)
         {
             double spawn = Bullet.SpawnTime;
-            lines.Add(new TimedLine(spawn, 0, Id + ",T=" + projection.SimpleTransform(PositionAt(spawn)) + ",Type=Projectile+Bullet"));
+            lines.Add(new TimedLine(spawn, 0, Id + ",T=" + projection.SimpleTransform(PositionAt(spawn)) + ",Type=Projectile+Bullet" + owner));
 
             for (int i = LowerBound(frameTimes, spawn); i < frameTimes.Length && frameTimes[i] < DeathTime; i++)
                 if (frameTimes[i] > spawn)
@@ -555,20 +629,23 @@ public sealed class FlatWorldProjection(double referenceLatitude, double seaLeve
     }
 
     private static string Position(Projected p) =>
-        AcmiWriter.Format(p.Longitude, "0.########")
-        + "|" + AcmiWriter.Format(p.Latitude, "0.########")
-        + "|" + AcmiWriter.Format(p.Altitude, "0.##");
+        Number(p.Longitude, 9) // 0.1 mm.
+        + "|" + Number(p.Latitude, 9)
+        + "|" + Number(p.Altitude, 3);
 
     /// <summary>Rounds before wrapping, so 359.999 comes out as 0 and not 360, and never prints -0.</summary>
     private static string Angle(double degrees, bool wrap = false)
     {
-        double rounded = Math.Round(degrees, 2);
+        double rounded = Math.Round(degrees, 3);
         if (wrap) rounded = Repeat(rounded, 360d);
-        return AcmiWriter.Format(rounded + 0d, "0.##");
+        return AcmiWriter.Format(rounded + 0d, "0.###");
     }
 
+    /// <summary>Rounds first, so it never prints -0.</summary>
+    private static string Number(double value, int decimals) => AcmiWriter.Format(Math.Round(value, decimals) + 0d, "0.#########");
+
     private static string NativePosition(Projected p) =>
-        AcmiWriter.Format(p.East, "0.##") + "|" + AcmiWriter.Format(p.North, "0.##");
+        Number(p.East, 3) + "|" + Number(p.North, 3);
 
     private static double MetersPerDegreeLatitude(double phi) =>
         111132.92d - 559.82d * Math.Cos(2d * phi) + 1.175d * Math.Cos(4d * phi);

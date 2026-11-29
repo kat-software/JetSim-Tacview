@@ -1,7 +1,7 @@
 namespace KatSoftware.JetSim.Tacview.Converter;
 
 /// <summary>
-/// The coding under compact format version 3: every value after the header is an integer with a context, coded either by
+/// The coding under compact format versions 3 and 4: every value after the header is an integer with a context, coded either by
 /// an adaptive range coder or by Huffman-coded bit lengths. TV_CompactWriter and TV_CompactReader do the same in Udon, so
 /// everything a prediction depends on is integer arithmetic that both sides get exactly the same.
 /// </summary>
@@ -27,7 +27,12 @@ public static class CompactCoding
     public const int WeaponTime = 31, WeaponGap = 32;
     public const int WeaponYaw = 33, WeaponPitch = 34, WeaponRoll = 35;
     public const int WeaponX = 36, WeaponY = 37, WeaponZ = 38;
-    public const int Contexts = 39;
+    // Version 4: guns and their bursts.
+    public const int GunField = 39;
+    public const int BurstStart = 40, BurstLength = 41, BurstGun = 42, BurstCount = 43, BurstLife = 44;
+    public const int AimCode = 45, AimYaw = 46, AimPitch = 47;
+    public const int Contexts = 48;
+    public const int ContextsInVersion3 = 39; // Huffman's tables come one per context, so a reader has to know how many.
 
     #endregion
 
@@ -420,10 +425,10 @@ public static class CompactCoding
         readonly int[][] _firstIndexOfLength = new int[Contexts][];
         readonly int[][] _symbols = new int[Contexts][];
 
-        public HuffmanReader(CompactV2.BitReader bits)
+        public HuffmanReader(CompactV2.BitReader bits, int contexts = Contexts)
         {
             _bits = bits;
-            for (int c = 0; c < Contexts; c++)
+            for (int c = 0; c < contexts; c++)
             {
                 if (bits.Bits(1) == 0) continue;
                 int highest = (int)bits.Bits(6);

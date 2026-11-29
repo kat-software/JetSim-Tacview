@@ -13,6 +13,11 @@ public sealed class Recording
     public required Vector3 Gravity { get; init; }
     /// <summary>The display name of the player who recorded it, when the format has it. Empty otherwise.</summary>
     public string RecordedBy { get; init; } = "";
+    /// <summary>The world's own title and comments, for Tacview. Only a text export has them.</summary>
+    public string Title { get; init; } = "";
+    public string Comments { get; init; } = "";
+    /// <summary>Where the data comes from, which decides how exact it is.</summary>
+    public Quality Source { get; init; } = Quality.Full;
     public required Vehicle[] Vehicles { get; init; }
     public required Frame[] Frames { get; init; }
     public required Bullet[] Bullets { get; init; }
@@ -21,6 +26,21 @@ public sealed class Recording
     public WeaponTrack[] Weapons { get; init; } = [];
     /// <summary>Guided weapons' samples, in time order.</summary>
     public WeaponSample[] WeaponSamples { get; init; } = [];
+
+    public enum Quality
+    {
+        Full, // A text export: everything that was recorded.
+        Compact, // Thinned and rounded, with every recorded bullet.
+        CompactBursts, // Thinned and rounded, with bullets made up from when each gun fired.
+    }
+
+    /// <summary>What a state's telemetry holds, by index. NaN where the recorder doesn't know it.</summary>
+    public static class TelemetryIndex
+    {
+        public const int VerticalG = 0, Throttle = 1, Agl = 2; // Recorded on every frame.
+        public const int Afterburner = 3, LandingGear = 4, Flaps = 5, AirBrakes = 6, Tailhook = 7, OnGround = 8, Health = 9, FuelWeight = 10; // Recorded on change.
+        public const int Count = 11;
+    }
 
     public enum WeaponKind
     {
@@ -34,15 +54,20 @@ public sealed class Recording
 
     public sealed record WeaponSample(float Time, int Track, Vector3 Position, Quaternion Rotation);
 
-    public sealed record Vehicle(string Name, string ObjectType, string Color, string Callsign, string Pilot);
+    public sealed record Vehicle(string Name, string ObjectType, string Color, string Callsign, string Pilot,
+        string Registration = "", string Group = "", string Coalition = "", string Country = "");
 
     /// <summary>Unity world space, with the floating origin offset already removed by the recorder.</summary>
-    public sealed record VehicleState(Vector3 Position, Quaternion Rotation, float TrueAirSpeed);
+    /// <param name="Telemetry">By TelemetryIndex, or null when the recording has none.</param>
+    public sealed record VehicleState(Vector3 Position, Quaternion Rotation, float TrueAirSpeed, float[]? Telemetry = null);
 
     public sealed record Frame(float Time, VehicleState[] States);
 
     /// <summary>A bullet's position and velocity at SampleTime. It flies a straight line plus gravity from there.</summary>
-    public sealed record Bullet(float SampleTime, float SpawnTime, float DeathTime, uint Id, Vector3 Position, Vector3 Velocity, float GravityScale);
+    /// <param name="Vehicle">The vehicle that fired it, or -1.</param>
+    /// <param name="Gun">Which gun fired it, counted across the recording, or -1 when the recording doesn't say.</param>
+    public sealed record Bullet(float SampleTime, float SpawnTime, float DeathTime, uint Id, Vector3 Position, Vector3 Velocity, float GravityScale,
+        int Vehicle = -1, int Gun = -1);
 
     /// <summary>A bullet hit something here. Radius is how far off the point can be.</summary>
     public sealed record Hit(float Time, Vector3 Position, float Radius);
@@ -86,7 +111,7 @@ public sealed class Recording
 
         tokens.Expect("JSTV");
         int version = tokens.Int();
-        if (version is < 2 or > 5) throw new FormatException($"Unsupported export version {version}. This converter reads versions 2 to 5.");
+        if (version is < 2 or > 6) throw new FormatException($"Unsupported export version {version}. This converter reads versions 2 to 6.");
 
         tokens.Expect("REF");
         double latitude = tokens.Double();
@@ -94,11 +119,17 @@ public sealed class Recording
         double seaLevel = tokens.Double();
         DateTime start = DateTime.Parse(tokens.Next(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
         var gravity = new Vector3(tokens.Float(), tokens.Float(), tokens.Float());
+        // Version 6 added who recorded it and the world's title and comments.
+        string recordedBy = version >= 6 ? tokens.Text() : "", title = version >= 6 ? tokens.Text() : "", comments = version >= 6 ? tokens.Text() : "";
 
         tokens.Expect("OBJ");
         var vehicles = new Vehicle[tokens.Int()];
         for (int i = 0; i < vehicles.Length; i++)
+        {
             vehicles[i] = new Vehicle(tokens.Text(), tokens.Text(), tokens.Text(), tokens.Text(), tokens.Text());
+            if (version >= 6)
+                vehicles[i] = vehicles[i] with { Registration = tokens.Text(), Group = tokens.Text(), Coalition = tokens.Text(), Country = tokens.Text() };
+        }
 
         tokens.Expect("FRAMES");
         var frames = new Frame[tokens.Int()];
@@ -110,9 +141,43 @@ public sealed class Recording
             {
                 var position = new Vector3(tokens.Float(), tokens.Float(), tokens.Float());
                 var rotation = new Quaternion(tokens.Float(), tokens.Float(), tokens.Float(), tokens.Float());
-                states[v] = new VehicleState(position, rotation, tokens.Float());
+                float speed = tokens.Float();
+                float[]? telemetry = null;
+                if (version >= 6)
+                {
+                    telemetry = new float[TelemetryIndex.Count];
+                    Array.Fill(telemetry, float.NaN);
+                    for (int i = 0; i <= TelemetryIndex.Agl; i++) telemetry[i] = tokens.FloatOrNaN();
+                }
+                states[v] = new VehicleState(position, rotation, speed, telemetry);
             }
             frames[f] = new Frame(time, states);
+        }
+
+        // Version 6: what changes now and then, as changes. Each holds from its frame on.
+        if (version >= 6)
+        {
+            tokens.Expect("CHANGES");
+            int changes = tokens.Int();
+            var last = new float[vehicles.Length * TelemetryIndex.Count];
+            Array.Fill(last, float.NaN);
+            int filled = 0; // Frames whose values are final.
+            void FillTo(int frame)
+            {
+                for (; filled < frame; filled++)
+                    for (int v = 0; v < vehicles.Length; v++)
+                        Array.Copy(last, v * TelemetryIndex.Count + TelemetryIndex.Agl + 1, frames[filled].States[v].Telemetry!, TelemetryIndex.Agl + 1, TelemetryIndex.Count - TelemetryIndex.Agl - 1);
+            }
+            for (int i = 0; i < changes; i++)
+            {
+                int frame = tokens.Int(), vehicle = tokens.Int(), index = tokens.Int();
+                float value = tokens.FloatOrNaN();
+                if (frame < filled || frame >= frames.Length || vehicle < 0 || vehicle >= vehicles.Length || index <= TelemetryIndex.Agl || index >= TelemetryIndex.Count)
+                    throw new FormatException($"A change that doesn't fit the recording: frame {frame}, vehicle {vehicle}, property {index}.");
+                FillTo(frame);
+                last[vehicle * TelemetryIndex.Count + index] = value;
+            }
+            FillTo(frames.Length);
         }
 
         tokens.Expect("SPAWNS");
@@ -126,6 +191,7 @@ public sealed class Recording
             var position = new Vector3(tokens.Float(), tokens.Float(), tokens.Float());
             var velocity = new Vector3(tokens.Float(), tokens.Float(), tokens.Float());
             bullets[i] = new Bullet(sampleTime, spawnTime, deathTime, id, position, velocity, tokens.Float());
+            if (version >= 6) bullets[i] = bullets[i] with { Vehicle = tokens.Int(), Gun = tokens.Int() };
         }
 
         tokens.Expect("HITS");
@@ -187,6 +253,9 @@ public sealed class Recording
             SeaLevel = seaLevel,
             StartUtc = start,
             Gravity = gravity,
+            RecordedBy = recordedBy,
+            Title = title,
+            Comments = comments,
             Vehicles = vehicles,
             Frames = frames,
             Bullets = bullets,
@@ -219,6 +288,8 @@ public sealed class Recording
 
         public int Int() => int.Parse(Next(), CultureInfo.InvariantCulture);
         public float Float() => float.Parse(Next(), CultureInfo.InvariantCulture);
+        /// <summary>A number, or NaN for the - that stands in for one the recorder doesn't know.</summary>
+        public float FloatOrNaN() => Next() is var token && token == "-" ? float.NaN : float.Parse(token, CultureInfo.InvariantCulture);
         public double Double() => double.Parse(Next(), CultureInfo.InvariantCulture);
 
         /// <summary>Undoes TV_Utils.EscapeToken.</summary>

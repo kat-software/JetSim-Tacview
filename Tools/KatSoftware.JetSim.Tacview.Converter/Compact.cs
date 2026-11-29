@@ -4,14 +4,15 @@ using static KatSoftware.JetSim.Tacview.Converter.CompactCoding;
 namespace KatSoftware.JetSim.Tacview.Converter;
 
 /// <summary>
-/// The compact format, version 3: what the world shares, saves and exports. A plain header, then every value predicted
+/// The compact format, version 4: what the world shares, saves and exports. A plain header, then every value predicted
 /// from the ones before it and coded with a range coder or Huffman-coded bit lengths. See Docs/Compression.md for why, and
-/// Docs/Playback.md for the layout. Versions 1 and 2 are read by CompactV2.
+/// Docs/Playback.md for the layout. Version 3 is read here too, and versions 1 and 2
+/// by CompactV2.
 /// </summary>
 /// <remarks>The reference implementation. TV_CompactWriter and TV_CompactReader follow it in Udon, value for value.</remarks>
 public static class Compact
 {
-    public const int Version = 3;
+    public const int Version = 4; // 4 added bursts and said how bullets are stored.
     public const float PositionTolerance = 2f; // Metres.
     public const float RotationTolerance = 2f; // Degrees.
     public const int MaxGap = 32; // Frames between kept frames, at most, unless the vehicle sits still.
@@ -27,12 +28,19 @@ public static class Compact
         Huffman = 1, // About 8% bigger, and faster to decode in Udon.
     }
 
+    public enum BulletDetail
+    {
+        All = 0, // Every recorded bullet, and the hits.
+        Bursts = 1, // When each gun fired and where it aimed. About half the size of a gunfight.
+    }
+
     static readonly byte[] _magic = "JSTC"u8.ToArray();
 
     #region ENCODING
 
     /// <summary>Encodes the part of a recording between two times. Frames bracketing the range are kept, and times start at the first one.</summary>
-    public static byte[] Encode(Recording recording, float trimStart = 0f, float trimEnd = float.PositiveInfinity, Coder coder = Coder.Range)
+    public static byte[] Encode(Recording recording, float trimStart = 0f, float trimEnd = float.PositiveInfinity, Coder coder = Coder.Range,
+        BulletDetail detail = BulletDetail.All)
     {
         Recording.Frame[] allFrames = recording.Frames;
         int first = 0;
@@ -50,6 +58,9 @@ public static class Compact
         foreach (byte b in _magic) header.Bits(b, 8);
         header.UInt(Version);
         header.UInt((int)coder);
+        // Bursts need to know which gun fired each bullet, which older recordings don't say.
+        if (recording.Bullets.Any(b => b.Gun < 0)) detail = BulletDetail.All;
+        header.UInt((int)detail);
         header.Int((int)Math.Round(recording.ReferenceLatitude * 1e7));
         header.Int((int)Math.Round(recording.ReferenceLongitude * 1e7));
         header.Int((int)Math.Round(recording.SeaLevel * 1000));
@@ -89,8 +100,12 @@ public static class Compact
             WriteTrack(w, q, kept, times, Count, KeptGap, Yaw, Speed, PositionX, true);
         }
 
-        WriteBullets(w, recording, shift, end);
-        WriteHits(w, recording, shift, end);
+        if (detail == BulletDetail.Bursts) WriteBursts(w, recording, shift, end);
+        else
+        {
+            WriteBullets(w, recording, shift, end);
+            WriteHits(w, recording, shift, end);
+        }
 
         List<Recording.VehicleEvent> events = Trimming.EventsFrom(recording, shift, end);
         w.Write(Count, events.Count);
@@ -204,6 +219,38 @@ public static class Compact
         for (int c = 0; c < 3; c++)
             for (int i = 0; i < count; i++) w.Write(HitX + c, position[c][i] - (i > 0 ? position[c][i - 1] : 0));
         for (int i = 0; i < count; i++) w.Write(HitRadius, M(hits[i].Radius));
+    }
+
+    /// <summary>Guns, then their bursts by start time. A burst's life and first aim are differences from its gun's last burst, so a fixed gun's cost almost nothing.</summary>
+    static void WriteBursts(ValueWriter w, Recording recording, float shift, float end)
+    {
+        (CompactBursts.Gun[] guns, CompactBursts.Burst[] bursts) = CompactBursts.Build(recording.Frames, recording.Bullets, recording.Gravity, shift, end);
+        w.Write(Count, guns.Length);
+        foreach (CompactBursts.Gun gun in guns)
+            foreach (int field in new[] { gun.Vehicle, gun.X, gun.Y, gun.Z, gun.Speed, gun.Spread, gun.Gravity }) w.Write(GunField, field);
+        w.Write(Count, bursts.Length);
+        int lastStart = 0;
+        var life = new int[guns.Length];
+        var aim = new (int Yaw, int Pitch)[guns.Length];
+        foreach (CompactBursts.Burst burst in bursts)
+        {
+            w.Write(BurstStart, burst.Start - lastStart);
+            lastStart = burst.Start;
+            w.Write(BurstLength, burst.Length);
+            w.Write(BurstGun, burst.Gun);
+            w.Write(BurstCount, burst.Count);
+            w.Write(BurstLife, burst.Life - life[burst.Gun]);
+            life[burst.Gun] = burst.Life;
+            int code = 0;
+            while (CompactBursts.AimCount(code) < burst.Aims.Length) code++;
+            w.Write(AimCode, code);
+            foreach ((int Yaw, int Pitch) next in burst.Aims)
+            {
+                w.Write(AimYaw, next.Yaw - aim[burst.Gun].Yaw);
+                w.Write(AimPitch, next.Pitch - aim[burst.Gun].Pitch);
+                aim[burst.Gun] = next;
+            }
+        }
     }
 
     /// <summary>Missiles and bombs. A guided weapon is stored like a vehicle without speed; a bomb is its release.</summary>
@@ -417,6 +464,7 @@ public static class Compact
         }
         if (version > Version) throw new FormatException($"Unsupported compact version {version}.");
         r.UInt();
+        if (version >= 4) r.UInt();
         r.Int();
         r.Int();
         r.Int();
@@ -448,6 +496,8 @@ public static class Compact
         if (version > Version) throw new FormatException($"Unsupported compact version {version}. This converter reads versions 1 to {Version}.");
 
         var coder = (Coder)r.UInt();
+        var detail = version >= 4 ? (BulletDetail)r.UInt() : BulletDetail.All;
+        if (detail is not (BulletDetail.All or BulletDetail.Bursts)) throw new FormatException($"Unknown bullet detail {(int)detail}.");
         double latitude = r.Int() / 1e7;
         double longitude = r.Int() / 1e7;
         double seaLevel = r.Int() / 1000.0;
@@ -462,7 +512,7 @@ public static class Compact
         IValueReader values = coder switch
         {
             Coder.Range => new RangeReader(data, payload),
-            Coder.Huffman => new HuffmanReader(new CompactV2.BitReader(data[payload..])),
+            Coder.Huffman => new HuffmanReader(new CompactV2.BitReader(data[payload..]), version >= 4 ? Contexts : ContextsInVersion3),
             _ => throw new FormatException($"Unknown coder {(int)coder}."),
         };
 
@@ -506,8 +556,8 @@ public static class Compact
             frames[f] = new Recording.Frame(times[f] / 100f, frameStates);
         }
 
-        Recording.Bullet[] bullets = ReadBullets(values);
-        Recording.Hit[] hits = ReadHits(values);
+        Recording.Bullet[] bullets = detail == BulletDetail.Bursts ? ReadBursts(values, frames, vehicles.Length) : ReadBullets(values);
+        Recording.Hit[] hits = detail == BulletDetail.Bursts ? [] : ReadHits(values);
         var events = new Recording.VehicleEvent[values.Read(Count)];
         int time = 0;
         for (int i = 0; i < events.Length; i++)
@@ -534,7 +584,36 @@ public static class Compact
             Events = events,
             Weapons = weapons,
             WeaponSamples = weaponSamples,
+            Source = detail == BulletDetail.Bursts ? Recording.Quality.CompactBursts : Recording.Quality.Compact,
         };
+    }
+
+    static Recording.Bullet[] ReadBursts(IValueReader r, Recording.Frame[] frames, int vehicleCount)
+    {
+        var guns = new CompactBursts.Gun[r.Read(Count)];
+        for (int g = 0; g < guns.Length; g++)
+        {
+            guns[g] = new CompactBursts.Gun(r.Read(GunField), r.Read(GunField), r.Read(GunField), r.Read(GunField), r.Read(GunField), r.Read(GunField), r.Read(GunField));
+            if (guns[g].Vehicle < -1 || guns[g].Vehicle >= vehicleCount) throw new FormatException($"A gun on vehicle {guns[g].Vehicle} of {vehicleCount}.");
+        }
+        var bursts = new CompactBursts.Burst[r.Read(Count)];
+        int start = 0;
+        var life = new int[guns.Length];
+        var aim = new (int Yaw, int Pitch)[guns.Length];
+        for (int b = 0; b < bursts.Length; b++)
+        {
+            start += r.Read(BurstStart);
+            int length = r.Read(BurstLength), gun = r.Read(BurstGun), count = r.Read(BurstCount);
+            if (gun < 0 || gun >= guns.Length || count < 1) throw new FormatException("A burst that doesn't fit its guns.");
+            life[gun] += r.Read(BurstLife);
+            int code = r.Read(AimCode);
+            if (code is < 0 or > CompactBursts.MaxAimCode) throw new FormatException($"Unknown aim code {code}.");
+            var aims = new (int, int)[CompactBursts.AimCount(code)];
+            for (int k = 0; k < aims.Length; k++)
+                aims[k] = aim[gun] = (aim[gun].Yaw + r.Read(AimYaw), aim[gun].Pitch + r.Read(AimPitch));
+            bursts[b] = new CompactBursts.Burst(start, length, gun, count, life[gun], aims);
+        }
+        return CompactBursts.Rebuild(frames, guns, bursts);
     }
 
     /// <summary>A track's kept frames, as WriteTrack wrote them: their frame indices, and their values by channel.</summary>

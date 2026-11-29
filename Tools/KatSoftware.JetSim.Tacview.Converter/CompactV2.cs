@@ -478,6 +478,7 @@ public static class CompactV2
 
         return new Recording
         {
+            Source = Recording.Quality.Compact,
             ReferenceLatitude = latitude,
             ReferenceLongitude = longitude,
             SeaLevel = seaLevel,
