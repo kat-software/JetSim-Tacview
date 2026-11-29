@@ -223,9 +223,9 @@ Nothing runs for a player who isn't using it:
 
 Recording 16 vehicles costs about 570 µs four times a second, and about 2.4 µs a frame otherwise (headless, Unity 6). Encoding runs in slices of 2 ms. Over 8 runs with the range coder, on a gunfight of 4 jets stored as bursts, the median slice took 2.1 ms, 99% of each run's slices took at most 2.6 to 4.1 ms, and the longest took 7.5 ms. Garbage collection and other load on the machine can stretch any slice.
 
-Decoding starts within 0.3 ms for 4 jets and 0.6 ms for 16, then runs in slices of 2 ms, 99% of them usually under 2.8 ms. After a load, the tracers get ready over the next frames, 1 ms at a time: 7 frames for 2,750 bullets from one gun, 50 for 1,000 bullets from each of 8. The replay already plays meanwhile, without tracers.
+Decoding starts within 0.3 ms for 4 jets and 0.6 ms for 16, then runs in slices of 2 ms, 99% of them usually under 2.8 ms. After a load, the tracers get ready over the next frames, 1 ms at a time: 8 frames for 2,750 bullets in 82 bursts, 51 for 1,000 bullets from each of 8 guns, and 75 for 8,000 in bursts that overlap 8 at a time. The replay already plays meanwhile, without tracers.
 
-Allocating the frame arrays for 16 aircraft and 30 minutes takes 0.7 ms. The first recording of a session took about 50 ms in the editor, and the first load about 60 ms, nearly all of it things the editor does the first time code runs, so the client may differ. It used to freeze for 480 ms to gather every bullet, and for 12 to 17 ms to write each part of a vehicle's frames. The bytes are the same.
+Allocating the frame arrays for 16 aircraft and 30 minutes takes 0.7 ms. The first recording of a session took about 50 ms in the editor, and the first load about 60 ms, nearly all of it the one-off cost Udon has for the first call of each extern in a session. It isn't measured in the client. It used to freeze for 480 ms to gather every bullet, and for 12 to 17 ms to write each part of a vehicle's frames. The bytes are the same.
 
 ### Bursts
 
