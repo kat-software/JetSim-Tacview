@@ -8,7 +8,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// system on the table as the clock passes its spawn time, at its position and velocity for that moment, and lives
     /// until its death time. A particle system has one gravity modifier, so there's one copy of the tracer prefab per
     /// gravity scale. The systems simulate at the replay's speed, and a seek clears them and emits the bullets alive then.
-    /// After a load, the bullets are sorted over the next frames, about 1 ms a frame, and show once that's done.
+    /// After a load, missiles are grouped and bullets sorted over the next frames, about 1 ms a frame. They show once that's done.
     /// </remarks>
     public partial class TV_Player
     {
@@ -113,7 +113,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _prepared = 0;
             _runCount = 1;
             _runStarts[0] = 0;
-            _preparing = _bulletCount > 0;
+            _preparing = _bulletCount > 0 || _groupStage != _GROUP_DONE;
             _tracersStale = true;
             foreach (ParticleSystem system in _tracerSystems) system.Clear();
             if (!_preparing) return;
@@ -121,13 +121,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_prepareWatch == null) _prepareWatch = new System.Diagnostics.Stopwatch();
         }
 
-        /// <summary>Sorts the bullets by spawn time and finds each one's tracer system, a little at a time. At the end they show.</summary>
-        private void PrepareBullets()
+        /// <summary>Groups the weapons' samples, sorts the bullets by spawn time and finds each one's tracer system, a little at a time.</summary>
+        private void Prepare()
         {
             _prepareWatch.Restart();
             do
             {
-                if (_prepared < _bulletCount) SortChunk();
+                if (_groupStage != _GROUP_DONE) GroupChunk();
+                else if (_prepared < _bulletCount) SortChunk();
                 else if (_runCount > 1) MergeChunk();
                 else
                 {

@@ -38,12 +38,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool[] _explosionActive = new bool[0];
         private Color _explosionColor = Color.white;
 
-        /// <summary>Finds the deaths in the loaded recording, and places an explosion at each.</summary>
+        /// <summary>Finds the deaths in the loaded recording, and when each plane shows again.</summary>
         private void PrepareDeaths()
         {
             _deathCount = 0;
-            for (int e = 0; e < _eventCount; e++)
-                if (_eventKinds[e] == _EVENT_DESTROYED && _eventVehicles[e] >= 0 && _eventVehicles[e] < _vehicleCount)
+            int eventCount = _eventCount;
+            for (int e = 0; e < eventCount; e++)
+                if (IsDeath(e))
                     _deathCount++;
 
             if (_deathTimes.Length < _deathCount)
@@ -54,30 +55,29 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             if (explosionPrefab && _explosions.Length < _deathCount) GrowExplosions();
 
-            int d = 0;
-            for (int e = 0; e < _eventCount; e++)
+            // Backwards, so each vehicle's next respawn is known when its death comes up.
+            var next = new float[_vehicleCount];
+            for (int i = 0; i < _vehicleCount; i++) next[i] = float.PositiveInfinity;
+            int d = _deathCount;
+            for (int e = eventCount - 1; e >= 0; e--)
             {
                 int vehicle = _eventVehicles[e];
-                if (_eventKinds[e] != _EVENT_DESTROYED || vehicle < 0 || vehicle >= _vehicleCount) continue;
-
-                float time = _eventTimes[e];
-                _deathTimes[d] = time;
+                if (vehicle < 0 || vehicle >= _vehicleCount) continue;
+                int kind = _eventKinds[e];
+                if (kind == _EVENT_RESPAWNED || kind == _EVENT_RETURNED) next[vehicle] = _eventTimes[e];
+                if (kind != _EVENT_DESTROYED) continue;
+                d--;
+                _deathTimes[d] = _eventTimes[e];
                 _deathVehicles[d] = vehicle;
-                _respawnTimes[d] = RespawnTime(vehicle, time);
-
-                if (d < _explosions.Length)
-                {
-                    Transform explosion = _explosions[d];
-                    explosion.SetParent(_mapRoot, false);
-                    explosion.localPosition = (PositionAt(vehicle, time) - _worldCentre) * _inverseScale;
-                }
-                d++;
+                _respawnTimes[d] = next[vehicle];
             }
 
             int explosionCount = _explosions.Length;
             for (int i = 0; i < explosionCount; i++)
                 SetExplosionActive(i, false);
         }
+
+        private bool IsDeath(int e) => _eventKinds[e] == _EVENT_DESTROYED && _eventVehicles[e] >= 0 && _eventVehicles[e] < _vehicleCount;
 
         private void GrowExplosions()
         {
@@ -87,23 +87,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _explosions.CopyTo(explosions, 0);
             _explosionRenderers.CopyTo(renderers, 0);
             _explosionActive.CopyTo(active, 0);
-
-            for (int i = _explosions.Length; i < _deathCount; i++)
-            {
-                GameObject explosion = Instantiate(explosionPrefab);
-                explosion.name = "Replay Explosion " + i;
-                explosion.SetActive(false);
-                explosions[i] = explosion.transform;
-                renderers[i] = explosion.GetComponentInChildren<Renderer>(true);
-            }
-
-            Renderer first = renderers.Length > 0 ? renderers[0] : null;
-            if (first && first.sharedMaterial && first.sharedMaterial.HasProperty(fadeColorProperty))
-                _explosionColor = first.sharedMaterial.GetColor(fadeColorProperty);
-
             _explosions = explosions;
             _explosionRenderers = renderers;
             _explosionActive = active;
+        }
+
+        /// <summary>Made when the replay first gets to its death, so a load doesn't make hundreds at once.</summary>
+        private void MakeExplosion(int d)
+        {
+            GameObject explosion = Instantiate(explosionPrefab);
+            explosion.name = "Replay Explosion " + d;
+            explosion.SetActive(false);
+            _explosions[d] = explosion.transform;
+            Renderer explosionRenderer = explosion.GetComponentInChildren<Renderer>(true);
+            _explosionRenderers[d] = explosionRenderer;
+            if (explosionRenderer && explosionRenderer.sharedMaterial && explosionRenderer.sharedMaterial.HasProperty(fadeColorProperty))
+                _explosionColor = explosionRenderer.sharedMaterial.GetColor(fadeColorProperty);
         }
 
         /// <summary>Where the vehicle was at a time, on a straight line between the frames on either side.</summary>
@@ -111,7 +110,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             int n = _vehicleCount;
             int after = 0;
-            while (after < _frameCount && _frameTimes[after] < time) after++;
+            int high = _frameCount;
+            while (after < high)
+            {
+                int middle = (after + high) / 2;
+                if (_frameTimes[middle] < time) after = middle + 1;
+                else high = middle;
+            }
             if (after == 0) return _positions[vehicle];
             if (after == _frameCount) return _positions[(_frameCount - 1) * n + vehicle];
 
@@ -119,20 +124,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float t1 = _frameTimes[after];
             float s = t1 > t0 ? (time - t0) / (t1 - t0) : 0f;
             return Vector3.Lerp(_positions[(after - 1) * n + vehicle], _positions[after * n + vehicle], s);
-        }
-
-        /// <summary>The first Respawned or Returned event for the plane after it died, or infinity.</summary>
-        private float RespawnTime(int vehicle, float deathTime)
-        {
-            float respawn = float.PositiveInfinity;
-            for (int e = 0; e < _eventCount; e++)
-            {
-                int kind = _eventKinds[e];
-                if (kind != _EVENT_RESPAWNED && kind != _EVENT_RETURNED) continue;
-                if (_eventVehicles[e] == vehicle && _eventTimes[e] > deathTime && _eventTimes[e] < respawn)
-                    respawn = _eventTimes[e];
-            }
-            return respawn;
         }
 
         /// <summary>Works out how faded each plane is, and grows and fades the explosions, at the clock's time.</summary>
@@ -173,6 +164,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_explosionActive[index] == active) return;
             _explosionActive[index] = active;
+            if (active)
+            {
+                if (!_explosions[index]) MakeExplosion(index);
+                Transform explosion = _explosions[index];
+                explosion.SetParent(_mapRoot, false);
+                explosion.localPosition = (PositionAt(_deathVehicles[index], _deathTimes[index]) - _worldCentre) * _inverseScale;
+            }
             _explosions[index].gameObject.SetActive(active);
         }
 

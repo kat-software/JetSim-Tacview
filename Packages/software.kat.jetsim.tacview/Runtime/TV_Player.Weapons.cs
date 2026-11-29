@@ -37,6 +37,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Vector3[] _weaponPositions = new Vector3[0];
         private Quaternion[] _weaponRotations = new Quaternion[0];
 
+        // The recorder's samples while they're being grouped, after a load.
+        private const int _GROUP_DONE = 0;
+        private const int _GROUP_COUNTING = 1;
+        private const int _GROUP_FILLING = 2;
+        private int _groupStage;
+        private int _groupCount;
+        private int _grouped;
+        private int[] _groupNext = new int[0];
+        private int[] _looseTracks = new int[0];
+        private float[] _looseTimes = new float[0];
+        private Vector3[] _loosePositions = new Vector3[0];
+        private Quaternion[] _looseRotations = new Quaternion[0];
+
         // Pools, kept between recordings.
         private Transform[] _missiles = new Transform[0];
         private Transform[] _bombs = new Transform[0];
@@ -53,31 +66,62 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 r.TrackReleasePositions, r.TrackReleaseVelocities, r.TrackDrags, r.TrackFixedSteps);
             _weaponGravity = Physics.gravity;
 
-            // The recorder's samples are in time order among all weapons, so group them by track.
+            // The recorder's samples are in time order among all weapons, so they're grouped by track over the next frames.
+            // Copied first, since a new recording writes over the recorder's.
             int samples = r.WeaponSampleCount;
-            int[] tracks = r.WeaponSampleTracks;
-            for (int t = 0; t < _trackCount; t++) _trackSampleCounts[t] = 0;
-            for (int i = 0; i < samples; i++) _trackSampleCounts[tracks[i]]++;
-            int offset = 0;
-            for (int t = 0; t < _trackCount; t++)
+            _groupCount = samples;
+            if (_looseTracks.Length < samples)
             {
-                _trackSampleStarts[t] = offset;
-                offset += _trackSampleCounts[t];
+                _looseTracks = new int[samples];
+                _looseTimes = new float[samples];
+                _loosePositions = new Vector3[samples];
+                _looseRotations = new Quaternion[samples];
+            }
+            System.Array.Copy(r.WeaponSampleTracks, _looseTracks, samples);
+            System.Array.Copy(r.WeaponSampleTimes, _looseTimes, samples);
+            System.Array.Copy(r.WeaponSamplePositions, _loosePositions, samples);
+            System.Array.Copy(r.WeaponSampleRotations, _looseRotations, samples);
+            AllocateWeaponSamples(samples);
+            System.Array.Clear(_trackSampleCounts, 0, _trackSampleCounts.Length);
+            _groupStage = samples > 0 ? _GROUP_COUNTING : _GROUP_DONE;
+            _grouped = 0;
+            if (samples > 0) HideWeapons();
+        }
+
+        /// <summary>A chunk of counting each track's samples, or of putting them in their places.</summary>
+        private void GroupChunk()
+        {
+            int end = _grouped + _PREPARE_CHUNK < _groupCount ? _grouped + _PREPARE_CHUNK : _groupCount;
+            int[] tracks = _looseTracks;
+            if (_groupStage == _GROUP_COUNTING)
+            {
+                for (int i = _grouped; i < end; i++) _trackSampleCounts[tracks[i]]++;
+                _grouped = end;
+                if (_grouped < _groupCount) return;
+                int offset = 0;
+                for (int t = 0; t < _trackCount; t++)
+                {
+                    _trackSampleStarts[t] = offset;
+                    offset += _trackSampleCounts[t];
+                }
+                _groupNext = new int[_trackCount];
+                System.Array.Copy(_trackSampleStarts, _groupNext, _trackCount);
+                _groupStage = _GROUP_FILLING;
+                _grouped = 0;
+                return;
             }
 
-            AllocateWeaponSamples(samples);
-            var filled = new int[_trackCount];
-            float[] times = r.WeaponSampleTimes;
-            Vector3[] positions = r.WeaponSamplePositions;
-            Quaternion[] rotations = r.WeaponSampleRotations;
-            for (int i = 0; i < samples; i++)
+            for (int i = _grouped; i < end; i++)
             {
-                int t = tracks[i];
-                int slot = _trackSampleStarts[t] + filled[t]++;
-                _weaponTimes[slot] = times[i];
-                _weaponPositions[slot] = positions[i];
-                _weaponRotations[slot] = rotations[i];
+                int slot = _groupNext[tracks[i]]++;
+                _weaponTimes[slot] = _looseTimes[i];
+                _weaponPositions[slot] = _loosePositions[i];
+                _weaponRotations[slot] = _looseRotations[i];
             }
+            _grouped = end;
+            if (_grouped < _groupCount) return;
+            _groupStage = _GROUP_DONE;
+            ApplyWeapons();
         }
 
         private void GatherReaderWeapons(TV_CompactReader reader)
@@ -85,6 +129,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             CopyTracks(reader.TrackCount, reader.TrackKinds, reader.TrackStarts, reader.TrackEnds, reader.TrackExploded, reader.TrackEndPositions,
                 reader.TrackReleaseTimes, reader.TrackReleasePositions, reader.TrackReleaseVelocities, reader.TrackDrags, reader.TrackFixedSteps);
             _weaponGravity = reader.Gravity;
+            _groupStage = _GROUP_DONE;
             System.Array.Copy(reader.TrackSampleStarts, _trackSampleStarts, _trackCount);
             System.Array.Copy(reader.TrackSampleCounts, _trackSampleCounts, _trackCount);
             int samples = reader.WeaponSampleCount;
@@ -136,6 +181,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Shows the weapons in the air at the clock's time, and the explosions of the ones that just hit.</summary>
         private void ApplyWeapons()
         {
+            if (_groupStage != _GROUP_DONE) return;
             int missiles = 0;
             int bombs = 0;
             int bursts = 0;
@@ -334,6 +380,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void ClearWeapons()
         {
             _trackCount = 0;
+            _groupStage = _GROUP_DONE;
             HideWeapons();
         }
 
