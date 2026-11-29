@@ -77,7 +77,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _CONTEXTS_IN_VERSION_3 = 39; // Huffman's tables come one per context.
         private const int _CONTEXTS_IN_VERSION_4 = 48;
         private const int _MAX_COUNT = 1 << 22; // More of anything than a recording could hold, so garbled data can't allocate gigabytes.
-        private const int _MAX_WEAPON_SAMPLES = 1 << 16; // Per weapon, which is read in one go.
+        private const int _MAX_WEAPON_SAMPLES = 1 << 16; // Per weapon.
         private const int _PADDING = 64; // Zeros after the payload: more than one value can read past its end.
 
         // The range coder: each value's bit length from an adaptive frequency table per context, the two bits under its
@@ -197,7 +197,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Quaternion _poseRotation;
         private Vector3 _poseVelocity;
 
+        private const int _WEAPON_FIELDS = 0;
+        private const int _WEAPON_TIMES = 1;
+        private const int _WEAPON_TRACK = 2;
+        private const int _WEAPON_START = 3;
+        private const int _WEAPON_SEGMENTS = 4;
         private int _weaponIndex; // -1 until the weapon count is read.
+        private int _weaponStage;
+        private int _weaponCount; // The current one's samples.
         private int _eventTime; // In milliseconds, as events add up their gaps.
 
         #endregion // PRIVATE FIELDS
@@ -1306,32 +1313,96 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region WEAPONS
 
-        /// <summary>One weapon at a time: a bomb's release, or a guided one's samples rebuilt on all its sample times.</summary>
+        /// <summary>
+        /// A piece of one weapon: its fields, with a bomb's release, then for a guided one its sample times, its kept samples,
+        /// and the samples rebuilt on all those times.
+        /// </summary>
         private void StepWeapons()
         {
             if (_weaponIndex < 0)
             {
-                int count = ReadCount(_MAX_COUNT);
-                _trackCount = count;
-                _trackKinds = new int[count];
-                _trackNames = new string[count];
-                _trackLaunchers = new int[count];
-                _trackStarts = new float[count];
-                _trackEnds = new float[count];
-                _trackExploded = new bool[count];
-                _trackEndPositions = new Vector3[count];
-                _trackReleaseTimes = new float[count];
-                _trackReleasePositions = new Vector3[count];
-                _trackReleaseVelocities = new Vector3[count];
-                _trackDrags = new float[count];
-                _trackFixedSteps = new float[count];
-                _trackSampleStarts = new int[count];
-                _trackSampleCounts = new int[count];
-                _weaponIndex = 0;
-                if (count == 0) NextSection(_SECTION_DONE);
+                int tracks = ReadCount(_MAX_COUNT);
+                _trackCount = tracks;
+                _trackKinds = new int[tracks];
+                _trackNames = new string[tracks];
+                _trackLaunchers = new int[tracks];
+                _trackStarts = new float[tracks];
+                _trackEnds = new float[tracks];
+                _trackExploded = new bool[tracks];
+                _trackEndPositions = new Vector3[tracks];
+                _trackReleaseTimes = new float[tracks];
+                _trackReleasePositions = new Vector3[tracks];
+                _trackReleaseVelocities = new Vector3[tracks];
+                _trackDrags = new float[tracks];
+                _trackFixedSteps = new float[tracks];
+                _trackSampleStarts = new int[tracks];
+                _trackSampleCounts = new int[tracks];
+                _weaponIndex = -1;
+                NextWeapon();
                 return;
             }
-            ReadWeapon(_weaponIndex++);
+
+            int t = _weaponIndex;
+            int count = _weaponCount;
+            if (_weaponStage == _WEAPON_FIELDS)
+            {
+                ReadWeapon(t);
+                return;
+            }
+
+            if (_weaponStage == _WEAPON_TIMES)
+            {
+                int[] times = _times;
+                int end = ChunkEnd(count);
+                for (int i = _cursor; i < end; i++) times[i] = ReadValue(_WEAPON_TIME) + Linear(times, i);
+                _cursor = end;
+                if (_cursor < count) return;
+                _weaponStage = _WEAPON_TRACK;
+                _field = -1;
+                _cursor = 0;
+                return;
+            }
+
+            if (_weaponStage == _WEAPON_TRACK)
+            {
+                if (StepTrack(count, _WEAPON_GAP, _WEAPON_YAW, -1, _WEAPON_X, false) || _failed) return;
+                if (_keptCount == 0)
+                {
+                    NextWeapon();
+                    return;
+                }
+                GrowWeaponSamples(_weaponSampleCount + count);
+                _weaponStage = _WEAPON_START;
+                _cursor = 0;
+                return;
+            }
+
+            if (_weaponStage == _WEAPON_START)
+            {
+                // Before its first kept sample, it holds.
+                int samples = _kept[0] + 1;
+                int end = ChunkEnd(samples);
+                Vector3 position = KeptPosition(0);
+                Quaternion rotation = KeptRotation(0);
+                for (int f = _cursor; f < end; f++) SetSample(f, t, position, rotation);
+                _cursor = end;
+                if (_cursor < samples) return;
+                _weaponStage = _WEAPON_SEGMENTS;
+                _segment = 0;
+                _filled = 0;
+                return;
+            }
+
+            for (int i = 0; i < _SEGMENTS_PER_CHECK && _segment >= 0; i++) RebuildWeaponSegment();
+        }
+
+        private void NextWeapon()
+        {
+            _weaponIndex++;
+            _weaponStage = _WEAPON_FIELDS;
+            _field = -1;
+            _cursor = 0;
+            _segment = -1;
             if (_weaponIndex >= _trackCount) NextSection(_SECTION_DONE);
         }
 
@@ -1356,59 +1427,76 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _trackReleaseVelocities[t] = new Vector3(ReadValue(_WEAPON_FIELD), ReadValue(_WEAPON_FIELD), ReadValue(_WEAPON_FIELD)) / 10f;
                 _trackDrags[t] = ReadValue(_WEAPON_FIELD) / _DRAG_SCALE;
                 _trackFixedSteps[t] = ReadValue(_WEAPON_FIELD) / _STEP_SCALE;
+                NextWeapon();
                 return;
             }
 
             int count = ReadCount(_MAX_WEAPON_SAMPLES);
             if (_failed) return;
             if (_times.Length < count) _times = new int[count];
-            int[] times = _times;
-            for (int i = 0; i < count; i++) times[i] = ReadValue(_WEAPON_TIME) + Linear(times, i);
-
-            // The whole track in one go: a missile has a few hundred samples at most.
-            _field = -1;
-            while (StepTrack(count, _WEAPON_GAP, _WEAPON_YAW, -1, _WEAPON_X, false)) { }
-            _field = -1;
+            _weaponCount = count;
+            _weaponStage = _WEAPON_TIMES;
             _cursor = 0;
-            int keptCount = _keptCount;
-            if (_failed || keptCount == 0) return;
-
-            GrowWeaponSamples(_weaponSampleCount + count);
-            int first = _weaponSampleCount;
-            int last = keptCount - 1;
-            int[] kept = _kept;
-            for (int f = 0; f <= kept[0]; f++) SetSample(first + f, t, times[f], KeptPosition(0), KeptRotation(0));
-            for (int k = 0; k < last; k++)
-            {
-                int before = k > 0 ? k - 1 : 0;
-                int after = k + 2 < last ? k + 2 : last;
-                int f0 = kept[k];
-                int f1 = kept[k + 1];
-                int t0 = times[f0];
-                int t1 = times[f1];
-                float length = t1 - t0;
-                Vector3 p0 = KeptPosition(k);
-                Vector3 p1 = KeptPosition(k + 1);
-                Vector3 m0 = Tangent(KeptPosition(before), p1, times[kept[before]], t1, length);
-                Vector3 m1 = Tangent(p0, KeptPosition(after), t0, times[kept[after]], length);
-                Quaternion q0 = KeptRotation(k);
-                Quaternion q1 = KeptRotation(k + 1);
-                for (int f = f0 + 1; f < f1; f++)
-                {
-                    float s = length > 0f ? (times[f] - t0) / length : 0f;
-                    SetSample(first + f, t, times[f], Hermite(p0, p1, m0, m1, s), Quaternion.Slerp(q0, q1, s));
-                }
-                SetSample(first + f1, t, times[f1], p1, q1);
-            }
-            for (int f = kept[last] + 1; f < count; f++) SetSample(first + f, t, times[f], KeptPosition(last), KeptRotation(last));
-
-            _weaponSampleCount += count;
-            _trackSampleCounts[t] = count;
         }
 
-        private void SetSample(int i, int track, int time, Vector3 position, Quaternion rotation)
+        /// <summary>Rebuilds the samples after kept sample k up to the next kept one, as RebuildSegment does a vehicle's frames.</summary>
+        private void RebuildWeaponSegment()
         {
-            _weaponSampleTimes[i] = time / 100f;
+            int t = _weaponIndex;
+            int count = _weaponCount;
+            int[] times = _times;
+            int last = _keptCount - 1;
+            int k = _segment;
+            if (k >= last)
+            {
+                Vector3 lastPosition = KeptPosition(last);
+                Quaternion lastRotation = KeptRotation(last);
+                int from = _kept[last] + 1 + _filled;
+                int to = from + _FRAMES_PER_CALL < count ? from + _FRAMES_PER_CALL : count;
+                for (int f = from; f < to; f++) SetSample(f, t, lastPosition, lastRotation);
+                _filled += _FRAMES_PER_CALL;
+                if (to < count) return;
+                _weaponSampleCount += count;
+                _trackSampleCounts[t] = count;
+                NextWeapon();
+                return;
+            }
+
+            int before = k > 0 ? k - 1 : 0;
+            int after = k + 2 < last ? k + 2 : last;
+            int f0 = _kept[k];
+            int f1 = _kept[k + 1];
+            int t0 = times[f0];
+            int t1 = times[f1];
+            float length = t1 - t0;
+            Vector3 p0 = KeptPosition(k);
+            Vector3 p1 = KeptPosition(k + 1);
+            Vector3 m0 = Tangent(KeptPosition(before), p1, _keptTimes[before], t1, length);
+            Vector3 m1 = Tangent(p0, KeptPosition(after), t0, _keptTimes[after], length);
+            Quaternion q0 = KeptRotation(k);
+            Quaternion q1 = KeptRotation(k + 1);
+            int start = f0 + 1 + _filled;
+            int end = start + _FRAMES_PER_CALL < f1 ? start + _FRAMES_PER_CALL : f1;
+            for (int f = start; f < end; f++)
+            {
+                float s = length > 0f ? (times[f] - t0) / length : 0f;
+                SetSample(f, t, Hermite(p0, p1, m0, m1, s), Quaternion.Slerp(q0, q1, s));
+            }
+            if (end < f1)
+            {
+                _filled += _FRAMES_PER_CALL;
+                return;
+            }
+            SetSample(f1, t, p1, q1);
+            _segment++;
+            _filled = 0;
+        }
+
+        /// <summary>One of the current weapon's samples.</summary>
+        private void SetSample(int f, int track, Vector3 position, Quaternion rotation)
+        {
+            int i = _weaponSampleCount + f;
+            _weaponSampleTimes[i] = _times[f] / 100f;
             _weaponSampleTracks[i] = track;
             _weaponSamplePositions[i] = position;
             _weaponSampleRotations[i] = rotation;

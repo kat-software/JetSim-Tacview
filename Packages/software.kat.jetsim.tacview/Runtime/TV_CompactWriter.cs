@@ -201,6 +201,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int[][] _noseSteps = new int[0][];
         private int[] _times = new int[0];
         private int _startCount;
+        private int _eventStage; // 0 while looking for the starting state, then 1 while writing.
+        private int _eventCursor;
+        private int _eventsInRange;
+        private int _lastEventTime;
+        private int[] _startPresence = new int[0]; // Per vehicle, the last event of its kind before the start, or -1.
+        private int[] _startDeaths = new int[0];
 
         // Bullets and hits by field, before they're written.
         private int[][] _fields = new int[0][];
@@ -319,6 +325,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _STAGE_WRITE = 3;
         private const int _STAGE_SOURCE_KEPT = 4; // The frames a decoded recording kept.
         private const int _STAGE_COLLECT = 5; // Lists the kept frames, before checking or writing them.
+        private const int _STAGE_GROUP_COUNT = 6; // Before the first weapon.
+        private const int _STAGE_GROUP_FILL = 7;
+        private const int _STAGE_NEXT_WEAPON = 8;
+        private const int _STAGE_WEAPON_TIMES = 9;
+        private const int _GROUP_CHUNK = 64;
+        private const int _EVENT_SCAN_CHUNK = 32;
+        private const int _EVENT_CHUNK = 4;
         private const int _LAST_PART = 7; // Writing a track: the gaps, then yaw, pitch, roll, speed, nose steps, x, y, z.
 
         private System.Diagnostics.Stopwatch _watch;
@@ -342,7 +355,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int[] _weaponTracks = new int[0];
         private int _weaponTrackCount;
         private int _weaponIndex;
-        private int[] _seriesSamples = new int[0];
+        private int[] _sampleStarts = new int[0]; // Each weapon's, in the grouped samples, and where the last one's end.
+        private int[] _sampleNext = new int[0];
+        private int[] _groupedSamples = new int[0];
+        private int _seriesStart;
         private float _shift;
         private float _end;
         private UdonSharpBehaviour _listener;
@@ -666,6 +682,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _aimCount = 0;
             _poseFrame = 0;
 
+            _eventStage = 0;
+            _eventCursor = 0;
             _length = 0;
             _bits = 0;
             _bitCount = 0;
@@ -706,6 +724,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             string[] objectTypes = _srcVehicleObjectTypes;
             string[] colors = _srcVehicleColors;
             string[] callsigns = _srcVehicleCallsigns;
+            string[] pilots = PilotsAt(_shift);
             UInt(n);
             for (int v = 0; v < n; v++)
             {
@@ -713,7 +732,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Text(objectTypes[v]);
                 Text(colors[v]);
                 Text(callsigns[v]);
-                Text(PilotAt(v, _shift));
+                Text(pilots[v]);
                 UInt(Mathf.RoundToInt(_srcFullFuels[v]));
             }
             // The coded values start on a whole byte.
@@ -779,8 +798,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 else if (_phase == _PHASE_HITS) StepHits();
                 else if (_phase == _PHASE_REST)
                 {
-                    WriteEvents(_shift, _end);
-                    BeginWeapons();
+                    if (StepEvents(_shift, _end)) BeginWeapons();
                 }
                 else StepCode();
                 // Done beats out of time, or Update would find it idle and never send the event.
@@ -796,6 +814,34 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void StepVehicle()
         {
             int count = _count;
+            if (_stage == _STAGE_GROUP_COUNT || _stage == _STAGE_GROUP_FILL)
+            {
+                StepGroup();
+                return;
+            }
+
+            if (_stage == _STAGE_NEXT_WEAPON)
+            {
+                StartWeaponTrack();
+                return;
+            }
+
+            if (_stage == _STAGE_WEAPON_TIMES)
+            {
+                int stop = _cursor + _FIELD_CHUNK < count ? _cursor + _FIELD_CHUNK : count;
+                int[] times = _times;
+                for (int f = _cursor; f < stop; f++)
+                {
+                    times[f] = Cs(_srcWeaponSampleTimes[_groupedSamples[_seriesStart + f]] - _shift);
+                    Write(_WEAPON_TIME, times[f] - Linear(times, f));
+                }
+                _cursor = stop;
+                if (_cursor < count) return;
+                _stage = _STAGE_QUANTIZE;
+                _cursor = 0;
+                return;
+            }
+
             if (_stage == _STAGE_QUANTIZE)
             {
                 int stop = _cursor + _QUANTIZE_CHUNK < count ? _cursor + _QUANTIZE_CHUNK : count;
@@ -898,7 +944,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_seriesIsWeapon)
             {
                 _weaponIndex++;
-                StartWeaponTrack();
+                _stage = _STAGE_NEXT_WEAPON;
                 return;
             }
             _vehicle++;
@@ -1017,16 +1063,49 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _phase = _PHASE_WEAPONS;
             _seriesIsWeapon = true;
             _weaponIndex = 0;
-            StartWeaponTrack();
+
+            // Samples are in time order among everyone's, so they're grouped by weapon first.
+            if (_sampleStarts.Length < tracks + 1)
+            {
+                _sampleStarts = new int[tracks + 1];
+                _sampleNext = new int[tracks + 1];
+            }
+            else Array.Clear(_sampleStarts, 0, tracks + 1);
+            if (_groupedSamples.Length < _srcWeaponSampleCount) _groupedSamples = new int[_srcWeaponSampleCount];
+            _stage = _STAGE_GROUP_COUNT;
+            _cursor = 0;
+        }
+
+        /// <summary>A chunk of counting each weapon's samples, or of listing them.</summary>
+        private void StepGroup()
+        {
+            int count = _srcWeaponSampleCount;
+            int[] tracks = _srcWeaponSampleTracks;
+            int stop = _cursor + _GROUP_CHUNK < count ? _cursor + _GROUP_CHUNK : count;
+            if (_stage == _STAGE_GROUP_COUNT)
+            {
+                for (int i = _cursor; i < stop; i++) _sampleStarts[tracks[i] + 1]++;
+                _cursor = stop;
+                if (_cursor < count) return;
+                int trackCount = _srcTrackCount;
+                for (int t = 0; t < trackCount; t++) _sampleStarts[t + 1] += _sampleStarts[t];
+                Array.Copy(_sampleStarts, _sampleNext, trackCount + 1);
+                _stage = _STAGE_GROUP_FILL;
+                _cursor = 0;
+                return;
+            }
+            for (int i = _cursor; i < stop; i++) _groupedSamples[_sampleNext[tracks[i]]++] = i;
+            _cursor = stop;
+            if (_cursor >= count) _stage = _STAGE_NEXT_WEAPON;
         }
 
         /// <summary>
-        /// Writes the next weapon's fields. A bomb is done with that, so it goes on to the next. A guided one gets its sample
-        /// times written, and its samples go through the same stages as a vehicle's frames.
+        /// Writes the next weapon's fields. A bomb is done with that. A guided one gets its sample times written, and its
+        /// samples go through the same stages as a vehicle's frames.
         /// </summary>
         private void StartWeaponTrack()
         {
-            while (_weaponIndex < _weaponTrackCount)
+            if (_weaponIndex < _weaponTrackCount)
             {
                 int t = _weaponTracks[_weaponIndex];
                 int kind = _srcTrackKinds[t];
@@ -1057,25 +1136,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     Write(_WEAPON_FIELD, Mathf.RoundToInt(_srcTrackDrags[t] * _DRAG_SCALE));
                     Write(_WEAPON_FIELD, Mathf.RoundToInt(_srcTrackFixedSteps[t] * _STEP_SCALE));
                     _weaponIndex++;
-                    continue;
+                    _stage = _STAGE_NEXT_WEAPON;
+                    return;
                 }
 
-                // Its samples, which are in time order among everyone's.
-                int sampleCount = _srcWeaponSampleCount;
-                int[] sampleTracks = _srcWeaponSampleTracks;
-                float[] sampleTimes = _srcWeaponSampleTimes;
-                if (_seriesSamples.Length < sampleCount) _seriesSamples = new int[sampleCount];
-                int n = 0;
-                for (int i = 0; i < sampleCount; i++)
-                    if (sampleTracks[i] == t) _seriesSamples[n++] = i;
-
-                Allocate(n);
-                int[] times = _times;
-                for (int f = 0; f < n; f++) times[f] = Cs(sampleTimes[_seriesSamples[f]] - _shift);
-                Write(_COUNT, n);
-                for (int f = 0; f < n; f++) Write(_WEAPON_TIME, times[f] - Linear(times, f));
-                _count = n;
-                _stage = _STAGE_QUANTIZE;
+                Allocate(_sampleStarts[t + 1] - _sampleStarts[t]);
+                _seriesStart = _sampleStarts[t];
+                _count = _sampleStarts[t + 1] - _seriesStart;
+                Write(_COUNT, _count);
+                _stage = _STAGE_WEAPON_TIMES;
                 _cursor = 0;
                 return;
             }
@@ -1133,7 +1202,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Quaternion[] rotations = _srcWeaponSampleRotations;
             for (int f = from; f < to; f++)
             {
-                int sample = _seriesSamples[f];
+                int sample = _groupedSamples[_seriesStart + f];
                 QuantizeFrame(f, positions[sample], rotations[sample]);
             }
         }
@@ -2171,62 +2240,94 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region EVENTS
 
-        private string PilotAt(int vehicle, float time)
+        /// <summary>Each vehicle's pilot at a time: the one it started with, or from the last Pilot event by then.</summary>
+        private string[] PilotsAt(float time)
         {
-            string pilot = _srcVehiclePilots[vehicle];
+            var pilots = new string[_srcVehicleCount];
+            Array.Copy(_srcVehiclePilots, pilots, _srcVehicleCount);
             float[] times = _srcEventTimes;
             int[] kinds = _srcEventKinds;
             int[] vehicles = _srcEventVehicles;
-            string[] texts = _srcEventTexts;
             int eventCount = _srcEventCount;
             for (int e = 0; e < eventCount; e++)
-                if (kinds[e] == _EVENT_PILOT && vehicles[e] == vehicle && times[e] <= time) pilot = texts[e];
-            return pilot;
+            {
+                if (kinds[e] != _EVENT_PILOT || times[e] > time) continue;
+                int vehicle = vehicles[e];
+                if (vehicle >= 0 && vehicle < _srcVehicleCount) pilots[vehicle] = _srcEventTexts[e];
+            }
+            return pilots;
         }
 
         /// <summary>
         /// The events in the range, after what the range starts with: a Left event at the start for a vehicle that's left,
-        /// and the Destroyed event of one that's still destroyed, at its time before the start.
+        /// and the Destroyed event of one that's still destroyed, at its time before the start. A chunk at a
+        /// time: returns whether that's all of them.
         /// </summary>
-        private void WriteEvents(float shift, float end)
+        private bool StepEvents(float shift, float end)
         {
             int eventCount = _srcEventCount;
             float[] times = _srcEventTimes;
-            int[] kinds = _srcEventKinds;
-            int[] vehicles = _srcEventVehicles;
             int n = _srcVehicleCount;
-
-            // Starting state: up to two events per vehicle, as indices into the recorder's events, with the Left ones
-            // marked so they're written at the start.
-            var startEvents = new int[2 * n];
-            var startTimes = new float[2 * n];
-            _startCount = 0;
-            for (int v = 0; v < n; v++)
+            int chunk = _eventStage == 0 ? _EVENT_SCAN_CHUNK : _EVENT_CHUNK;
+            int stop = _eventCursor + chunk < eventCount ? _eventCursor + chunk : eventCount;
+            if (_eventStage == 0)
             {
-                int presence = -1;
-                int death = -1;
-                for (int e = 0; e < eventCount; e++)
+                int[] kinds = _srcEventKinds;
+                int[] vehicles = _srcEventVehicles;
+                if (_eventCursor == 0)
                 {
-                    if (vehicles[e] != v || times[e] > shift) continue;
-                    int kind = kinds[e];
-                    if (kind == _EVENT_LEFT || kind == _EVENT_RETURNED) presence = e;
-                    if (kind == _EVENT_DESTROYED) death = e;
-                    if (kind == _EVENT_RESPAWNED || kind == _EVENT_RETURNED) death = -1;
+                    _eventsInRange = 0;
+                    _startPresence = new int[n];
+                    _startDeaths = new int[n];
+                    for (int v = 0; v < n; v++)
+                    {
+                        _startPresence[v] = -1;
+                        _startDeaths[v] = -1;
+                    }
                 }
-                if (presence >= 0 && kinds[presence] == _EVENT_LEFT) Insert(startEvents, startTimes, presence, shift);
-                if (death >= 0) Insert(startEvents, startTimes, death, times[death]);
+                for (int e = _eventCursor; e < stop; e++)
+                {
+                    float time = times[e];
+                    if (time > shift)
+                    {
+                        if (time <= end) _eventsInRange++;
+                        continue;
+                    }
+                    int v = vehicles[e];
+                    if (v < 0 || v >= n) continue;
+                    int kind = kinds[e];
+                    if (kind == _EVENT_LEFT || kind == _EVENT_RETURNED) _startPresence[v] = e;
+                    if (kind == _EVENT_DESTROYED) _startDeaths[v] = e;
+                    if (kind == _EVENT_RESPAWNED || kind == _EVENT_RETURNED) _startDeaths[v] = -1;
+                }
+                _eventCursor = stop;
+                if (_eventCursor < eventCount) return false;
+
+                // Starting state: up to two events per vehicle, as indices into the recorder's events, with the Left ones
+                // marked so they're written at the start.
+                var startEvents = new int[2 * n];
+                var startTimes = new float[2 * n];
+                _startCount = 0;
+                for (int v = 0; v < n; v++)
+                {
+                    int presence = _startPresence[v];
+                    int death = _startDeaths[v];
+                    if (presence >= 0 && kinds[presence] == _EVENT_LEFT) Insert(startEvents, startTimes, presence, shift);
+                    if (death >= 0) Insert(startEvents, startTimes, death, times[death]);
+                }
+                Write(_COUNT, _startCount + _eventsInRange);
+                _lastEventTime = 0;
+                int startCount = _startCount;
+                for (int i = 0; i < startCount; i++) _lastEventTime = WriteEvent(startEvents[i], startTimes[i], shift, _lastEventTime);
+                _eventStage = 1;
+                _eventCursor = 0;
+                return false;
             }
 
-            int inRange = 0;
-            for (int e = 0; e < eventCount; e++)
-                if (times[e] > shift && times[e] <= end) inRange++;
-
-            Write(_COUNT, _startCount + inRange);
-            int lastTime = 0;
-            int startCount = _startCount;
-            for (int i = 0; i < startCount; i++) lastTime = WriteEvent(startEvents[i], startTimes[i], shift, lastTime);
-            for (int e = 0; e < eventCount; e++)
-                if (times[e] > shift && times[e] <= end) lastTime = WriteEvent(e, times[e], shift, lastTime);
+            for (int e = _eventCursor; e < stop; e++)
+                if (times[e] > shift && times[e] <= end) _lastEventTime = WriteEvent(e, times[e], shift, _lastEventTime);
+            _eventCursor = stop;
+            return _eventCursor >= eventCount;
         }
 
         /// <summary>Inserts in time order, after any at the same time, like a stable sort.</summary>
