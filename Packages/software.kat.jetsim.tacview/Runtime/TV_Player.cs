@@ -169,6 +169,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 enabled = false;
                 return;
             }
+            if (_preparing) PrepareBullets();
             if (_isPlaying)
             {
                 _time += Time.deltaTime * _speed;
@@ -184,7 +185,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 FaceLabels();
             }
-            else
+            else if (!_preparing)
             {
                 enabled = false;
             }
@@ -431,10 +432,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             UpdateTracerSpeed();
         }
 
-        /// <summary>Update runs while playing, or while paused with labels to turn.</summary>
+        /// <summary>Update runs while playing, while getting bullets ready, or while paused with labels to turn.</summary>
         private void UpdateEnabled()
         {
-            if (_awake && (_isPlaying || (_isLoaded && labelPrefab))) enabled = true;
+            if (_awake && (_isPlaying || _preparing || (_isLoaded && labelPrefab))) enabled = true;
         }
 
         private void Play_Internal()

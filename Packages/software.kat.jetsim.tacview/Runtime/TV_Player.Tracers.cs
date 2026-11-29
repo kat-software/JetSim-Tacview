@@ -8,6 +8,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// system on the table as the clock passes its spawn time, at its position and velocity for that moment, and lives
     /// until its death time. A particle system has one gravity modifier, so there's one copy of the tracer prefab per
     /// gravity scale. The systems simulate at the replay's speed, and a seek clears them and emits the bullets alive then.
+    /// After a load, the bullets are sorted over the next frames, about 1 ms a frame, and show once that's done.
     /// </remarks>
     public partial class TV_Player
     {
@@ -25,6 +26,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float[] _bulletGravityScales = new float[0];
         private int[] _bulletOrder = new int[0];
         private int[] _bulletSystems = new int[0]; // Which tracer system each bullet goes in.
+        private int[] _mergedOrder = new int[0]; // Where runs merge to, before it swaps with _bulletOrder.
         private Vector3 _bulletGravity; // The recording's gravity, before each bullet's gravity scale.
         private float _longestBullet;
 
@@ -36,6 +38,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float _tracerTime; // The clock when the tracers were last brought up to date.
         private bool _tracersStale; // A seek: start over instead of emitting as the clock goes.
 
+        // Getting the bullets ready: each run of them, from one bullet source, is sorted, then pairs of runs merge until
+        // there's one.
+        private const float _PREPARE_MILLISECONDS = 1f; // On top of the replay itself.
+        private const int _PREPARE_CHUNK = 16; // Bullets between clock checks.
+        private System.Diagnostics.Stopwatch _prepareWatch;
+        private bool _preparing;
+        private int _prepared; // Bullets sorted within their runs.
+        private int _run; // The run being sorted, or the left one of the pair being merged.
+        private int _runCount;
+        private int[] _runStarts = new int[1]; // And where the last one ends.
+        private int _mergeLeft;
+        private int _mergeRight;
+        private int _mergeOut;
+
         /// <summary>Copies the bullets from every bullet source of the recorder's last recording.</summary>
         private void GatherRecorderBullets()
         {
@@ -45,9 +61,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             AllocateBullets(count);
 
             int offset = 0;
+            _runCount = 0;
+            if (_runStarts.Length < sources.Length + 1) _runStarts = new int[sources.Length + 1];
             foreach (TV_BulletSource source in sources)
             {
                 int n = source.SpawnCount;
+                if (n == 0) continue;
+                _runStarts[_runCount++] = offset;
                 System.Array.Copy(source.SpawnSampleTimes, 0, _bulletSampleTimes, offset, n);
                 System.Array.Copy(source.SpawnTimes, 0, _bulletSpawnTimes, offset, n);
                 System.Array.Copy(source.DeathTimes, 0, _bulletDeathTimes, offset, n);
@@ -56,6 +76,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 System.Array.Copy(source.SpawnGravityScales, 0, _bulletGravityScales, offset, n);
                 offset += n;
             }
+            _runStarts[_runCount] = count;
             _bulletCount = count;
             _bulletGravity = Physics.gravity;
         }
@@ -70,6 +91,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             System.Array.Copy(reader.BulletPositions, _bulletPositions, count);
             System.Array.Copy(reader.BulletVelocities, _bulletVelocities, count);
             System.Array.Copy(reader.BulletGravityScales, _bulletGravityScales, count);
+            if (_runStarts.Length < 2) _runStarts = new int[2];
+            _runCount = 1;
+            _runStarts[0] = 0;
+            _runStarts[1] = count;
             _bulletCount = count;
             _bulletGravity = reader.Gravity;
         }
@@ -85,32 +110,136 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _bulletGravityScales = new float[count];
             _bulletOrder = new int[count];
             _bulletSystems = new int[count];
+            _mergedOrder = new int[count];
         }
 
-        /// <summary>Sorts the bullets by spawn time, finds each one's tracer system, and clears the systems.</summary>
+        /// <summary>Clears the tracers, and starts getting the loaded bullets ready.</summary>
         private void PrepareTracers()
         {
-            int count = _bulletCount;
-            if (!tracerPrefab) count = 0;
-
-            // Insertion sort, since bullets come nearly in spawn order already: by source, or by sample time.
+            if (!tracerPrefab) _bulletCount = 0;
             _longestBullet = 0f;
-            for (int i = 0; i < count; i++)
+            _prepared = 0;
+            _run = 0;
+            _preparing = _bulletCount > 0;
+            _tracersStale = true;
+            foreach (ParticleSystem system in _tracerSystems) system.Clear();
+            if (!_preparing) return;
+
+            if (_prepareWatch == null) _prepareWatch = new System.Diagnostics.Stopwatch();
+        }
+
+        /// <summary>Sorts the bullets by spawn time and finds each one's tracer system, a little at a time. At the end they show.</summary>
+        private void PrepareBullets()
+        {
+            _prepareWatch.Restart();
+            do
             {
+                if (_prepared < _bulletCount) SortChunk();
+                else if (_runCount > 1) MergeChunk();
+                else
+                {
+                    _preparing = false;
+                    SetTracerGravity();
+                    UpdateTracerSpeed();
+                    ApplyTracers();
+                    return;
+                }
+            } while (_prepareWatch.Elapsed.TotalMilliseconds < _PREPARE_MILLISECONDS);
+        }
+
+        /// <summary>An insertion sort within each run, since a source's bullets come nearly in spawn order already.</summary>
+        private void SortChunk()
+        {
+            int[] order = _bulletOrder;
+            int end = _prepared + _PREPARE_CHUNK < _bulletCount ? _prepared + _PREPARE_CHUNK : _bulletCount;
+            for (int i = _prepared; i < end; i++)
+            {
+                while (i >= _runStarts[_run + 1]) _run++;
+                int start = _runStarts[_run];
                 float spawn = _bulletSpawnTimes[i];
                 int j = i;
-                while (j > 0 && _bulletSpawnTimes[_bulletOrder[j - 1]] > spawn)
+                while (j > start && _bulletSpawnTimes[order[j - 1]] > spawn)
                 {
-                    _bulletOrder[j] = _bulletOrder[j - 1];
+                    order[j] = order[j - 1];
                     j--;
                 }
-                _bulletOrder[j] = i;
+                order[j] = i;
                 _longestBullet = Mathf.Max(_longestBullet, _bulletDeathTimes[i] - spawn);
                 _bulletSystems[i] = TracerSystemFor(_bulletGravityScales[i]);
             }
-            _bulletCount = count;
+            _prepared = end;
+            if (_prepared < _bulletCount) return;
+            _run = 0;
+            StartMerge();
+        }
 
-            // Gravity is in world units, so each system's is the bullet's scale over the table's.
+        /// <summary>Starts merging the pair of runs from _run on.</summary>
+        private void StartMerge()
+        {
+            if (_run >= _runCount) return;
+            _mergeLeft = _runStarts[_run];
+            _mergeRight = _runStarts[_run + 1];
+            _mergeOut = _mergeLeft;
+        }
+
+        private void MergeChunk()
+        {
+            int count = _runCount;
+            if (_run >= count)
+            {
+                // Every pair is merged, so there are half as many runs.
+                int[] merged = _mergedOrder;
+                _mergedOrder = _bulletOrder;
+                _bulletOrder = merged;
+                int half = (count + 1) / 2;
+                for (int i = 0; i < half; i++) _runStarts[i] = _runStarts[i * 2];
+                _runStarts[half] = _bulletCount;
+                _runCount = half;
+                _run = 0;
+                StartMerge();
+                return;
+            }
+
+            int leftEnd = _runStarts[_run + 1];
+            int rightEnd = _run + 2 <= count ? _runStarts[_run + 2] : leftEnd; // A last run without a partner merges with nothing.
+            int left = _mergeLeft;
+            int right = _mergeRight;
+            int slot = _mergeOut;
+            int[] order = _bulletOrder;
+            int[] into = _mergedOrder;
+            for (int i = 0; i < _PREPARE_CHUNK && left < leftEnd && right < rightEnd; i++)
+            {
+                int a = order[left];
+                int b = order[right];
+                if (_bulletSpawnTimes[b] < _bulletSpawnTimes[a])
+                {
+                    into[slot++] = b;
+                    right++;
+                }
+                else
+                {
+                    into[slot++] = a;
+                    left++;
+                }
+            }
+            if (left < leftEnd && right < rightEnd)
+            {
+                _mergeLeft = left;
+                _mergeRight = right;
+                _mergeOut = slot;
+                return;
+            }
+
+            // One of them is used up.
+            System.Array.Copy(order, left, into, slot, leftEnd - left);
+            System.Array.Copy(order, right, into, slot + leftEnd - left, rightEnd - right);
+            _run += 2;
+            StartMerge();
+        }
+
+        /// <summary>Gravity is in world units, so each system's is the bullet's scale over the table's.</summary>
+        private void SetTracerGravity()
+        {
             float physicsGravity = Physics.gravity.magnitude;
             float ratio = physicsGravity > 0f ? _bulletGravity.magnitude / physicsGravity : 0f;
             int systemCount = _tracerSystems.Length;
@@ -118,11 +247,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 ParticleSystem.MainModule main = _tracerSystems[s].main;
                 main.gravityModifierMultiplier = _tracerScales[s] * ratio * _inverseScale;
-                _tracerSystems[s].Clear();
             }
-
-            _tracersStale = true;
-            UpdateTracerSpeed();
         }
 
         private int TracerSystemFor(float gravityScale)
@@ -156,7 +281,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Emits the bullets the clock has passed, or after a seek, clears the tracers and emits the ones alive now.</summary>
         private void ApplyTracers()
         {
-            if (_bulletCount == 0) return;
+            if (_bulletCount == 0 || _preparing) return;
 
             float time = _time;
             if (_tracersStale || time < _tracerTime || time - _tracerTime > _CATCH_UP)
@@ -241,6 +366,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void ClearTracers()
         {
             _bulletCount = 0;
+            _preparing = false;
             int systemCount = _tracerSystems.Length;
             for (int s = 0; s < systemCount; s++) _tracerSystems[s].Clear();
         }
