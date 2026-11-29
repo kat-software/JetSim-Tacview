@@ -12,8 +12,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// </summary>
     /// <remarks>
     /// Goes on a trigger collider. Coming close is only ever heard from the trigger, so it costs nothing while the player is
-    /// away. Getting into a station inside it, such as a cockpit, doesn't exit the trigger, so while the player is close it
-    /// also checks every couple of seconds that they still are.
+    /// away. Leaving isn't left to the trigger, which can miss it: getting into a station inside it, or the collider turning
+    /// off, sends no exit. So while the table is on, it also checks the player's distance every second.
     /// </remarks>
     [AddComponentMenu("KatSoftware/JetSim/Tacview/Table Zone")]
     [DisallowMultipleComponent]
@@ -32,11 +32,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("The table's controls.")]
         [SerializeField] private TV_PlaybackControls controls;
 
-        private const float _CHECK_INTERVAL = 2f;
-        private const float _MARGIN = 1f; // Metres outside the zone that still count as in it, for the check.
+        private const float _CHECK_INTERVAL = 1f;
+        private const float _MARGIN = 1f; // Metres past the zone's furthest corner that still count as in it, for the check.
 
         private bool _near;
         private VRCTweenHandle _check;
+        private float _range; // From this object to the zone's furthest corner, and the margin.
 
         #endregion // PRIVATE FIELDS
 
@@ -68,17 +69,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_near == near) return;
             _near = near;
             _check.Kill();
-            if (near) _check = VRCTween.DelayedCall(this, nameof(_Check), _CHECK_INTERVAL);
+            if (near)
+            {
+                // Measured now, while the collider is on: its bounds are nothing when it isn't.
+                Bounds bounds = zone.bounds;
+                _range = Vector3.Distance(transform.position, bounds.center) + bounds.extents.magnitude + _MARGIN;
+                _check = VRCTween.DelayedCall(this, nameof(_Check), _CHECK_INTERVAL);
+            }
             controls._SetNear(near);
         }
 
         /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
         public void _Check()
         {
+            if (!_near) return;
             VRCPlayerApi player = Networking.LocalPlayer;
-            if (!_near || !Utilities.IsValid(player)) return;
-            Vector3 position = player.GetPosition();
-            if ((zone.ClosestPoint(position) - position).sqrMagnitude > _MARGIN * _MARGIN)
+            if (!Utilities.IsValid(player) || Vector3.Distance(player.GetPosition(), transform.position) > _range)
             {
                 SetNear(false);
                 return;
