@@ -1,0 +1,70 @@
+# Making the compact format smaller
+
+An investigation, not a build: nothing here is in the package yet. The numbers come from a lab that takes the compact format apart into the integer streams it writes, then tries other predictors, representations and coders on the same streams.
+
+## The short version
+
+At today's tolerances (2 m and 2°), these changes together make recordings 41 to 51% smaller:
+
+| Recording | Today | All changes, range coder | All changes, Huffman lengths |
+|---|---|---|---|
+| Sample log: 2 parked jets, 56 bullets, 28 s (real) | 1,121 B | 525 B | 1,010 B |
+| Dogfight: 4 jets, 10 min | 26,919 B | 15,391 B (−43%) | 17,015 B (−37%) |
+| Same, parked the first 5 min | 14,241 B | 8,368 B (−41%) | 9,353 B (−34%) |
+| Gunfight: 4 jets, 10 min, guns | 61,218 B | 29,900 B (−51%) | 32,672 B (−47%) |
+| Lobby: 16 jets, 10 min, guns | 244,644 B | 124,947 B (−49%) | 135,884 B (−44%) |
+
+So the default 50,000-byte save budget would hold about 32 minutes of 4 jets flying instead of 18, or 16 minutes of a 4-jet gunfight instead of 8. A share takes half as long to send.
+
+The changes, biggest first:
+
+1. **Rotation as yaw, pitch and roll in 1/512 turns** (0.7° steps) instead of a quaternion's 4 components in 1/256 steps: 3 channels instead of 4, and each moves less. About −18% on its own.
+2. **Entropy coding** with an adaptive binary range coder (LZMA's) instead of 16-value blocks at one bit width: −14% on today's residuals, more on the better ones below.
+3. **Prediction by time, not by index:** kept frames are unevenly spaced, so a straight line through the last two should use their times. Frame times shrink from 124 bytes to 11, and positions and rotations from about 11 KB each to under 10.
+4. **Position from the nose and the speed:** the last position, moved along the average of the two frames' noses at their speeds for the time between them. The decoder reads rotation and speed first.
+5. **Bullets:** within one check, bullets from a gun lie on a line, so each one's position comes from the two before it along that line. A bullet's death time counted from its spawn instead of its sample, since most live exactly their full lifetime. Velocity in 4 m/s steps and position in 2 m (they're spread by several m/s anyway). Hits in 4 m and 1/20 s, against their 10 m radius.
+6. **Speed in 2 m/s.**
+
+Loosening the tolerances is a separate lever: 3 m and 3° takes the dogfight from 15.4 to 12.7 KB, and 5 m and 4° to 10.9 KB. On the table at 1:12,500, 5 m is 0.4 mm; in Tacview it's visible up close.
+
+## The decoder's cost in Udon
+
+Measured headless in Udon (Unity 6, the scratch project): decoding the gunfight's 61,471 values, all changes in, five runs.
+
+| Coder | Bytes | Udon time |
+|---|---|---|
+| Today's blocks of 16 | 48,357 | 122 to 124 ms |
+| Range coder | 29,675 | 584 to 610 ms |
+
+The range coder is about 4.8 times slower: about 1.8 µs per binary decision, and about 5 decisions a value. Sliced at 2 ms a frame like today's reader, the gunfight decodes in about 300 frames, a few seconds. The 16-jet lobby would take about 2.2 s of Udon, about 15 seconds of frames. Encoding costs about the same as decoding.
+
+The middle way is **bit lengths by Huffman, the rest plain**, like Deflate's distance codes: each value's bit length is looked up in a small table per channel, then its other bits are read as they are. It decodes with one table lookup a value instead of about six decisions, so it should be close to today's speed (not measured yet). It keeps 86 to 91% of the range coder's gain on the dogfights and the lobby. Its tables cost about 130 bytes, which only shows on a very short recording like the sample log.
+
+## What didn't help
+
+- **General-purpose compressors on today's bytes:** Deflate saves 5%, Brotli at its best 6%. Bit-packed data has no repeated byte patterns for them to find. On the same residuals as plain bytes, Brotli matches the range coder, but its decoder is far bigger.
+- **ZIP, or anything else, in a shader:** decoding any entropy coder is one long sequential chain, so a GPU only helps if the data is split into many independent streams, and then each stream codes worse. The gains come from predicting better, which is cheap. The range decoder's few seconds of sliced Udon don't need a GPU. If decoding ever has to be faster, the part worth moving to a shader is rebuilding every frame from the kept ones, which is the reader's other big cost and runs fully in parallel.
+- **Yaw and pitch from the path,** on the idea that the nose points where the jet goes: worse, by 7% on the dogfight, because the angle of attack in turns is larger than what's left after predicting by time.
+- **Rotation from the turn rate** (a quaternion carried on at the last turn's rate): only 1%. Euler angles by time do better.
+- **Contexts from the last residual's size** in the range coder: slightly worse, because the models split and learn more slowly.
+- **Blocks of 8 or 32 instead of 16,** and adaptive Rice: within a few percent of today either way.
+- **Dropping speed:** worse, since position prediction needs it. Speed in 2 m/s saves 1 to 2%.
+- **Position in 2 m:** worse, because the same tolerance then keeps more frames.
+- **A longer gap than 32 frames between kept frames:** no change; the tolerance stops it first.
+
+## How it was measured
+
+- **The lab** (in the session's scratchpad, `compression/`) rebuilds the compact format's streams with the same quantizing and frame thinning as the converter's `Compact`, and today's block coder on them gives exactly `Compact.Encode`'s size for every recording. The range coder decodes back to the same values.
+- **The corpus** is mostly synthetic. The only real recording is the sample log, which is short and parked. The dogfights fly a random walk of pitch, yaw and roll rates with 0.3 m of noise, and their velocity lags the nose by 0.6 s, so turns have an angle of attack. The guns fire bursts of 0.5 to 2 s every 15 to 45 s at 100 rounds a second, a quarter recorded, checked every 0.2 s like `TV_ParticleBulletSource`, with 4 m/s of spread. 15% of recorded bullets hit something.
+- **What synthetic data can't settle:** real SaccFlight flight is smoother than a random walk, so prediction should gain more on it, not less. Real hits come from every bullet, not just recorded ones, so there are about four times more hits than in the corpus, and they cluster on targets; hits may matter more than they do here. A real dogfight log (Testing.md, the SaccFlight section) would settle both.
+- **VRChat's limit** counts player data's compressed size. Deflate saves only 5% on today's bytes, so if VRChat compresses with something like it, today's recordings use nearly their full size, and these gains carry over to the budget.
+
+## If it's built
+
+A version 3 of the compact format, with version 1 and 2 still read:
+
+- Yaw, pitch and roll in 1/512 turns, unwrapped, with the reader building the quaternion.
+- Each channel's prediction by time; position from the nose and speed, so each vehicle's rotation and speed are read before its positions.
+- The range coder, or Huffman bit lengths if decode time matters more than the last 5 to 10%. Both need the C# reference and the Udon reader and writer, and the harness's byte-for-byte checks.
+- Bullets reordered within each check, positions along the stream, death from spawn, and the coarser units.
+- The tolerances as they are unless you want to trade them.
