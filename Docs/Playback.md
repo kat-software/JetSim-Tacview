@@ -95,6 +95,16 @@ Bullets fly in a straight line plus gravity, so a replay doesn't need to move th
 - Bullets are emitted as the clock passes their spawn times, from a pointer into the sorted spawn list. Scrubbing back clears the system and re-emits the bullets alive at the new time.
 - At 1:2000 a tracer moves about half a metre a second, which reads well on a table.
 
+Built (`TV_Player.Tracers.cs`), with a `tracerPrefab` particle system on the player:
+
+- **Gravity:** a particle system has one gravity modifier, so the player makes one copy of the prefab per gravity scale in the recording, under the map root. Each copy's modifier is its gravity scale over the table scale, times the recording's gravity over the world's.
+- **Emitting:** bullets are sorted by spawn time when a recording loads. While playing, each step emits the bullets whose spawn times the clock has passed, at their position and velocity for that moment, worked out from the sample with gravity, and with the rest of their lifetime. A seek, or a step of more than half a second, clears the systems and emits the bullets alive at the new time instead.
+- **Speed:** the systems simulate at the replay's speed, and pausing sets it to 0, so tracers freeze with the models.
+- **Both sources:** the preview reads the bullet sources' full-rate arrays; a shared recording reads the compact reader's.
+- **The prefab:** simulates in local space, emits nothing by itself, and has room for every bullet in the air at once.
+- **Not yet:** bullets don't stop at hits on the table the way the converter ends them in Tacview, and bullets off the map still show.
+- **Tested headless:** a system per gravity scale, the gravity modifier, positions after a seek (exact), dead bullets cleared, emitting while playing, and the speed following play and pause.
+
 ## Events
 
 - **Destroyed:** done for the table and Tacview. Recordings only store the Destroyed and Respawned events; the rest is worked out from them the same way in `TV_Player` and the converter's `Deaths` class:
@@ -286,6 +296,6 @@ A recording hosted somewhere VRChat can load text from. The converter can write 
 8. Done: The compact format: the C# reference writer and reader in the converter, and the Udon writer and reader, sliced over frames.
 9. Done: Play for everyone: chunks of synced `byte[]`, decoding over several frames, and the shared replay loading once it's decoded. Tested headless in ClientSim; real networking isn't tested yet.
 10. Done: The log export button: the preview's trimmed recording at full rate, and the shared recording in the compact format. Progress for every slow step. Tested headless, and with the converter on the harness's own log.
-11. Tracers, then events.
+11. Tracers (done), then events.
 12. The save flow: persistence with the storage budget, copying other players' recordings, and trimming saved ones.
 13. VRCUrl loading.

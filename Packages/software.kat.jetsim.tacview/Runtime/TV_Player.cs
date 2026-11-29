@@ -77,6 +77,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject explosionPrefab;
         [Tooltip("The colour property that fades destroyed models and explosions. Their materials need to be transparent for it to show.")]
         [SerializeField] private string fadeColorProperty = "_Color";
+        [Tooltip("Shows the bullets in flight. A particle system that simulates in local space, emits nothing by itself, and has room for every bullet in the air at once. Leave it empty for no tracers.")]
+        [SerializeField] private ParticleSystem tracerPrefab;
 
         private const float _MIN_SPEED = 0.25f;
         private const float _MAX_SPEED = 8f;
@@ -200,6 +202,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _eventTimes = recorder_Singleton.EventTimes;
             _eventKinds = recorder_Singleton.EventKinds;
             _eventVehicles = recorder_Singleton.EventVehicles;
+            GatherRecorderBullets();
             Load();
         }
 
@@ -225,6 +228,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _eventTimes = reader.EventTimes;
             _eventKinds = reader.EventKinds;
             _eventVehicles = reader.EventVehicles;
+            GatherReaderBullets(reader);
             Load();
         }
 
@@ -248,6 +252,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < _vehicleCount; i++) _fullAlpha[i] = 1f;
             PrepareModels();
             PrepareDeaths();
+            PrepareTracers();
 
             _isLoaded = true;
             _pair = -1;
@@ -266,6 +271,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 SetVisible(i, false);
             for (int i = 0; i < _explosions.Length; i++)
                 SetExplosionActive(i, false);
+            ClearTracers();
         }
 
         /// <summary>Makes sure each vehicle slot has the right model and a label, reusing the ones from earlier recordings.</summary>
@@ -365,6 +371,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _isPlaying = playing && _isLoaded;
             UpdateEnabled();
+            UpdateTracerSpeed();
         }
 
         /// <summary>Update runs while playing, or while paused with labels to turn.</summary>
@@ -384,6 +391,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (!_isLoaded) return;
             _time = Mathf.Clamp(time, _trimStart, _trimEnd);
+            _tracersStale = true;
             ApplyTime();
         }
 
@@ -395,7 +403,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_time < _trimStart || _time > _trimEnd) Seek_Internal(_time);
         }
 
-        private void SetSpeed_Internal(float speed) => _speed = Mathf.Clamp(speed, _MIN_SPEED, _MAX_SPEED);
+        private void SetSpeed_Internal(float speed)
+        {
+            _speed = Mathf.Clamp(speed, _MIN_SPEED, _MAX_SPEED);
+            UpdateTracerSpeed();
+        }
 
         #endregion // CLOCK
 
@@ -412,6 +424,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             if (pair != _pair) SetPair(pair);
             ApplyDeaths();
+            ApplyTracers();
 
             float s = _pairLength > 0f ? Mathf.Clamp01((_time - _pairStart) / _pairLength) : 0f;
             float s2 = s * s;
