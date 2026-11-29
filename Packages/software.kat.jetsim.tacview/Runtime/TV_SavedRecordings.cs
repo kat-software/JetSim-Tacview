@@ -102,6 +102,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const string _KEY = "JetSimTacview-Recordings";
         private const int _HEADER = 5; // "JSTL" and the version.
         private const byte _LIST_VERSION = 1;
+        private const int _MAX_LISTED = 200; // Per store, the newest. Damage could look like thousands of empty ones.
         private const int _ACTION_NONE = 0;
         private const int _ACTION_SAVE = 1; // As a new recording, named _pendingName.
         private const int _ACTION_OVERWRITE = 2; // Over _targetStore and _targetOrdinal, named _pendingName.
@@ -275,7 +276,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region LIST FORMAT
 
-        private static bool IsList(byte[] data) => data.Length >= _HEADER && data[0] == 74 && data[1] == 83 && data[2] == 84 && data[3] == 76; // "JSTL"
+        private static bool HasMagic(byte[] data) => data.Length >= _HEADER && data[0] == 74 && data[1] == 83 && data[2] == 84 && data[3] == 76; // "JSTL"
+
+        private static bool IsList(byte[] data) => HasMagic(data) && data[4] <= _LIST_VERSION;
+
+        /// <summary>A list from a newer version of the package. It isn't read, and nothing's written over it.</summary>
+        private static bool IsNewer(byte[] data) => HasMagic(data) && data[4] > _LIST_VERSION;
 
         private static int ReadLength(byte[] data, int at) => data[at] | data[at + 1] << 8 | data[at + 2] << 16 | data[at + 3] << 24;
 
@@ -287,12 +293,46 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             data[at + 3] = (byte)((length >> 24) & 0xFF);
         }
 
-        /// <summary>How many bytes an entry starting here takes: its name and recording with their lengths.</summary>
+        /// <summary>
+        /// How many bytes an entry starting here takes: its name and recording with their lengths. -1 if it doesn't fit in
+        /// the list, so it's damaged, and everything after it is too.
+        /// </summary>
         private static int EntrySize(byte[] data, int at)
         {
-            int name = data[at];
-            if (at + 1 + name + 4 > data.Length) return -1;
-            return 1 + name + 4 + ReadLength(data, at + 1 + name);
+            int overhead = 1 + data[at] + 4;
+            int left = data.Length - at - overhead;
+            if (left < 0) return -1;
+            int recording = ReadLength(data, at + overhead - 4);
+            return recording >= 0 && recording <= left ? overhead + recording : -1;
+        }
+
+        /// <summary>Where the last whole entry ends. Only damage comes after it.</summary>
+        private static int ListEnd(byte[] data)
+        {
+            int at = _HEADER;
+            int length = data.Length;
+            while (at < length)
+            {
+                int size = EntrySize(data, at);
+                if (size < 0) return at;
+                at += size;
+            }
+            return at;
+        }
+
+        private static int CountEntries(byte[] data)
+        {
+            int count = 0;
+            int at = _HEADER;
+            int length = data.Length;
+            while (at < length)
+            {
+                int size = EntrySize(data, at);
+                if (size < 0) return count;
+                at += size;
+                count++;
+            }
+            return count;
         }
 
         /// <summary>Where a recording's entry starts in a list, or -1.</summary>
@@ -333,13 +373,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>How long a list is with this entry added.</summary>
-        private static int LengthWith(byte[] data, int entry) => (IsList(data) ? data.Length : _HEADER) + entry;
+        private static int LengthWith(byte[] data, int entry) => (IsList(data) ? ListEnd(data) : _HEADER) + entry;
 
         private static byte[] Append(byte[] data, byte[] entry)
         {
-            int start = IsList(data) ? data.Length : _HEADER;
+            // Over any damage at the end, which would keep everything after it from being read.
+            bool isList = IsList(data);
+            int start = isList ? ListEnd(data) : _HEADER;
             var list = new byte[start + entry.Length];
-            if (IsList(data)) Array.Copy(data, list, data.Length);
+            if (isList) Array.Copy(data, list, start);
             else
             {
                 list[0] = 74;
@@ -358,13 +400,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int at = EntryAt(data, ordinal);
             if (at < 0) return data;
             int after = at + EntrySize(data, at);
-            int length = data.Length - (after - at) + entry.Length;
+            int end = ListEnd(data);
+            int length = end - (after - at) + entry.Length;
             if (entry.Length == 0 && length == _HEADER) return new byte[0];
 
             var list = new byte[length];
             Array.Copy(data, list, at);
             Array.Copy(entry, 0, list, at, entry.Length);
-            Array.Copy(data, after, list, at + entry.Length, data.Length - after);
+            Array.Copy(data, after, list, at + entry.Length, end - after);
             return list;
         }
 
@@ -378,7 +421,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             ReadStore(_listPlayerData, 0);
             ReadStore(_listPlayerObject, 1);
 
-            // Newest first. Lists are short, so an insertion sort is plenty.
+            // Newest first. They're saved oldest first, so turned around, an insertion sort has little left to do.
+            for (int a = 0, b = _entryCount - 1; a < b; a++, b--) SwapEntries(a, b);
             for (int i = 1; i < _entryCount; i++)
                 for (int j = i; j > 0 && _entryTicks[j] > _entryTicks[j - 1]; j--) SwapEntries(j, j - 1);
         }
@@ -388,10 +432,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!IsList(data)) return;
             int at = _HEADER;
             int length = data.Length;
+            int unlisted = CountEntries(data) - _MAX_LISTED; // The oldest, which come first.
             for (int ordinal = 0; at < length; ordinal++)
             {
                 int size = EntrySize(data, at);
-                if (size < 0 || at + size > data.Length) return;
+                if (size < 0) return;
+                if (ordinal < unlisted)
+                {
+                    at += size;
+                    continue;
+                }
                 int nameLength = data[at];
                 var utf8 = new byte[nameLength];
                 Array.Copy(data, at + 1, utf8, 0, nameLength);
@@ -544,15 +594,26 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return false;
             }
             byte[] entry = Entry(name, data);
+            bool newer = false;
             for (int store = 0; store < 2; store++)
             {
                 byte[] list = StoreData(_localPlayer, store);
+                if (IsNewer(list))
+                {
+                    newer = true;
+                    continue;
+                }
                 if (LengthWith(list, entry.Length) > StoreBudget(store)) continue;
                 if (!WriteStore(store, Append(list, entry))) continue;
                 _listOwnerId = -2;
                 RefreshList();
                 SetStatus("Saved \"" + CleanName(name) + "\": " + Kilobytes(data.Length) + ".");
                 return true;
+            }
+            if (newer)
+            {
+                SetStatus("Your recordings were saved by a newer version of this table, so nothing's written over them.");
+                return false;
             }
             SetStatus("Too big to save: " + Kilobytes(data.Length) + ", and the most room left is " + Kilobytes(LargestRoom()) + ". Trim it shorter, or delete a recording.");
             return false;
@@ -563,7 +624,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             int room = 0;
             for (int store = 0; store < 2; store++)
-                room = Mathf.Max(room, StoreBudget(store) - LengthWith(StoreData(_localPlayer, store), 1 + _MAX_NAME + 4));
+                if (!IsNewer(StoreData(_localPlayer, store))) room = Mathf.Max(room, StoreBudget(store) - LengthWith(StoreData(_localPlayer, store), 1 + _MAX_NAME + 4));
             return Mathf.Max(0, room);
         }
 

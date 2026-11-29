@@ -73,7 +73,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region SHARE
 
         // Methods, not internal properties: U# can miss exporting another behaviour's internal property getters.
-        internal byte[] _GetData() => _syncedData;
+        internal byte[] _GetData() => _syncedData != null ? _syncedData : new byte[0];
         internal int _GetShareId() => _syncedShareId;
         internal int _GetIndex() => _syncedIndex;
         internal int _GetTotal() => _syncedTotal;

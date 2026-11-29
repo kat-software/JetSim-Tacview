@@ -69,7 +69,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region STORE
 
         // Methods, not internal properties: U# can miss exporting another behaviour's internal property getters.
-        internal byte[] _GetData() => _syncedData;
+        internal byte[] _GetData() => _syncedData != null ? _syncedData : new byte[0];
         internal bool _IsRestored() => _restored;
 
         /// <summary>Holds the list, and sends it once the network isn't clogged.</summary>
