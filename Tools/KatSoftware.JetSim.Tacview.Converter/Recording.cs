@@ -16,6 +16,21 @@ public sealed class Recording
     public required Bullet[] Bullets { get; init; }
     public required Hit[] Hits { get; init; }
     public required VehicleEvent[] Events { get; init; }
+    public WeaponTrack[] Weapons { get; init; } = [];
+    /// <summary>Guided weapons' samples, in time order.</summary>
+    public WeaponSample[] WeaponSamples { get; init; } = [];
+
+    public enum WeaponKind
+    {
+        Guided = 0, // Sampled as it flies.
+        Bomb = 1, // Falls with gravity and drag from its release.
+    }
+
+    /// <summary>A missile's or bomb's flight. Launcher is a vehicle index or -1. The release fields are a bomb's.</summary>
+    public sealed record WeaponTrack(WeaponKind Kind, string Name, int Launcher, float Start, float End, bool Exploded, Vector3 EndPosition,
+        float ReleaseTime, Vector3 ReleasePosition, Vector3 ReleaseVelocity, float Drag, float FixedStep);
+
+    public sealed record WeaponSample(float Time, int Track, Vector3 Position, Quaternion Rotation);
 
     public sealed record Vehicle(string Name, string ObjectType, string Color, string Callsign, string Pilot);
 
@@ -63,7 +78,7 @@ public sealed class Recording
 
         tokens.Expect("JSTV");
         int version = tokens.Int();
-        if (version is < 2 or > 4) throw new FormatException($"Unsupported export version {version}. This converter reads versions 2 to 4.");
+        if (version is < 2 or > 5) throw new FormatException($"Unsupported export version {version}. This converter reads versions 2 to 5.");
 
         tokens.Expect("REF");
         double latitude = tokens.Double();
@@ -124,6 +139,26 @@ public sealed class Recording
                 events[i] = new VehicleEvent(tokens.Float(), (EventKind)tokens.Int(), tokens.Int(), tokens.Int(), tokens.Text());
         }
 
+        // Version 5 added missiles and bombs.
+        var weapons = Array.Empty<WeaponTrack>();
+        var weaponSamples = Array.Empty<WeaponSample>();
+        if (version >= 5)
+        {
+            tokens.Expect("WEAPONS");
+            weapons = new WeaponTrack[tokens.Int()];
+            for (int i = 0; i < weapons.Length; i++)
+                weapons[i] = new WeaponTrack((WeaponKind)tokens.Int(), tokens.Text(), tokens.Int(), tokens.Float(), tokens.Float(), tokens.Int() != 0,
+                    new Vector3(tokens.Float(), tokens.Float(), tokens.Float()), tokens.Float(),
+                    new Vector3(tokens.Float(), tokens.Float(), tokens.Float()), new Vector3(tokens.Float(), tokens.Float(), tokens.Float()),
+                    tokens.Float(), tokens.Float());
+
+            tokens.Expect("WSAMPLES");
+            weaponSamples = new WeaponSample[tokens.Int()];
+            for (int i = 0; i < weaponSamples.Length; i++)
+                weaponSamples[i] = new WeaponSample(tokens.Float(), tokens.Int(), new Vector3(tokens.Float(), tokens.Float(), tokens.Float()),
+                    new Quaternion(tokens.Float(), tokens.Float(), tokens.Float(), tokens.Float()));
+        }
+
         // Version 4 can end with the part to keep, from the preview's trim handles.
         float trimStart = 0f, trimEnd = float.PositiveInfinity;
         bool trimmed = false;
@@ -149,6 +184,8 @@ public sealed class Recording
             Bullets = bullets,
             Hits = hits,
             Events = events,
+            Weapons = weapons,
+            WeaponSamples = weaponSamples,
         };
         return trimmed ? recording.Trimmed(trimStart, trimEnd) : recording;
     }

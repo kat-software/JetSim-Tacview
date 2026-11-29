@@ -15,6 +15,15 @@ public static class AcmiWriter
     /// <summary>Explosion ids start above the bullet ids.</summary>
     private const ulong _EXPLOSION_ID_OFFSET = 0x200000000UL;
 
+    /// <summary>Weapon ids start above the explosion ids, and their explosions above those.</summary>
+    private const ulong _WEAPON_ID_OFFSET = 0x300000000UL;
+    private const ulong _WEAPON_EXPLOSION_ID_OFFSET = 0x400000000UL;
+
+    /// <summary>How often a falling bomb gets a new position. Tacview fills in between.</summary>
+    private const float _BOMB_STEP = 0.25f;
+    private const float _WEAPON_EXPLOSION_RADIUS = 15f;
+    private const float _WEAPON_EXPLOSION_SECONDS = 1f;
+
     /// <summary>How often a fading plane or a growing explosion gets a new Visible and Radius.</summary>
     private const float _EFFECT_STEP = 0.1f;
     private const float _HOLD_GAP = 0.01f; // The smallest gap the time stamps show.
@@ -113,6 +122,9 @@ public static class AcmiWriter
         List<Deaths.Death> deaths = Deaths.Infer(recording);
         for (int i = 0; i < deaths.Count; i++)
             AddDeathLines(lines, deaths[i], Id(_EXPLOSION_ID_OFFSET + (ulong)i), projection);
+
+        for (int t = 0; t < recording.Weapons.Length; t++)
+            AddWeaponLines(lines, recording, t, projection);
 
         float[] frameTimes = recording.Frames.Select(frame => frame.Time).ToArray();
         foreach (BulletPath bullet in BulletPath.Resolve(recording))
@@ -215,6 +227,55 @@ public static class AcmiWriter
             lines.Add(new TimedLine(death.Time + since, 0, line));
         }
         lines.Add(new TimedLine(death.Time + Deaths.ExplosionDuration, 1, "-" + explosionId));
+    }
+
+    /// <summary>
+    /// A missile or bomb, from launch to where it ended: Weapon+Missile along its samples, or Weapon+Bomb along its fall,
+    /// nose along its velocity. Its launcher is its Parent. One that exploded gets a small explosion. Nothing goes before
+    /// 0, which a trimmed recording can start after a launch.
+    /// </summary>
+    private static void AddWeaponLines(List<TimedLine> lines, Recording recording, int track, FlatWorldProjection projection)
+    {
+        Recording.WeaponTrack weapon = recording.Weapons[track];
+        if (weapon.End < 0f) return;
+        string id = Id(_WEAPON_ID_OFFSET + (ulong)track);
+        bool created = false;
+
+        void Add(float time, Vector3 position, Quaternion rotation)
+        {
+            if (time < 0f) return;
+            string line = id + ",T=" + projection.VehicleTransform(position, rotation);
+            if (!created)
+            {
+                line += ",Type=" + (weapon.Kind == Recording.WeaponKind.Bomb ? "Weapon+Bomb" : "Weapon+Missile") + ",Name=" + Escape(weapon.Name);
+                if (weapon.Launcher >= 0 && weapon.Launcher < recording.Vehicles.Length) line += ",Parent=" + Id((ulong)weapon.Launcher + 1);
+                created = true;
+            }
+            lines.Add(new TimedLine(time, 0, line));
+        }
+
+        if (weapon.Kind == Recording.WeaponKind.Bomb)
+        {
+            Vector3 gravity = recording.Gravity;
+            Quaternion Nose(float time) => Weapons.LookRotation(Weapons.BombVelocity(weapon, gravity, time), Vector3.UnitY);
+            for (float time = weapon.ReleaseTime; time < weapon.End; time += _BOMB_STEP)
+                Add(time, Weapons.BombPosition(weapon, gravity, time), Nose(time));
+            Add(weapon.End, weapon.EndPosition, Nose(weapon.End));
+        }
+        else
+        {
+            foreach (Recording.WeaponSample sample in recording.WeaponSamples)
+                if (sample.Track == track) Add(sample.Time, sample.Position, sample.Rotation);
+        }
+        if (!created) return;
+        lines.Add(new TimedLine(weapon.End, 1, "-" + id));
+
+        if (!weapon.Exploded) return;
+        string explosionId = Id(_WEAPON_EXPLOSION_ID_OFFSET + (ulong)track);
+        lines.Add(new TimedLine(weapon.End, 1, explosionId + ",T=" + projection.SimpleTransform(weapon.EndPosition) + ",Type=Misc+Explosion,Radius="
+            + Format(_WEAPON_EXPLOSION_RADIUS, "0.#") + ",Visible=1"));
+        lines.Add(new TimedLine(weapon.End + _WEAPON_EXPLOSION_SECONDS, 0, explosionId + ",Visible=0"));
+        lines.Add(new TimedLine(weapon.End + _WEAPON_EXPLOSION_SECONDS, 1, "-" + explosionId));
     }
 
     /// <summary>The vehicle's pilot at a time: the last pilot event up to then, or the pilot it started with.</summary>

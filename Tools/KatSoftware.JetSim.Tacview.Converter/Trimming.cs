@@ -20,6 +20,12 @@ public static class Trimming
         float shift = allFrames[first].Time;
         float stop = allFrames[last].Time;
 
+        // Weapons that fly at some point in the range, with their samples, moved like everything else.
+        int[] keptTracks = Enumerable.Range(0, recording.Weapons.Length)
+            .Where(t => recording.Weapons[t].End >= shift && recording.Weapons[t].Start <= stop).ToArray();
+        var newIndex = new Dictionary<int, int>();
+        for (int k = 0; k < keptTracks.Length; k++) newIndex[keptTracks[k]] = k;
+
         return new Recording
         {
             ReferenceLatitude = recording.ReferenceLatitude,
@@ -33,6 +39,10 @@ public static class Trimming
                 .Select(b => b with { SampleTime = b.SampleTime - shift, SpawnTime = b.SpawnTime - shift, DeathTime = b.DeathTime - shift }).ToArray(),
             Hits = recording.Hits.Where(h => h.Time >= shift && h.Time <= stop).Select(h => h with { Time = h.Time - shift }).ToArray(),
             Events = EventsFrom(recording, shift, stop).Select(e => e with { Time = e.Time - shift }).ToArray(),
+            Weapons = keptTracks.Select(t => recording.Weapons[t])
+                .Select(w => w with { Start = w.Start - shift, End = w.End - shift, ReleaseTime = w.ReleaseTime - shift }).ToArray(),
+            WeaponSamples = recording.WeaponSamples.Where(s => newIndex.ContainsKey(s.Track))
+                .Select(s => s with { Time = s.Time - shift, Track = newIndex[s.Track] }).ToArray(),
         };
     }
 
