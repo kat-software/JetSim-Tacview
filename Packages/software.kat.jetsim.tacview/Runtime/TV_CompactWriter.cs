@@ -65,6 +65,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _PHASE_IDLE = 0;
         private const int _PHASE_VEHICLES = 1;
         private const int _PHASE_REST = 2;
+        private const int _PHASE_WEAPONS = 3;
+        private const int _WEAPON_CHANNELS = 7; // Position x, y, z; rotation x, y, z, w. No speed.
+        private const int _WEAPON_BOMB = 1;
+        private const float _DRAG_SCALE = 100000f; // Drag in hundred-thousandths.
+        private const float _STEP_SCALE = 1000000f; // The fixed timestep in microseconds.
         private const int _STAGE_QUANTIZE = 0;
         private const int _STAGE_GREEDY = 1;
         private const int _STAGE_VERIFY = 2;
@@ -80,6 +85,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Quaternion _previous;
         private int _first;
         private int _frameCount;
+        private int _count; // How many frames or samples the current series has.
+
+        // Weapons: the tracks in the range, the one being written, and a guided one's samples.
+        private bool _seriesIsWeapon;
+        private int[] _weaponTracks = new int[0];
+        private int _weaponTrackCount;
+        private int _weaponIndex;
+        private int[] _seriesSamples = new int[0];
         private float _shift;
         private float _end;
         private UdonSharpBehaviour _listener;
@@ -148,7 +161,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             get
             {
-                if (_phase == _PHASE_IDLE || _phase == _PHASE_REST) return 1f;
+                if (_phase == _PHASE_IDLE) return 1f;
+                if (_phase == _PHASE_REST || _phase == _PHASE_WEAPONS) return 0.98f; // Weapons are a small part.
                 int vehicles = recorder_Singleton.VehicleCount;
                 if (vehicles == 0) return 1f;
 
@@ -230,6 +244,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             PredictedChannel(_times, _frameCount);
 
             _phase = n > 0 ? _PHASE_VEHICLES : _PHASE_REST;
+            _count = _frameCount;
+            _seriesIsWeapon = false;
             _vehicle = 0;
             _stage = _STAGE_QUANTIZE;
             _cursor = 0;
@@ -251,20 +267,30 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 WriteBullets(sources, _shift, _end);
                 WriteHits(sources, _shift, _end);
                 WriteEvents(_shift, _end);
-                if (_bitCount > 0) Push((byte)(_bits & 0xFF));
-                _phase = _PHASE_IDLE;
+                BeginWeapons();
+                if (budgeted && _watch.Elapsed.TotalMilliseconds > _STEP_MILLISECONDS) return false;
             }
+
+            while (_phase == _PHASE_WEAPONS)
+            {
+                StepVehicle();
+                if (budgeted && _watch.Elapsed.TotalMilliseconds > _STEP_MILLISECONDS) return false;
+            }
+
+            if (_bitCount > 0) Push((byte)(_bits & 0xFF));
+            _phase = _PHASE_IDLE;
             return true;
         }
 
         /// <summary>One piece of the current vehicle: a chunk of frames to quantize, one kept frame to pick, one segment to check, or one channel to write.</summary>
         private void StepVehicle()
         {
-            int count = _frameCount;
+            int count = _count;
             if (_stage == _STAGE_QUANTIZE)
             {
                 int stop = _cursor + _QUANTIZE_CHUNK < count ? _cursor + _QUANTIZE_CHUNK : count;
-                Quantize(_vehicle, _cursor, stop);
+                if (_seriesIsWeapon) QuantizeWeapon(_cursor, stop);
+                else Quantize(_vehicle, _cursor, stop);
                 _cursor = stop;
                 if (_cursor < count) return;
 
@@ -337,12 +363,123 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 PredictedChannel(_scratch, _keptCount);
             }
             _cursor++;
-            if (_cursor < _CHANNELS) return;
+            if (_cursor < (_seriesIsWeapon ? _WEAPON_CHANNELS : _CHANNELS)) return;
 
+            if (_seriesIsWeapon)
+            {
+                _weaponIndex++;
+                StartWeaponTrack();
+                return;
+            }
             _vehicle++;
             _stage = _STAGE_QUANTIZE;
             _cursor = 0;
             if (_vehicle == recorder_Singleton.VehicleCount) _phase = _PHASE_REST;
+        }
+
+        /// <summary>The weapons flying at some point in the range, then the first one's start. As in Compact.WriteWeapons.</summary>
+        private void BeginWeapons()
+        {
+            TV_Recorder r = recorder_Singleton;
+            int tracks = r.TrackCount;
+            float[] starts = r.TrackStarts;
+            float[] ends = r.TrackEnds;
+            if (_weaponTracks.Length < tracks) _weaponTracks = new int[tracks];
+            _weaponTrackCount = 0;
+            for (int t = 0; t < tracks; t++)
+                if (ends[t] >= _shift && starts[t] <= _end) _weaponTracks[_weaponTrackCount++] = t;
+
+            UInt(_weaponTrackCount);
+            _phase = _PHASE_WEAPONS;
+            _seriesIsWeapon = true;
+            _weaponIndex = 0;
+            StartWeaponTrack();
+        }
+
+        /// <summary>
+        /// Writes the next weapon's header. A bomb is done with that, so it goes on to the next. A guided one gets its sample
+        /// times written, and its samples go through the same stages as a vehicle's frames.
+        /// </summary>
+        private void StartWeaponTrack()
+        {
+            TV_Recorder r = recorder_Singleton;
+            while (_weaponIndex < _weaponTrackCount)
+            {
+                int t = _weaponTracks[_weaponIndex];
+                int kind = r.TrackKinds[t];
+                UInt(kind);
+                Int(r.TrackLaunchers[t]);
+                Text(r.TrackNames[t]);
+                int start = Cs(r.TrackStarts[t] - _shift);
+                Int(start);
+                int length = Cs(r.TrackEnds[t] - _shift) - start;
+                UInt(length > 0 ? length : 0);
+                UInt(r.TrackExploded[t] ? 1 : 0);
+                Vector3 end = r.TrackEndPositions[t];
+                Int(Mathf.RoundToInt(end.x));
+                Int(Mathf.RoundToInt(end.y));
+                Int(Mathf.RoundToInt(end.z));
+
+                if (kind == _WEAPON_BOMB)
+                {
+                    Vector3 release = r.TrackReleasePositions[t];
+                    Vector3 velocity = r.TrackReleaseVelocities[t];
+                    Int(Cs(r.TrackReleaseTimes[t] - _shift));
+                    Int(Mathf.RoundToInt(release.x));
+                    Int(Mathf.RoundToInt(release.y));
+                    Int(Mathf.RoundToInt(release.z));
+                    Int(Dm(velocity.x));
+                    Int(Dm(velocity.y));
+                    Int(Dm(velocity.z));
+                    UInt(Mathf.RoundToInt(r.TrackDrags[t] * _DRAG_SCALE));
+                    UInt(Mathf.RoundToInt(r.TrackFixedSteps[t] * _STEP_SCALE));
+                    _weaponIndex++;
+                    continue;
+                }
+
+                // Its samples, which are in time order among everyone's.
+                int sampleCount = r.WeaponSampleCount;
+                int[] sampleTracks = r.WeaponSampleTracks;
+                float[] sampleTimes = r.WeaponSampleTimes;
+                if (_seriesSamples.Length < sampleCount) _seriesSamples = new int[sampleCount];
+                int n = 0;
+                for (int i = 0; i < sampleCount; i++)
+                    if (sampleTracks[i] == t) _seriesSamples[n++] = i;
+
+                Allocate(n);
+                for (int f = 0; f < n; f++) _times[f] = Cs(sampleTimes[_seriesSamples[f]] - _shift);
+                UInt(n);
+                PredictedChannel(_times, n);
+                _count = n;
+                _stage = _STAGE_QUANTIZE;
+                _cursor = 0;
+                return;
+            }
+            _phase = _PHASE_IDLE; // Step finishes the bytes.
+        }
+
+        /// <summary>Quantizes a guided weapon's samples, like Quantize does a vehicle's frames.</summary>
+        private void QuantizeWeapon(int from, int to)
+        {
+            TV_Recorder r = recorder_Singleton;
+            Vector3[] positions = r.WeaponSamplePositions;
+            Quaternion[] rotations = r.WeaponSampleRotations;
+            int[] px = _values[0], py = _values[1], pz = _values[2], qx = _values[3], qy = _values[4], qz = _values[5], qw = _values[6];
+            for (int f = from; f < to; f++)
+            {
+                int sample = _seriesSamples[f];
+                Vector3 position = positions[sample];
+                px[f] = Mathf.RoundToInt(position.x);
+                py[f] = Mathf.RoundToInt(position.y);
+                pz[f] = Mathf.RoundToInt(position.z);
+                Quaternion rotation = rotations[sample];
+                if (f > 0 && Quaternion.Dot(rotation, _previous) < 0f) rotation = new Quaternion(-rotation.x, -rotation.y, -rotation.z, -rotation.w);
+                _previous = rotation;
+                qx[f] = Mathf.RoundToInt(rotation.x * _ROTATION_SCALE);
+                qy[f] = Mathf.RoundToInt(rotation.y * _ROTATION_SCALE);
+                qz[f] = Mathf.RoundToInt(rotation.z * _ROTATION_SCALE);
+                qw[f] = Mathf.RoundToInt(rotation.w * _ROTATION_SCALE);
+            }
         }
 
         private void Finish()
@@ -822,6 +959,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private static int Ms(float seconds) => Mathf.RoundToInt(seconds * 1000f);
         private static int Cs(float seconds) => Mathf.RoundToInt(seconds * 100f);
+        private static int Dm(float metres) => Mathf.RoundToInt(metres * 10f);
         private static int Mm(float units) => Mathf.RoundToInt(units * 1000f);
 
         #endregion // UNITS

@@ -133,7 +133,87 @@ public static class Compact
             w.Text(e.Text);
         }
 
+        WriteWeapons(w, recording.Trimmed(trimStart, trimEnd));
         return w.ToArray();
+    }
+
+    /// <summary>
+    /// Missiles and bombs, with times from the first kept frame. A guided weapon is stored like a vehicle: all its sample
+    /// times, then only the samples the curve can't rebuild, so its hard turns keep the samples they need. A bomb is its
+    /// release, from which its fall is worked out.
+    /// </summary>
+    private static void WriteWeapons(BitWriter w, Recording range)
+    {
+        w.UInt(range.Weapons.Length);
+        for (int t = 0; t < range.Weapons.Length; t++)
+        {
+            Recording.WeaponTrack track = range.Weapons[t];
+            w.UInt((int)track.Kind);
+            w.Int(track.Launcher);
+            w.Text(track.Name);
+            int start = Cs(track.Start);
+            w.Int(start);
+            w.UInt(Math.Max(Cs(track.End) - start, 0));
+            w.UInt(track.Exploded ? 1 : 0);
+            w.Int(M(track.EndPosition.X));
+            w.Int(M(track.EndPosition.Y));
+            w.Int(M(track.EndPosition.Z));
+
+            if (track.Kind == Recording.WeaponKind.Bomb)
+            {
+                w.Int(Cs(track.ReleaseTime));
+                w.Int(M(track.ReleasePosition.X));
+                w.Int(M(track.ReleasePosition.Y));
+                w.Int(M(track.ReleasePosition.Z));
+                w.Int(Dm(track.ReleaseVelocity.X));
+                w.Int(Dm(track.ReleaseVelocity.Y));
+                w.Int(Dm(track.ReleaseVelocity.Z));
+                w.UInt((int)MathF.Round(track.Drag * DragScale));
+                w.UInt((int)MathF.Round(track.FixedStep * StepScale));
+                continue;
+            }
+
+            Recording.WeaponSample[] samples = range.WeaponSamples.Where(x => x.Track == t).OrderBy(x => x.Time).ToArray();
+            var times = samples.Select(x => Cs(x.Time)).ToArray();
+            w.UInt(samples.Length);
+            w.PredictedChannel(times, times.Length);
+            Quantized q = QuantizeSamples(samples);
+            int[] kept = Keep(q, times);
+            w.UInt(kept.Length);
+            var gaps = new int[kept.Length];
+            for (int k = 0; k < kept.Length; k++) gaps[k] = k == 0 ? kept[0] : kept[k] - kept[k - 1] - 1;
+            w.Channel(gaps, gaps.Length);
+            for (int c = 0; c < WeaponChannels; c++)
+            {
+                var values = new int[kept.Length];
+                for (int k = 0; k < kept.Length; k++) values[k] = q.Values[c][kept[k]];
+                w.PredictedChannel(values, values.Length);
+            }
+        }
+    }
+
+    public const float DragScale = 100000f; // Drag in hundred-thousandths.
+    public const float StepScale = 1000000f; // The fixed timestep in microseconds.
+    private const int WeaponChannels = 7; // Position x, y, z; rotation x, y, z, w. No speed.
+
+    private static Quantized QuantizeSamples(Recording.WeaponSample[] samples)
+    {
+        var q = new Quantized(samples.Length);
+        Quaternion previous = Quaternion.Identity;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            q.Values[0][i] = (int)MathF.Round(samples[i].Position.X);
+            q.Values[1][i] = (int)MathF.Round(samples[i].Position.Y);
+            q.Values[2][i] = (int)MathF.Round(samples[i].Position.Z);
+            Quaternion rotation = samples[i].Rotation;
+            if (i > 0 && Quaternion.Dot(rotation, previous) < 0f) rotation = -rotation;
+            previous = rotation;
+            q.Values[3][i] = (int)MathF.Round(rotation.X * RotationScale);
+            q.Values[4][i] = (int)MathF.Round(rotation.Y * RotationScale);
+            q.Values[5][i] = (int)MathF.Round(rotation.Z * RotationScale);
+            q.Values[6][i] = (int)MathF.Round(rotation.W * RotationScale);
+        }
+        return q;
     }
 
     /// <summary>The quantized values of one vehicle on every frame, by channel.</summary>
@@ -351,6 +431,8 @@ public static class Compact
             events[i] = new Recording.VehicleEvent(time / 1000f, (Recording.EventKind)r.UInt(), r.Int(), r.Int(), r.Text());
         }
 
+        (Recording.WeaponTrack[] weapons, Recording.WeaponSample[] weaponSamples) = ReadWeapons(r);
+
         return new Recording
         {
             ReferenceLatitude = latitude,
@@ -363,7 +445,53 @@ public static class Compact
             Bullets = bullets,
             Hits = hits,
             Events = events,
+            Weapons = weapons,
+            WeaponSamples = weaponSamples,
         };
+    }
+
+    /// <summary>Missiles and bombs. A guided weapon's samples are rebuilt on all its sample times, the same way as a vehicle's frames.</summary>
+    private static (Recording.WeaponTrack[], Recording.WeaponSample[]) ReadWeapons(BitReader r)
+    {
+        var tracks = new Recording.WeaponTrack[r.UInt()];
+        var samples = new List<Recording.WeaponSample>();
+        for (int t = 0; t < tracks.Length; t++)
+        {
+            var kind = (Recording.WeaponKind)r.UInt();
+            int launcher = r.Int();
+            string name = r.Text();
+            int start = r.Int();
+            int end = start + r.UInt();
+            bool exploded = r.UInt() != 0;
+            var endPosition = new Vector3(r.Int(), r.Int(), r.Int());
+
+            if (kind == Recording.WeaponKind.Bomb)
+            {
+                float releaseTime = r.Int() / 100f;
+                var releasePosition = new Vector3(r.Int(), r.Int(), r.Int());
+                var releaseVelocity = new Vector3(r.Int(), r.Int(), r.Int()) / 10f;
+                float drag = r.UInt() / DragScale, step = r.UInt() / StepScale;
+                tracks[t] = new Recording.WeaponTrack(kind, name, launcher, start / 100f, end / 100f, exploded, endPosition, releaseTime, releasePosition, releaseVelocity, drag, step);
+                continue;
+            }
+
+            tracks[t] = new Recording.WeaponTrack(kind, name, launcher, start / 100f, end / 100f, exploded, endPosition, 0f, Vector3.Zero, Vector3.Zero, 0f, 0f);
+            int count = r.UInt();
+            int[] times = r.PredictedChannel(count);
+            int keptCount = r.UInt();
+            int[] gaps = r.Channel(keptCount);
+            var kept = new int[keptCount];
+            for (int k = 0; k < keptCount; k++) kept[k] = k == 0 ? gaps[0] : kept[k - 1] + gaps[k] + 1;
+            var channels = new int[WeaponChannels][];
+            for (int c = 0; c < WeaponChannels; c++) channels[c] = r.PredictedChannel(keptCount);
+            if (keptCount == 0) continue;
+
+            Vector3 Position(int k) => new(channels[0][k], channels[1][k], channels[2][k]);
+            Quaternion Rotation(int k) => Quaternion.Normalize(new Quaternion(channels[3][k], channels[4][k], channels[5][k], channels[6][k]));
+            int track = t;
+            Rebuild(kept, times, Position, Rotation, (f, position, rotation) => samples.Add(new Recording.WeaponSample(times[f] / 100f, track, position, rotation)));
+        }
+        return (tracks, samples.OrderBy(x => x.Time).ToArray());
     }
 
     #endregion // DECODING
@@ -419,6 +547,7 @@ public static class Compact
     private static int Cs(float seconds) => (int)MathF.Round(seconds * 100f);
     private static int Mm(float units) => (int)MathF.Round(units * 1000f);
     private static int M(float metres) => (int)MathF.Round(metres);
+    private static int Dm(float metres) => (int)MathF.Round(metres * 10f);
 
     #endregion // UNITS
 

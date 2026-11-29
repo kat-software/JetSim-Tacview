@@ -137,6 +137,74 @@ public class CompactTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Weapons_RoundTrip_WithMissileSamplesThinned()
+    {
+        // A missile at 800 m/s: a second straight, then weaving 25 g turns for 9 s, sampled 10 times a second.
+        var samples = new List<Recording.WeaponSample>();
+        Vector3 position = new(0f, 3000f, 0f), heading = Vector3.UnitZ;
+        const float speed = 800f, dt = 0.01f;
+        for (int step = 0; step <= 1000; step++)
+        {
+            float time = 5f + step * dt;
+            if (step % 10 == 0)
+                samples.Add(new Recording.WeaponSample(time, 0, position, Weapons.LookRotation(heading, Vector3.UnitY)));
+            float turn = step < 100 ? 0f : 25f * 9.81f / speed * MathF.Sign(MathF.Sin(step * dt * 1.5f));
+            heading = Vector3.Normalize(Vector3.Transform(heading, Quaternion.CreateFromAxisAngle(Vector3.UnitY, turn * dt)));
+            position += heading * speed * dt;
+        }
+
+        Recording recording = Dogfight(jets: 1, seconds: 30, seed: 7);
+        recording = new Recording
+        {
+            ReferenceLatitude = recording.ReferenceLatitude, ReferenceLongitude = recording.ReferenceLongitude, SeaLevel = recording.SeaLevel,
+            StartUtc = recording.StartUtc, Gravity = recording.Gravity, Vehicles = recording.Vehicles, Frames = recording.Frames,
+            Bullets = [], Hits = [], Events = [],
+            Weapons =
+            [
+                new Recording.WeaponTrack(Recording.WeaponKind.Guided, "AIM-120", 0, 5f, 15f, true, position, 0f, Vector3.Zero, Vector3.Zero, 0f, 0f),
+                new Recording.WeaponTrack(Recording.WeaponKind.Bomb, "Mk-82", 0, 20f, 28.4f, true, new Vector3(1900f, 0f, 30f),
+                    20.02f, new Vector3(100f, 2500f, 30f), new Vector3(240.3f, -1.2f, 0f), 0.1f, 1f / 90f),
+            ],
+            WeaponSamples = samples.ToArray(),
+        };
+
+        byte[] withWeapons = Compact.Encode(recording);
+        byte[] without = Compact.Encode(new Recording
+        {
+            ReferenceLatitude = recording.ReferenceLatitude, ReferenceLongitude = recording.ReferenceLongitude, SeaLevel = recording.SeaLevel,
+            StartUtc = recording.StartUtc, Gravity = recording.Gravity, Vehicles = recording.Vehicles, Frames = recording.Frames,
+            Bullets = [], Hits = [], Events = [],
+        });
+        Recording decoded = Compact.Decode(withWeapons);
+        output.WriteLine($"A 10 s missile ({samples.Count} samples) and a bomb add {withWeapons.Length - without.Length} bytes.");
+
+        Assert.Equal(2, decoded.Weapons.Length);
+        Recording.WeaponTrack missile = decoded.Weapons[0], bomb = decoded.Weapons[1];
+        Assert.Equal("AIM-120", missile.Name);
+        Assert.Equal(5f, missile.Start, 2);
+        Assert.Equal(15f, missile.End, 2);
+        Assert.True(missile.Exploded);
+        Recording.WeaponSample[] back = decoded.WeaponSamples.Where(x => x.Track == 0).ToArray();
+        Assert.Equal(samples.Count, back.Length);
+        float worstPosition = 0f, worstRotation = 0f;
+        for (int i = 0; i < samples.Count; i++)
+        {
+            worstPosition = Math.Max(worstPosition, Vector3.Distance(samples[i].Position, back[i].Position));
+            float dot = Math.Min(1f, MathF.Abs(Quaternion.Dot(samples[i].Rotation, back[i].Rotation)));
+            worstRotation = Math.Max(worstRotation, 2f * MathF.Acos(dot) * 180f / MathF.PI);
+        }
+        output.WriteLine($"Missile worst error: {worstPosition:F2} m, {worstRotation:F2} deg.");
+        Assert.True(worstPosition <= _POSITION_LIMIT, $"{worstPosition:F2} m");
+        Assert.True(worstRotation <= _ROTATION_LIMIT, $"{worstRotation:F2} deg");
+
+        Assert.Equal(Recording.WeaponKind.Bomb, bomb.Kind);
+        Assert.Equal(20.02f, bomb.ReleaseTime, 2);
+        Assert.True(Vector3.Distance(bomb.ReleaseVelocity, new Vector3(240.3f, -1.2f, 0f)) < 0.06f);
+        Assert.Equal(0.1f, bomb.Drag, 5);
+        Assert.Equal(1f / 90f, bomb.FixedStep, 6);
+    }
+
+    [Fact]
     public void Repeats_AreDropped_AndOnlyRepeats()
     {
         Recording.Bullet Bullet(float sample, float spawn, uint id) => new(sample, spawn, spawn + 2f, id, Vector3.Zero, Vector3.UnitZ * 1000f, 1f);

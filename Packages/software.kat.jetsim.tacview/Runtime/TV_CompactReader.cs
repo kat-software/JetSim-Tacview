@@ -36,6 +36,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int[] _kept = new int[0];
         private int _keptCount;
         private int[] _times = new int[0];
+        private int _weaponIndex = -1; // The next weapon to read, or -1 before the weapons.
+        private const int _WEAPON_CHANNELS = 7;
+        private const int _WEAPON_BOMB = 1;
+        private const float _DRAG_SCALE = 100000f;
+        private const float _STEP_SCALE = 1000000f;
 
         // Decoding runs in slices over several frames. This is where it's got to.
         private const float _STEP_MILLISECONDS = 2f;
@@ -84,6 +89,28 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float[] _hitTimes = new float[0];
         private Vector3[] _hitPositions = new Vector3[0];
         private float[] _hitRadii = new float[0];
+
+        // Missiles and bombs, one track per flight. A guided weapon's samples are grouped by track, from its sample start.
+        private int _trackCount;
+        private int[] _trackKinds = new int[0];
+        private string[] _trackNames = new string[0];
+        private int[] _trackLaunchers = new int[0];
+        private float[] _trackStarts = new float[0];
+        private float[] _trackEnds = new float[0];
+        private bool[] _trackExploded = new bool[0];
+        private Vector3[] _trackEndPositions = new Vector3[0];
+        private float[] _trackReleaseTimes = new float[0];
+        private Vector3[] _trackReleasePositions = new Vector3[0];
+        private Vector3[] _trackReleaseVelocities = new Vector3[0];
+        private float[] _trackDrags = new float[0];
+        private float[] _trackFixedSteps = new float[0];
+        private int[] _trackSampleStarts = new int[0];
+        private int[] _trackSampleCounts = new int[0];
+        private int _weaponSampleCount;
+        private float[] _weaponSampleTimes = new float[0];
+        private int[] _weaponSampleTracks = new int[0];
+        private Vector3[] _weaponSamplePositions = new Vector3[0];
+        private Quaternion[] _weaponSampleRotations = new Quaternion[0];
 
         private int _eventCount;
         private float[] _eventTimes = new float[0];
@@ -216,6 +243,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _speeds = new float[frameCount * n];
             _vehicle = 0;
             _segment = -1;
+            _weaponIndex = -1;
+            _trackCount = 0;
             _decoding = true;
             return true;
         }
@@ -240,12 +269,164 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (budgeted && _watch.Elapsed.TotalMilliseconds > _STEP_MILLISECONDS) return false;
             }
 
-            ReadBullets();
-            ReadHits();
-            ReadEvents();
+            if (_weaponIndex < 0)
+            {
+                ReadBullets();
+                ReadHits();
+                ReadEvents();
+                BeginWeapons();
+                if (budgeted && _watch.Elapsed.TotalMilliseconds > _STEP_MILLISECONDS && !_failed) return false;
+            }
+
+            while (_weaponIndex < _trackCount && !_failed)
+            {
+                ReadWeapon(_weaponIndex++);
+                if (budgeted && _watch.Elapsed.TotalMilliseconds > _STEP_MILLISECONDS) return false;
+            }
+
             _decoding = false;
             _hasRecording = !_failed;
             return true;
+        }
+
+        private void BeginWeapons()
+        {
+            int count = UInt();
+            if (_failed || count > _data.Length)
+            {
+                _failed = true;
+                return;
+            }
+            _trackCount = count;
+            _trackKinds = new int[count];
+            _trackNames = new string[count];
+            _trackLaunchers = new int[count];
+            _trackStarts = new float[count];
+            _trackEnds = new float[count];
+            _trackExploded = new bool[count];
+            _trackEndPositions = new Vector3[count];
+            _trackReleaseTimes = new float[count];
+            _trackReleasePositions = new Vector3[count];
+            _trackReleaseVelocities = new Vector3[count];
+            _trackDrags = new float[count];
+            _trackFixedSteps = new float[count];
+            _trackSampleStarts = new int[count];
+            _trackSampleCounts = new int[count];
+            _weaponSampleCount = 0;
+            _weaponIndex = 0;
+        }
+
+        /// <summary>One weapon: a bomb's release, or a guided one's samples rebuilt on all its sample times, as Compact.ReadWeapons does.</summary>
+        private void ReadWeapon(int t)
+        {
+            int kind = UInt();
+            _trackKinds[t] = kind;
+            _trackLaunchers[t] = Int();
+            _trackNames[t] = Text();
+            int start = Int();
+            _trackStarts[t] = start / 100f;
+            _trackEnds[t] = (start + UInt()) / 100f;
+            _trackExploded[t] = UInt() != 0;
+            _trackEndPositions[t] = new Vector3(Int(), Int(), Int());
+            _trackSampleStarts[t] = _weaponSampleCount;
+            _trackSampleCounts[t] = 0;
+
+            if (kind == _WEAPON_BOMB)
+            {
+                _trackReleaseTimes[t] = Int() / 100f;
+                _trackReleasePositions[t] = new Vector3(Int(), Int(), Int());
+                _trackReleaseVelocities[t] = new Vector3(Int(), Int(), Int()) / 10f;
+                _trackDrags[t] = UInt() / _DRAG_SCALE;
+                _trackFixedSteps[t] = UInt() / _STEP_SCALE;
+                return;
+            }
+
+            int count = UInt();
+            if (_failed || count > 8 * _data.Length)
+            {
+                _failed = true;
+                return;
+            }
+            if (_times.Length < count)
+            {
+                _times = new int[count];
+                _kept = new int[count];
+                _channels = new int[_CHANNELS][];
+                for (int c = 0; c < _CHANNELS; c++) _channels[c] = new int[count];
+            }
+            PredictedChannel(_times, count);
+            int keptCount = UInt();
+            if (_failed || keptCount > count)
+            {
+                _failed = true;
+                return;
+            }
+            Channel(_kept, keptCount);
+            for (int k = 1; k < keptCount; k++) _kept[k] += _kept[k - 1] + 1;
+            for (int c = 0; c < _WEAPON_CHANNELS; c++) PredictedChannel(_channels[c], keptCount);
+            if (_failed || keptCount == 0) return;
+            if (_kept[keptCount - 1] >= count)
+            {
+                _failed = true;
+                return;
+            }
+
+            GrowWeaponSamples(_weaponSampleCount + count);
+            int first = _weaponSampleCount;
+            int last = keptCount - 1;
+            for (int f = 0; f <= _kept[0]; f++) SetSample(first + f, t, _times[f], KeptPosition(0), KeptRotation(0));
+            for (int k = 0; k < last; k++)
+            {
+                int before = k > 0 ? k - 1 : 0;
+                int after = k + 2 < last ? k + 2 : last;
+                int f0 = _kept[k];
+                int f1 = _kept[k + 1];
+                int t0 = _times[f0];
+                int t1 = _times[f1];
+                float length = t1 - t0;
+                Vector3 p0 = KeptPosition(k);
+                Vector3 p1 = KeptPosition(k + 1);
+                Vector3 m0 = Tangent(KeptPosition(before), p1, _times[_kept[before]], t1, length);
+                Vector3 m1 = Tangent(p0, KeptPosition(after), t0, _times[_kept[after]], length);
+                Quaternion q0 = KeptRotation(k);
+                Quaternion q1 = KeptRotation(k + 1);
+                for (int f = f0 + 1; f < f1; f++)
+                {
+                    float s = length > 0f ? (_times[f] - t0) / length : 0f;
+                    SetSample(first + f, t, _times[f], Hermite(p0, p1, m0, m1, s), Quaternion.Slerp(q0, q1, s));
+                }
+                SetSample(first + f1, t, _times[f1], p1, q1);
+            }
+            for (int f = _kept[last] + 1; f < count; f++) SetSample(first + f, t, _times[f], KeptPosition(last), KeptRotation(last));
+
+            _weaponSampleCount += count;
+            _trackSampleCounts[t] = count;
+        }
+
+        private void SetSample(int i, int track, int time, Vector3 position, Quaternion rotation)
+        {
+            _weaponSampleTimes[i] = time / 100f;
+            _weaponSampleTracks[i] = track;
+            _weaponSamplePositions[i] = position;
+            _weaponSampleRotations[i] = rotation;
+        }
+
+        private void GrowWeaponSamples(int needed)
+        {
+            if (_weaponSampleTimes.Length >= needed) return;
+            int capacity = Mathf.Max(needed, _weaponSampleTimes.Length * 2);
+            var times = new float[capacity];
+            var tracks = new int[capacity];
+            var positions = new Vector3[capacity];
+            var rotations = new Quaternion[capacity];
+            System.Array.Copy(_weaponSampleTimes, times, _weaponSampleCount);
+            System.Array.Copy(_weaponSampleTracks, tracks, _weaponSampleCount);
+            System.Array.Copy(_weaponSamplePositions, positions, _weaponSampleCount);
+            System.Array.Copy(_weaponSampleRotations, rotations, _weaponSampleCount);
+            _weaponSampleTimes = times;
+            _weaponSampleTracks = tracks;
+            _weaponSamplePositions = positions;
+            _weaponSampleRotations = rotations;
         }
 
         /// <summary>Reads one vehicle's kept frames and their values, and fills the frames before the first kept one.</summary>
@@ -558,6 +739,27 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public int[] EventVehicles => _eventVehicles;
         public int[] EventOthers => _eventOthers;
         public string[] EventTexts => _eventTexts;
+        public int TrackCount => _trackCount;
+        public int[] TrackKinds => _trackKinds;
+        public string[] TrackNames => _trackNames;
+        public int[] TrackLaunchers => _trackLaunchers;
+        public float[] TrackStarts => _trackStarts;
+        public float[] TrackEnds => _trackEnds;
+        public bool[] TrackExploded => _trackExploded;
+        public Vector3[] TrackEndPositions => _trackEndPositions;
+        public float[] TrackReleaseTimes => _trackReleaseTimes;
+        public Vector3[] TrackReleasePositions => _trackReleasePositions;
+        public Vector3[] TrackReleaseVelocities => _trackReleaseVelocities;
+        public float[] TrackDrags => _trackDrags;
+        public float[] TrackFixedSteps => _trackFixedSteps;
+        /// <summary>Where each guided track's samples start in the sample arrays, and how many it has.</summary>
+        public int[] TrackSampleStarts => _trackSampleStarts;
+        public int[] TrackSampleCounts => _trackSampleCounts;
+        public int WeaponSampleCount => _weaponSampleCount;
+        public float[] WeaponSampleTimes => _weaponSampleTimes;
+        public int[] WeaponSampleTracks => _weaponSampleTracks;
+        public Vector3[] WeaponSamplePositions => _weaponSamplePositions;
+        public Quaternion[] WeaponSampleRotations => _weaponSampleRotations;
 
         #endregion // READING
     }
