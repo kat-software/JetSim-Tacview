@@ -6,12 +6,21 @@ using VRRefAssist;
 
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
+    /// <summary>How the compact format codes its values. The header says which, so a reader handles both.</summary>
+    public enum TV_CompactCoder
+    {
+        /// <summary>The smallest. The default.</summary>
+        Range = 0,
+        /// <summary>About 8% bigger, and about twice as fast to decode.</summary>
+        Huffman = 1,
+    }
+
     /// <summary>
-    /// Writes the recorder's last recording in the compact format, for sharing, saving and exporting.
+    /// Writes the recorder's last recording in the compact format, version 3, for sharing, saving and exporting.
     /// </summary>
     /// <remarks>
-    /// Follows the converter's Compact class, the reference implementation, step for step. See Docs/Playback.md,
-    /// "Compact format", for the layout.
+    /// Follows the converter's Compact and CompactCoding classes, the reference implementation, value for value. See
+    /// Docs/Playback.md, "Compact format", for the layout.
     /// </remarks>
     [Singleton]
     [AddComponentMenu("/")]
@@ -25,18 +34,69 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #endregion // VRRefAssist
 
+        #region PUBLIC FIELDS
+
+        [Tooltip("Range is the smallest. Huffman is about 8% bigger and decodes about twice as fast.")]
+        [SerializeField] private TV_CompactCoder coder;
+
+        #endregion // PUBLIC FIELDS
+
         #region PRIVATE FIELDS
 
-        private const int _VERSION = 2;
+        private const int _VERSION = 3;
         private const float _POSITION_TOLERANCE = 2f; // Metres.
         private const float _ROTATION_TOLERANCE = 2f; // Degrees.
         private const int _MAX_GAP = 32;
-        private const float _ROTATION_SCALE = 256f;
-        private const int _BLOCK = 16;
-        private const int _WIDTH_BITS = 6;
-        private const int _CHANNELS = 8; // Position x, y, z; rotation x, y, z, w; speed.
         private const int _MAX_PASSES = 16;
         private const float _REPEAT_WINDOW = 2f; // Seconds back to look for a bullet found twice.
+        private const int _STEPS = 512; // Rotation steps per turn.
+        private const float _DEGREES_PER_STEP = 360f / _STEPS;
+        private const float _STEPS_PER_DEGREE = _STEPS / 360f;
+        private const float _SPEED_UNIT = 2f;
+        private const float _BULLET_POSITION_UNIT = 2f;
+        private const float _BULLET_VELOCITY_UNIT = 4f;
+        private const float _HIT_POSITION_UNIT = 4f;
+        private const float _HIT_TIME_STEPS = 20f;
+        private const int _CHANNELS = 7; // Position x, y, z; yaw, pitch, roll; speed.
+        private const int _WEAPON_CHANNELS = 6; // No speed.
+        private const int _WEAPON_BOMB = 1;
+        private const float _DRAG_SCALE = 100000f; // Drag in hundred-thousandths.
+        private const float _STEP_SCALE = 1000000f; // The fixed timestep in microseconds.
+
+        // Contexts, as CompactCoding numbers them.
+        private const int _COUNT = 0;
+        private const int _FRAME_TIME = 1;
+        private const int _KEPT_GAP = 2;
+        private const int _YAW = 3;
+        private const int _SPEED = 6;
+        private const int _POSITION_X = 7;
+        private const int _BULLET_SAMPLE = 10;
+        private const int _BULLET_AGE = 11;
+        private const int _BULLET_LIFE = 12;
+        private const int _BULLET_X = 13;
+        private const int _BULLET_VELOCITY_X = 16;
+        private const int _BULLET_GRAVITY = 19;
+        private const int _HIT_TIME = 20;
+        private const int _HIT_X = 21;
+        private const int _HIT_RADIUS = 24;
+        private const int _EVENT_TIME = 25;
+        private const int _EVENT_KIND = 26;
+        private const int _EVENT_VEHICLE = 27;
+        private const int _EVENT_OTHER = 28;
+        private const int _TEXT = 29;
+        private const int _WEAPON_FIELD = 30;
+        private const int _WEAPON_TIME = 31;
+        private const int _WEAPON_GAP = 32;
+        private const int _WEAPON_YAW = 33;
+        private const int _WEAPON_X = 36;
+        private const int _CONTEXTS = 39;
+
+        // The range coder, as CompactCoding.RangeCode.
+        private const int _ADAPTIVE_BITS = 2;
+        private const uint _TOP = 16777216u;
+        private const uint _FREQUENCY_STEP = 24u;
+        private const uint _FREQUENCY_LIMIT = 65536u;
+        private const int _MAX_CODE = 15;
 
         // Event kinds, as TV_Recorder stores them.
         private const int _EVENT_PILOT = 0;
@@ -45,35 +105,79 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _EVENT_RETURNED = 5;
         private const int _EVENT_RESPAWNED = 6;
 
+        /// <summary>A quarter of a sine wave in 1/16384 units, for steps 0 to 128, the same as CompactCoding's.</summary>
+        private readonly int[] _quarterSine =
+        {
+            0, 201, 402, 603, 804, 1005, 1205, 1406, 1606, 1806, 2006, 2205, 2404, 2603, 2801, 2999, 3196, 3393, 3590, 3786, 3981, 4176,
+            4370, 4563, 4756, 4948, 5139, 5330, 5520, 5708, 5897, 6084, 6270, 6455, 6639, 6823, 7005, 7186, 7366, 7545, 7723, 7900, 8076,
+            8250, 8423, 8595, 8765, 8935, 9102, 9269, 9434, 9598, 9760, 9921, 10080, 10238, 10394, 10549, 10702, 10853, 11003, 11151, 11297,
+            11442, 11585, 11727, 11866, 12004, 12140, 12274, 12406, 12537, 12665, 12792, 12916, 13039, 13160, 13279, 13395, 13510, 13623,
+            13733, 13842, 13949, 14053, 14155, 14256, 14354, 14449, 14543, 14635, 14724, 14811, 14896, 14978, 15059, 15137, 15213, 15286,
+            15357, 15426, 15493, 15557, 15619, 15679, 15736, 15791, 15843, 15893, 15941, 15986, 16029, 16069, 16107, 16143, 16176, 16207,
+            16235, 16261, 16284, 16305, 16324, 16340, 16353, 16364, 16373, 16379, 16383, 16384,
+        };
+
+        // The output: the header in plain bits, then the coded values.
         private byte[] _buffer = new byte[0];
         private int _length;
         private ulong _bits;
         private int _bitCount;
 
-        // One vehicle's quantized values on every frame, by channel, and the frames it keeps.
-        private int[][] _values = new int[0][];
+        // Every value in the order a reader reads them, with its context, coded once they're all in.
+        private int[] _valueData = new int[0];
+        private byte[] _valueContexts = new byte[0];
+        private int _valueCount;
+        private bool _huffman;
+
+        // The range coder's state, per context: bit length frequencies and their totals, then the adaptive bits.
+        private ulong _low;
+        private uint _range;
+        private int _cache;
+        private int _cacheSize;
+        private uint[] _frequencies = new uint[0];
+        private uint[] _totals = new uint[0];
+        private uint[] _probs = new uint[0];
+
+        // Huffman: bit length counts per context, then each length's code, bits reversed to write lowest first, and length.
+        private int[] _histogram = new int[0];
+        private int[] _codes = new int[0];
+        private int[] _codeLengths = new int[0];
+
+        // One track's quantized values on every frame, by channel: position x, y, z, yaw, pitch, roll, speed. Positions and
+        // rotations as a reader rebuilds them, for the tolerance checks. Then its kept frames, their values, and how far the
+        // nose moves into each.
+        private int[][] _track = new int[0][];
+        private Vector3[] _trackPositions = new Vector3[0];
+        private Quaternion[] _trackRotations = new Quaternion[0];
         private bool[] _keep = new bool[0];
         private int[] _kept = new int[0];
         private int _keptCount;
+        private int[] _keptTimes = new int[0];
+        private int[][] _keptValues = new int[0][];
+        private int[][] _noseSteps = new int[0][];
         private int[] _times = new int[0];
-        private int[] _scratch = new int[0];
         private int _startCount;
+
+        // Bullets and hits by field, before they're written.
+        private int[][] _fields = new int[0][];
+        private int[] _order = new int[0];
+        private int _bulletCount;
 
         // Encoding runs in slices over several frames. This is where it's got to.
         private const float _STEP_MILLISECONDS = 2f;
         private const int _QUANTIZE_CHUNK = 256;
+        private const int _CODE_CHUNK = 512;
         private const int _PHASE_IDLE = 0;
         private const int _PHASE_VEHICLES = 1;
-        private const int _PHASE_REST = 2;
-        private const int _PHASE_WEAPONS = 3;
-        private const int _WEAPON_CHANNELS = 7; // Position x, y, z; rotation x, y, z, w. No speed.
-        private const int _WEAPON_BOMB = 1;
-        private const float _DRAG_SCALE = 100000f; // Drag in hundred-thousandths.
-        private const float _STEP_SCALE = 1000000f; // The fixed timestep in microseconds.
+        private const int _PHASE_BULLETS = 2;
+        private const int _PHASE_REST = 3;
+        private const int _PHASE_WEAPONS = 4;
+        private const int _PHASE_CODE = 5;
         private const int _STAGE_QUANTIZE = 0;
         private const int _STAGE_GREEDY = 1;
         private const int _STAGE_VERIFY = 2;
         private const int _STAGE_WRITE = 3;
+        private const int _LAST_PART = 7; // Writing a track: the gaps, then yaw, pitch, roll, speed, nose steps, x, y, z.
 
         private System.Diagnostics.Stopwatch _watch;
         private int _phase;
@@ -82,7 +186,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _cursor;
         private int _pass;
         private bool _added;
-        private Quaternion _previous;
         private int _first;
         private int _frameCount;
         private int _count; // How many frames or samples the current series has.
@@ -228,6 +331,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return _encoded;
         }
 
+        /// <summary>How the next encodings code their values.</summary>
+        [JetBrains.Annotations.PublicAPI]
+        public TV_CompactCoder Coder
+        {
+            get => coder;
+            set => coder = value;
+        }
+
         /// <summary>Reads what's being encoded into the source fields: the recorder's last recording, or the reader's.</summary>
         private void LoadSource(TV_CompactReader reader)
         {
@@ -334,9 +445,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             get
             {
                 if (_phase == _PHASE_IDLE) return 1f;
-                if (_phase == _PHASE_REST || _phase == _PHASE_WEAPONS) return 0.98f; // Weapons are a small part.
+                if (_phase == _PHASE_CODE) return 0.8f + 0.2f * (_valueCount > 0 ? (float)_cursor / _valueCount : 1f);
+                if (_phase != _PHASE_VEHICLES) return 0.8f; // Bullets and weapons are a small part.
                 int vehicles = _srcVehicleCount;
-                if (vehicles == 0) return 1f;
+                if (vehicles == 0) return 0.8f;
 
                 // Within a vehicle: quantizing about a tenth, picking frames about half, checking them most of the rest.
                 float count = _frameCount > 0 ? _frameCount : 1f;
@@ -344,8 +456,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (_stage == _STAGE_QUANTIZE) within = 0.1f * _cursor / count;
                 else if (_stage == _STAGE_GREEDY) within = 0.1f + 0.5f * _cursor / count;
                 else if (_stage == _STAGE_VERIFY) within = 0.6f + 0.3f * (_keptCount > 1 ? (float)_cursor / (_keptCount - 1) : 1f);
-                else within = 0.9f + 0.1f * (_cursor + 1) / (_CHANNELS + 1);
-                return Mathf.Clamp01((_vehicle + within) / vehicles);
+                else within = 0.9f + 0.1f * (_cursor + 1) / (_LAST_PART + 2);
+                return 0.8f * Mathf.Clamp01((_vehicle + within) / vehicles);
             }
         }
 
@@ -367,21 +479,28 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _shift = allFrames > 0 ? frameTimes[first] : 0f;
             _end = allFrames > 0 ? frameTimes[last] : 0f;
             _frameCount = allFrames > 0 ? last - first + 1 : 0;
+            _huffman = (int)coder == (int)TV_CompactCoder.Huffman;
 
             _length = 0;
             _bits = 0;
             _bitCount = 0;
+            _valueCount = 0;
             if (_buffer.Length < 1024) _buffer = new byte[1024];
+            if (_valueData.Length < 4096)
+            {
+                _valueData = new int[4096];
+                _valueContexts = new byte[4096];
+            }
             Allocate(_frameCount);
             if (_watch == null) _watch = new System.Diagnostics.Stopwatch();
 
-            // "JSTC"
+            // The header, in plain bits, so a list of saved recordings can read it without decoding. "JSTC" first.
             Bits(74u, 8);
             Bits(83u, 8);
             Bits(84u, 8);
             Bits(67u, 8);
             UInt(_VERSION);
-
+            UInt(_huffman ? 1 : 0);
             Int((int)Math.Round(_srcReferenceLatitude * 1e7));
             Int((int)Math.Round(_srcReferenceLongitude * 1e7));
             Int((int)Math.Round(_srcSeaLevel * 1000.0));
@@ -390,7 +509,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             long startSeconds = startMs / 1000;
             UInt((int)startSeconds);
             UInt((int)(startMs - startSeconds * 1000)); // Udon has no long remainder.
-            UInt(Cs(_end - _shift)); // The length, so a saved recording can be listed without decoding it.
+            UInt(_frameCount > 0 ? Cs(_end - _shift) : 0);
             Vector3 gravity = _srcGravity;
             Int(Mm(gravity.x));
             Int(Mm(gravity.y));
@@ -410,60 +529,52 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Text(callsigns[v]);
                 Text(PilotAt(v, _shift));
             }
+            // The coded values start on a whole byte.
+            if (_bitCount > 0) Push((byte)(_bits & 0xFF));
+            _bits = 0;
+            _bitCount = 0;
 
-            // Frame times in hundredths of a second, as in Compact.
-            for (int f = 0; f < _frameCount; f++) _times[f] = Cs(frameTimes[first + f] - _shift);
-            UInt(_frameCount);
-            PredictedChannel(_times, _frameCount);
+            // Frame times in hundredths of a second, on a straight line through the two before.
+            int frameCount = _frameCount;
+            int[] times = _times;
+            for (int f = 0; f < frameCount; f++) times[f] = Cs(frameTimes[first + f] - _shift);
+            Write(_COUNT, frameCount);
+            for (int f = 0; f < frameCount; f++) Write(_FRAME_TIME, times[f] - Linear(times, f));
 
-            _phase = n > 0 ? _PHASE_VEHICLES : _PHASE_REST;
-            _count = _frameCount;
+            _phase = n > 0 ? _PHASE_VEHICLES : _PHASE_BULLETS;
+            _count = frameCount;
             _seriesIsWeapon = false;
             _vehicle = 0;
             _stage = _STAGE_QUANTIZE;
-            _cursor = 0;
+            _cursor = n > 0 ? 0 : -1;
         }
 
         /// <summary>Does the next pieces of work. Budgeted, it stops after about 2 ms. Returns true when it's all done.</summary>
         private bool Step(bool budgeted)
         {
             _watch.Restart();
-            while (_phase == _PHASE_VEHICLES)
+            while (_phase != _PHASE_IDLE)
             {
-                StepVehicle();
-                if (budgeted && _watch.Elapsed.TotalMilliseconds > _STEP_MILLISECONDS) return false;
-            }
-
-            if (_phase == _PHASE_REST)
-            {
-                if (_sourceReader)
+                if (_phase == _PHASE_VEHICLES || _phase == _PHASE_WEAPONS) StepVehicle();
+                else if (_phase == _PHASE_BULLETS) StepBullets();
+                else if (_phase == _PHASE_REST)
                 {
-                    WriteDecodedBullets(_shift, _end);
-                    WriteDecodedHits(_shift, _end);
+                    if (_sourceReader) WriteDecodedHits(_shift, _end);
+                    else WriteHits(recorder_Singleton.BulletSources, _shift, _end);
+                    WriteEvents(_shift, _end);
+                    BeginWeapons();
                 }
-                else
-                {
-                    TV_BulletSource[] sources = recorder_Singleton.BulletSources;
-                    WriteBullets(sources, _shift, _end);
-                    WriteHits(sources, _shift, _end);
-                }
-                WriteEvents(_shift, _end);
-                BeginWeapons();
-                if (budgeted && _watch.Elapsed.TotalMilliseconds > _STEP_MILLISECONDS) return false;
+                else StepCode();
+                // Done beats out of time, or Update would find it idle and never send the event.
+                if (budgeted && _phase != _PHASE_IDLE && _watch.Elapsed.TotalMilliseconds > _STEP_MILLISECONDS) return false;
             }
-
-            while (_phase == _PHASE_WEAPONS)
-            {
-                StepVehicle();
-                if (budgeted && _watch.Elapsed.TotalMilliseconds > _STEP_MILLISECONDS) return false;
-            }
-
-            if (_bitCount > 0) Push((byte)(_bits & 0xFF));
-            _phase = _PHASE_IDLE;
             return true;
         }
 
-        /// <summary>One piece of the current vehicle: a chunk of frames to quantize, one kept frame to pick, one segment to check, or one channel to write.</summary>
+        /// <summary>
+        /// One piece of the current vehicle or weapon: a chunk of frames to quantize, one kept frame to pick, one segment to
+        /// check, or one field to write.
+        /// </summary>
         private void StepVehicle()
         {
             int count = _count;
@@ -551,21 +662,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return;
             }
 
-            // Writing: the kept frames first, then one channel of values at a time.
-            if (_cursor < 0)
-            {
-                UInt(_keptCount);
-                for (int k = 0; k < _keptCount; k++) _scratch[k] = k == 0 ? _kept[0] : _kept[k] - _kept[k - 1] - 1;
-                Channel(_scratch, _keptCount);
-            }
-            else
-            {
-                int[] channel = _values[_cursor];
-                for (int k = 0; k < _keptCount; k++) _scratch[k] = channel[_kept[k]];
-                PredictedChannel(_scratch, _keptCount);
-            }
+            WriteTrackPart(_cursor);
             _cursor++;
-            if (_cursor < (_seriesIsWeapon ? _WEAPON_CHANNELS : _CHANNELS)) return;
+            if (_cursor <= _LAST_PART) return;
 
             if (_seriesIsWeapon)
             {
@@ -576,7 +675,101 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _vehicle++;
             _stage = _STAGE_QUANTIZE;
             _cursor = 0;
-            if (_vehicle == _srcVehicleCount) _phase = _PHASE_REST;
+            if (_vehicle < _srcVehicleCount) return;
+            _phase = _PHASE_BULLETS;
+            _cursor = -1;
+        }
+
+        /// <summary>
+        /// One part of the current track's kept frames, as Compact.WriteTrack writes them: the count and gaps, then yaw,
+        /// pitch and roll by time, then speed by time, then positions along the nose, or by time without a speed.
+        /// </summary>
+        private void WriteTrackPart(int part)
+        {
+            bool weapon = _seriesIsWeapon;
+            int k = _keptCount;
+            int[] kept = _kept;
+            int[] keptTimes = _keptTimes;
+            if (part < 0)
+            {
+                Write(_COUNT, k);
+                int gapContext = weapon ? _WEAPON_GAP : _KEPT_GAP;
+                int[] times = _times;
+                for (int i = 0; i < k; i++)
+                {
+                    Write(gapContext, i == 0 ? kept[0] : kept[i] - kept[i - 1] - 1);
+                    keptTimes[i] = times[kept[i]];
+                }
+                int channels = weapon ? _WEAPON_CHANNELS : _CHANNELS;
+                for (int c = 0; c < channels; c++)
+                {
+                    int[] from = _track[c];
+                    int[] to = _keptValues[c];
+                    for (int i = 0; i < k; i++) to[i] = from[kept[i]];
+                }
+                return;
+            }
+            if (part <= 2)
+            {
+                int[] values = _keptValues[3 + part];
+                int context = (weapon ? _WEAPON_YAW : _YAW) + part;
+                for (int i = 0; i < k; i++) Write(context, values[i] - ByTime(values, keptTimes, i));
+                return;
+            }
+            if (part == 3)
+            {
+                if (weapon) return;
+                int[] speeds = _keptValues[6];
+                for (int i = 0; i < k; i++) Write(_SPEED, speeds[i] - ByTime(speeds, keptTimes, i));
+                return;
+            }
+            if (part == 4)
+            {
+                if (weapon) return;
+                if (k > 0)
+                {
+                    _noseSteps[0][0] = 0;
+                    _noseSteps[1][0] = 0;
+                    _noseSteps[2][0] = 0;
+                }
+                for (int i = 1; i < k; i++) NoseStep(i);
+                return;
+            }
+
+            int axis = part - 5;
+            int[] positions = _keptValues[axis];
+            if (weapon)
+            {
+                int weaponContext = _WEAPON_X + axis;
+                for (int i = 0; i < k; i++) Write(weaponContext, positions[i] - ByTime(positions, keptTimes, i));
+                return;
+            }
+            int context2 = _POSITION_X + axis;
+            int[] steps = _noseSteps[axis];
+            for (int i = 0; i < k; i++) Write(context2, positions[i] - (i == 0 ? 0 : positions[i - 1] + steps[i]));
+        }
+
+        /// <summary>
+        /// How far the nose moves a vehicle into kept frame i from the one before, along the average of their noses at their
+        /// speeds, in whole metres, as CompactCoding.NoseStep works it out.
+        /// </summary>
+        private void NoseStep(int i)
+        {
+            int[] yaws = _keptValues[3];
+            int[] pitches = _keptValues[4];
+            int[] speeds = _keptValues[6];
+            long c0 = Cosine(pitches[i - 1]);
+            long c1 = Cosine(pitches[i]);
+            long s0 = speeds[i - 1];
+            long s1 = speeds[i];
+            long fx = Sine(yaws[i - 1]) * c0 * s0 + Sine(yaws[i]) * c1 * s1;
+            long fy = -(Sine(pitches[i - 1]) * 16384L * s0) - Sine(pitches[i]) * 16384L * s1;
+            long fz = Cosine(yaws[i - 1]) * c0 * s0 + Cosine(yaws[i]) * c1 * s1;
+            long dt = _keptTimes[i] - _keptTimes[i - 1];
+            const long divisor = 100L * 16384L * 16384L;
+            _noseSteps[0][i] = (int)RoundDiv(fx * dt, divisor);
+            _noseSteps[1][i] = (int)RoundDiv(fy * dt, divisor);
+            _noseSteps[2][i] = (int)RoundDiv(fz * dt, divisor);
         }
 
         /// <summary>The weapons flying at some point in the range, then the first one's start. As in Compact.WriteWeapons.</summary>
@@ -590,7 +783,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int t = 0; t < tracks; t++)
                 if (ends[t] >= _shift && starts[t] <= _end) _weaponTracks[_weaponTrackCount++] = t;
 
-            UInt(_weaponTrackCount);
+            Write(_COUNT, _weaponTrackCount);
             _phase = _PHASE_WEAPONS;
             _seriesIsWeapon = true;
             _weaponIndex = 0;
@@ -598,7 +791,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>
-        /// Writes the next weapon's header. A bomb is done with that, so it goes on to the next. A guided one gets its sample
+        /// Writes the next weapon's fields. A bomb is done with that, so it goes on to the next. A guided one gets its sample
         /// times written, and its samples go through the same stages as a vehicle's frames.
         /// </summary>
         private void StartWeaponTrack()
@@ -607,32 +800,32 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 int t = _weaponTracks[_weaponIndex];
                 int kind = _srcTrackKinds[t];
-                UInt(kind);
-                Int(_srcTrackLaunchers[t]);
-                Text(_srcTrackNames[t]);
+                Write(_WEAPON_FIELD, kind);
+                Write(_WEAPON_FIELD, _srcTrackLaunchers[t]);
                 int start = Cs(_srcTrackStarts[t] - _shift);
-                Int(start);
+                Write(_WEAPON_FIELD, start);
                 int length = Cs(_srcTrackEnds[t] - _shift) - start;
-                UInt(length > 0 ? length : 0);
-                UInt(_srcTrackExploded[t] ? 1 : 0);
+                Write(_WEAPON_FIELD, length > 0 ? length : 0);
+                Write(_WEAPON_FIELD, _srcTrackExploded[t] ? 1 : 0);
                 Vector3 end = _srcTrackEndPositions[t];
-                Int(Mathf.RoundToInt(end.x));
-                Int(Mathf.RoundToInt(end.y));
-                Int(Mathf.RoundToInt(end.z));
+                Write(_WEAPON_FIELD, Mathf.RoundToInt(end.x));
+                Write(_WEAPON_FIELD, Mathf.RoundToInt(end.y));
+                Write(_WEAPON_FIELD, Mathf.RoundToInt(end.z));
+                WriteText(_srcTrackNames[t]);
 
                 if (kind == _WEAPON_BOMB)
                 {
                     Vector3 release = _srcTrackReleasePositions[t];
                     Vector3 velocity = _srcTrackReleaseVelocities[t];
-                    Int(Cs(_srcTrackReleaseTimes[t] - _shift));
-                    Int(Mathf.RoundToInt(release.x));
-                    Int(Mathf.RoundToInt(release.y));
-                    Int(Mathf.RoundToInt(release.z));
-                    Int(Dm(velocity.x));
-                    Int(Dm(velocity.y));
-                    Int(Dm(velocity.z));
-                    UInt(Mathf.RoundToInt(_srcTrackDrags[t] * _DRAG_SCALE));
-                    UInt(Mathf.RoundToInt(_srcTrackFixedSteps[t] * _STEP_SCALE));
+                    Write(_WEAPON_FIELD, Cs(_srcTrackReleaseTimes[t] - _shift));
+                    Write(_WEAPON_FIELD, Mathf.RoundToInt(release.x));
+                    Write(_WEAPON_FIELD, Mathf.RoundToInt(release.y));
+                    Write(_WEAPON_FIELD, Mathf.RoundToInt(release.z));
+                    Write(_WEAPON_FIELD, Dm(velocity.x));
+                    Write(_WEAPON_FIELD, Dm(velocity.y));
+                    Write(_WEAPON_FIELD, Dm(velocity.z));
+                    Write(_WEAPON_FIELD, Mathf.RoundToInt(_srcTrackDrags[t] * _DRAG_SCALE));
+                    Write(_WEAPON_FIELD, Mathf.RoundToInt(_srcTrackFixedSteps[t] * _STEP_SCALE));
                     _weaponIndex++;
                     continue;
                 }
@@ -647,38 +840,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     if (sampleTracks[i] == t) _seriesSamples[n++] = i;
 
                 Allocate(n);
-                for (int f = 0; f < n; f++) _times[f] = Cs(sampleTimes[_seriesSamples[f]] - _shift);
-                UInt(n);
-                PredictedChannel(_times, n);
+                int[] times = _times;
+                for (int f = 0; f < n; f++) times[f] = Cs(sampleTimes[_seriesSamples[f]] - _shift);
+                Write(_COUNT, n);
+                for (int f = 0; f < n; f++) Write(_WEAPON_TIME, times[f] - Linear(times, f));
                 _count = n;
                 _stage = _STAGE_QUANTIZE;
                 _cursor = 0;
                 return;
             }
-            _phase = _PHASE_IDLE; // Step finishes the bytes.
-        }
-
-        /// <summary>Quantizes a guided weapon's samples, like Quantize does a vehicle's frames.</summary>
-        private void QuantizeWeapon(int from, int to)
-        {
-            Vector3[] positions = _srcWeaponSamplePositions;
-            Quaternion[] rotations = _srcWeaponSampleRotations;
-            int[] px = _values[0], py = _values[1], pz = _values[2], qx = _values[3], qy = _values[4], qz = _values[5], qw = _values[6];
-            for (int f = from; f < to; f++)
-            {
-                int sample = _seriesSamples[f];
-                Vector3 position = positions[sample];
-                px[f] = Mathf.RoundToInt(position.x);
-                py[f] = Mathf.RoundToInt(position.y);
-                pz[f] = Mathf.RoundToInt(position.z);
-                Quaternion rotation = rotations[sample];
-                if (f > 0 && Quaternion.Dot(rotation, _previous) < 0f) rotation = new Quaternion(-rotation.x, -rotation.y, -rotation.z, -rotation.w);
-                _previous = rotation;
-                qx[f] = Mathf.RoundToInt(rotation.x * _ROTATION_SCALE);
-                qy[f] = Mathf.RoundToInt(rotation.y * _ROTATION_SCALE);
-                qz[f] = Mathf.RoundToInt(rotation.z * _ROTATION_SCALE);
-                qw[f] = Mathf.RoundToInt(rotation.w * _ROTATION_SCALE);
-            }
+            _phase = _PHASE_CODE;
+            _stage = 0;
+            _cursor = 0;
         }
 
         private void Finish()
@@ -693,9 +866,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _times = new int[frameCount];
             _keep = new bool[frameCount];
             _kept = new int[frameCount];
-            _values = new int[_CHANNELS][];
-            for (int c = 0; c < _CHANNELS; c++) _values[c] = new int[frameCount];
-            _scratch = new int[frameCount];
+            _keptTimes = new int[frameCount];
+            _trackPositions = new Vector3[frameCount];
+            _trackRotations = new Quaternion[frameCount];
+            _track = new int[_CHANNELS][];
+            _keptValues = new int[_CHANNELS][];
+            for (int c = 0; c < _CHANNELS; c++)
+            {
+                _track[c] = new int[frameCount];
+                _keptValues[c] = new int[frameCount];
+            }
+            _noseSteps = new int[3][];
+            for (int c = 0; c < 3; c++) _noseSteps[c] = new int[frameCount];
         }
 
         /// <summary>Quantizes one vehicle's frames from one index up to another.</summary>
@@ -705,38 +887,73 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector3[] positions = _srcPositions;
             Quaternion[] rotations = _srcRotations;
             float[] speeds = _srcSpeeds;
-            int[] px = _values[0], py = _values[1], pz = _values[2], qx = _values[3], qy = _values[4], qz = _values[5], qw = _values[6], sp = _values[7];
-
+            int[] speed = _track[6];
             for (int f = from; f < to; f++)
             {
                 int slot = (_first + f) * n + vehicle;
-                Vector3 position = positions[slot];
-                px[f] = Mathf.RoundToInt(position.x);
-                py[f] = Mathf.RoundToInt(position.y);
-                pz[f] = Mathf.RoundToInt(position.z);
-
-                // The sign nearest the last frame's, so the components move smoothly and predict well.
-                Quaternion rotation = rotations[slot];
-                if (f > 0 && Quaternion.Dot(rotation, _previous) < 0f) rotation = new Quaternion(-rotation.x, -rotation.y, -rotation.z, -rotation.w);
-                _previous = rotation;
-                qx[f] = Mathf.RoundToInt(rotation.x * _ROTATION_SCALE);
-                qy[f] = Mathf.RoundToInt(rotation.y * _ROTATION_SCALE);
-                qz[f] = Mathf.RoundToInt(rotation.z * _ROTATION_SCALE);
-                qw[f] = Mathf.RoundToInt(rotation.w * _ROTATION_SCALE);
-                sp[f] = Mathf.RoundToInt(speeds[slot]);
+                QuantizeFrame(f, positions[slot], rotations[slot]);
+                speed[f] = Mathf.RoundToInt(speeds[slot] / _SPEED_UNIT);
             }
         }
 
-        private Vector3 QuantizedPosition(int f) => new Vector3(_values[0][f], _values[1][f], _values[2][f]);
+        /// <summary>Quantizes a guided weapon's samples, like Quantize does a vehicle's frames.</summary>
+        private void QuantizeWeapon(int from, int to)
+        {
+            Vector3[] positions = _srcWeaponSamplePositions;
+            Quaternion[] rotations = _srcWeaponSampleRotations;
+            for (int f = from; f < to; f++)
+            {
+                int sample = _seriesSamples[f];
+                QuantizeFrame(f, positions[sample], rotations[sample]);
+            }
+        }
 
-        private Quaternion QuantizedRotation(int f) => Quaternion.Normalize(new Quaternion(_values[3][f], _values[4][f], _values[5][f], _values[6][f]));
+        /// <summary>
+        /// A frame's position in whole metres, and its rotation as yaw, pitch and roll in steps, each a whole number of turns
+        /// from where it's nearest the last frame's, so turning past 180° doesn't jump. Also the position and rotation a
+        /// reader rebuilds from them.
+        /// </summary>
+        private void QuantizeFrame(int f, Vector3 position, Quaternion rotation)
+        {
+            int x = Mathf.RoundToInt(position.x);
+            int y = Mathf.RoundToInt(position.y);
+            int z = Mathf.RoundToInt(position.z);
+            _track[0][f] = x;
+            _track[1][f] = y;
+            _track[2][f] = z;
+            _trackPositions[f] = new Vector3(x, y, z);
+
+            // Unity's euler angles are the order Quaternion.Euler takes, the same as Compact.FromSteps.
+            Vector3 euler = rotation.eulerAngles;
+            int[] yaws = _track[3];
+            int[] pitches = _track[4];
+            int[] rolls = _track[5];
+            int yaw = Mathf.RoundToInt(euler.y * _STEPS_PER_DEGREE);
+            int pitch = Mathf.RoundToInt(euler.x * _STEPS_PER_DEGREE);
+            int roll = Mathf.RoundToInt(euler.z * _STEPS_PER_DEGREE);
+            yaw = Unwrap(yaw, f > 0 ? yaws[f - 1] : 0);
+            pitch = Unwrap(pitch, f > 0 ? pitches[f - 1] : 0);
+            roll = Unwrap(roll, f > 0 ? rolls[f - 1] : 0);
+            yaws[f] = yaw;
+            pitches[f] = pitch;
+            rolls[f] = roll;
+            _trackRotations[f] = Quaternion.Euler(pitch * _DEGREES_PER_STEP, yaw * _DEGREES_PER_STEP, roll * _DEGREES_PER_STEP);
+        }
+
+        /// <summary>The angle a whole number of turns from the given one that's nearest the last.</summary>
+        private static int Unwrap(int angle, int last)
+        {
+            int delta = ((angle - last) % _STEPS + _STEPS) % _STEPS;
+            if (delta > _STEPS / 2) delta -= _STEPS;
+            return last + delta;
+        }
 
         /// <summary>Whether two frames have the same quantized values in every channel the series uses.</summary>
         private bool Same(int a, int b)
         {
             int channels = _seriesIsWeapon ? _WEAPON_CHANNELS : _CHANNELS;
             for (int c = 0; c < channels; c++)
-                if (_values[c][a] != _values[c][b]) return false;
+                if (_track[c][a] != _track[c][b]) return false;
             return true;
         }
 
@@ -750,20 +967,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Whether skipping from frame a to frame b keeps every frame between within tolerance, with guessed tangents.</summary>
         private bool Fits(int a, int b, int count)
         {
+            Vector3[] positions = _trackPositions;
+            Quaternion[] rotations = _trackRotations;
+            int[] times = _times;
             int before = a > 0 ? a - 1 : 0;
             int after = b + 1 < count ? b + 1 : count - 1;
-            Vector3 p0 = QuantizedPosition(a);
-            Vector3 p1 = QuantizedPosition(b);
-            float length = _times[b] - _times[a];
-            Vector3 m0 = Tangent(QuantizedPosition(before), p1, _times[before], _times[b], length);
-            Vector3 m1 = Tangent(p0, QuantizedPosition(after), _times[a], _times[after], length);
-            Quaternion q0 = QuantizedRotation(a);
-            Quaternion q1 = QuantizedRotation(b);
+            Vector3 p0 = positions[a];
+            Vector3 p1 = positions[b];
+            float length = times[b] - times[a];
+            Vector3 m0 = Tangent(positions[before], p1, times[before], times[b], length);
+            Vector3 m1 = Tangent(p0, positions[after], times[a], times[after], length);
+            Quaternion q0 = rotations[a];
+            Quaternion q1 = rotations[b];
             for (int f = a + 1; f < b; f++)
             {
-                float s = (_times[f] - _times[a]) / length;
-                if (Vector3.Distance(Hermite(p0, p1, m0, m1, s), QuantizedPosition(f)) > _POSITION_TOLERANCE) return false;
-                if (Angle(Quaternion.Slerp(q0, q1, s), QuantizedRotation(f)) > _ROTATION_TOLERANCE) return false;
+                float s = (times[f] - times[a]) / length;
+                if (Vector3.Distance(Hermite(p0, p1, m0, m1, s), positions[f]) > _POSITION_TOLERANCE) return false;
+                if (Angle(Quaternion.Slerp(q0, q1, s), rotations[f]) > _ROTATION_TOLERANCE) return false;
             }
             return true;
         }
@@ -776,23 +996,26 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int f1 = _kept[k + 1];
             if (f1 - f0 < 2) return false;
 
-            int before = k > 0 ? k - 1 : 0;
-            int after = k + 2 < last ? k + 2 : last;
-            int t0 = _times[f0];
-            int t1 = _times[f1];
+            Vector3[] positions = _trackPositions;
+            Quaternion[] rotations = _trackRotations;
+            int[] times = _times;
+            int before = _kept[k > 0 ? k - 1 : 0];
+            int after = _kept[k + 2 < last ? k + 2 : last];
+            int t0 = times[f0];
+            int t1 = times[f1];
             float length = t1 - t0;
-            Vector3 p0 = QuantizedPosition(f0);
-            Vector3 p1 = QuantizedPosition(f1);
-            Vector3 m0 = Tangent(QuantizedPosition(_kept[before]), p1, _times[_kept[before]], t1, length);
-            Vector3 m1 = Tangent(p0, QuantizedPosition(_kept[after]), t0, _times[_kept[after]], length);
-            Quaternion q0 = QuantizedRotation(f0);
-            Quaternion q1 = QuantizedRotation(f1);
+            Vector3 p0 = positions[f0];
+            Vector3 p1 = positions[f1];
+            Vector3 m0 = Tangent(positions[before], p1, times[before], t1, length);
+            Vector3 m1 = Tangent(p0, positions[after], t0, times[after], length);
+            Quaternion q0 = rotations[f0];
+            Quaternion q1 = rotations[f1];
             bool added = false;
             for (int f = f0 + 1; f < f1; f++)
             {
-                float s = length > 0f ? (_times[f] - t0) / length : 0f;
-                if (Vector3.Distance(Hermite(p0, p1, m0, m1, s), QuantizedPosition(f)) > _POSITION_TOLERANCE
-                    || Angle(Quaternion.Slerp(q0, q1, s), QuantizedRotation(f)) > _ROTATION_TOLERANCE)
+                float s = length > 0f ? (times[f] - t0) / length : 0f;
+                if (Vector3.Distance(Hermite(p0, p1, m0, m1, s), positions[f]) > _POSITION_TOLERANCE
+                    || Angle(Quaternion.Slerp(q0, q1, s), rotations[f]) > _ROTATION_TOLERANCE)
                 {
                     _keep[f] = true;
                     added = true;
@@ -805,8 +1028,67 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region BULLETS AND HITS
 
-        /// <summary>Bullets alive in the range, merged from every source by sample time.</summary>
-        private void WriteBullets(TV_BulletSource[] sources, float shift, float end)
+        /// <summary>
+        /// Bullets one field at a time, as Compact.WriteBullets writes them: first gathered from the recorder or the reader,
+        /// sorted by sample time and then age, then their sample times, ages, lives, positions on the line through the two
+        /// before in the same check, velocities and gravity scales.
+        /// </summary>
+        private void StepBullets()
+        {
+            if (_cursor < 0)
+            {
+                if (_sourceReader) GatherDecodedBullets(_shift, _end);
+                else GatherBullets(recorder_Singleton.BulletSources, _shift, _end);
+                SortBullets();
+                Write(_COUNT, _bulletCount);
+                _cursor = 0;
+                return;
+            }
+
+            int count = _bulletCount;
+            int field = _cursor;
+            int[] sample = _fields[0];
+            int[] age = _fields[1];
+            if (field == 0)
+                for (int i = 0; i < count; i++) Write(_BULLET_SAMPLE, sample[i] - (i > 0 ? sample[i - 1] : 0));
+            else if (field == 1)
+                for (int i = 0; i < count; i++) Write(_BULLET_AGE, age[i] - (i > 0 && sample[i] == sample[i - 1] ? age[i - 1] : 0));
+            else if (field == 2)
+            {
+                int[] life = _fields[2];
+                for (int i = 0; i < count; i++) Write(_BULLET_LIFE, life[i] - (i > 0 ? life[i - 1] : 0));
+            }
+            else if (field <= 5)
+            {
+                int[] axis = _fields[field];
+                int context = _BULLET_X + field - 3;
+                for (int i = 0; i < count; i++) Write(context, axis[i] - BulletPrediction(axis, sample, age, i));
+            }
+            else
+            {
+                int[] values = _fields[field];
+                int context = field <= 8 ? _BULLET_VELOCITY_X + field - 6 : _BULLET_GRAVITY;
+                for (int i = 0; i < count; i++) Write(context, values[i] - (i > 0 ? values[i - 1] : 0));
+            }
+            _cursor++;
+            if (_cursor < 10) return;
+            _phase = _PHASE_REST;
+        }
+
+        /// <summary>On the line through the two bullets before, by age, when all three are from one check; else the last one.</summary>
+        private static int BulletPrediction(int[] values, int[] sample, int[] age, int i)
+        {
+            if (i == 0) return 0;
+            if (i >= 2 && sample[i] == sample[i - 1] && sample[i - 1] == sample[i - 2] && age[i - 1] != age[i - 2])
+                return values[i - 1] + (int)RoundDiv((long)(values[i - 1] - values[i - 2]) * (age[i] - age[i - 1]), age[i - 1] - age[i - 2]);
+            return values[i - 1];
+        }
+
+        /// <summary>
+        /// Bullets alive in the range, merged from every source by sample time without repeats, into the fields: sample time
+        /// in ms, age and life in hundredths, position in 2 m, velocity in 4 m/s and gravity scale in thousandths.
+        /// </summary>
+        private void GatherBullets(TV_BulletSource[] sources, float shift, float end)
         {
             int sourceCount = sources.Length;
             int total = 0;
@@ -822,30 +1104,76 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             int[] order = MergeOrder(sources, total, shift, end, true);
             int count = DropRepeats(sources, order, total);
-            UInt(count);
-            int[] values = Scratch(count);
-
-            // Sample times in milliseconds; spawn and death in hundredths of a second; whole metres and m/s. No IDs.
-            for (int field = 0; field < 10; field++)
+            Fields(10, count);
+            for (int i = 0; i < count; i++)
             {
-                for (int i = 0; i < count; i++)
+                TV_BulletSource source = sources[order[2 * i]];
+                int b = order[2 * i + 1];
+                float sample = source.SpawnSampleTimes[b];
+                float spawn = source.SpawnTimes[b];
+                SetBullet(i, sample, spawn, source.DeathTimes[b], source.SpawnPositions[b], source.SpawnVelocities[b], source.SpawnGravityScales[b], shift);
+            }
+            _bulletCount = count;
+        }
+
+        /// <summary>A decoded recording's bullets alive in the range. They're without repeats already.</summary>
+        private void GatherDecodedBullets(float shift, float end)
+        {
+            TV_CompactReader d = _sourceReader;
+            int total = d.BulletCount;
+            float[] samples = d.BulletSampleTimes;
+            float[] spawns = d.BulletSpawnTimes;
+            float[] deaths = d.BulletDeathTimes;
+            Vector3[] positions = d.BulletPositions;
+            Vector3[] velocities = d.BulletVelocities;
+            float[] gravityScales = d.BulletGravityScales;
+            int count = 0;
+            for (int i = 0; i < total; i++)
+                if (deaths[i] >= shift && spawns[i] <= end) count++;
+            Fields(10, count);
+            int next = 0;
+            for (int i = 0; i < total; i++)
+                if (deaths[i] >= shift && spawns[i] <= end) SetBullet(next++, samples[i], spawns[i], deaths[i], positions[i], velocities[i], gravityScales[i], shift);
+            _bulletCount = count;
+        }
+
+        private void SetBullet(int i, float sample, float spawn, float death, Vector3 position, Vector3 velocity, float gravityScale, float shift)
+        {
+            _fields[0][i] = Ms(sample - shift);
+            _fields[1][i] = Cs(sample - spawn);
+            _fields[2][i] = Cs(death - spawn);
+            _fields[3][i] = Mathf.RoundToInt(position.x / _BULLET_POSITION_UNIT);
+            _fields[4][i] = Mathf.RoundToInt(position.y / _BULLET_POSITION_UNIT);
+            _fields[5][i] = Mathf.RoundToInt(position.z / _BULLET_POSITION_UNIT);
+            _fields[6][i] = Mathf.RoundToInt(velocity.x / _BULLET_VELOCITY_UNIT);
+            _fields[7][i] = Mathf.RoundToInt(velocity.y / _BULLET_VELOCITY_UNIT);
+            _fields[8][i] = Mathf.RoundToInt(velocity.z / _BULLET_VELOCITY_UNIT);
+            _fields[9][i] = Mm(gravityScale);
+        }
+
+        /// <summary>
+        /// Sorts the bullets by sample time and then age, keeping the order of ties. They come in sample time order, so it's
+        /// an insertion sort that only moves bullets within a check.
+        /// </summary>
+        private void SortBullets()
+        {
+            int count = _bulletCount;
+            int[] sample = _fields[0];
+            int[] age = _fields[1];
+            for (int i = 1; i < count; i++)
+            {
+                int s = sample[i];
+                int a = age[i];
+                int j = i;
+                while (j > 0 && (sample[j - 1] > s || (sample[j - 1] == s && age[j - 1] > a))) j--;
+                if (j == i) continue;
+                for (int f = 0; f < 10; f++)
                 {
-                    TV_BulletSource source = sources[order[2 * i]];
-                    int b = order[2 * i + 1];
-                    float sample = source.SpawnSampleTimes[b];
-                    if (field == 0) values[i] = Ms(sample - shift);
-                    else if (field == 1) values[i] = Cs(sample - source.SpawnTimes[b]);
-                    else if (field == 2) values[i] = Cs(source.DeathTimes[b] - sample);
-                    else if (field == 3) values[i] = Mathf.RoundToInt(source.SpawnPositions[b].x);
-                    else if (field == 4) values[i] = Mathf.RoundToInt(source.SpawnPositions[b].y);
-                    else if (field == 5) values[i] = Mathf.RoundToInt(source.SpawnPositions[b].z);
-                    else if (field == 6) values[i] = Mathf.RoundToInt(source.SpawnVelocities[b].x);
-                    else if (field == 7) values[i] = Mathf.RoundToInt(source.SpawnVelocities[b].y);
-                    else if (field == 8) values[i] = Mathf.RoundToInt(source.SpawnVelocities[b].z);
-                    else values[i] = Mm(source.SpawnGravityScales[b]);
+                    int[] values = _fields[f];
+                    int moved = values[i];
+                    Array.Copy(values, j, values, j + 1, i - j);
+                    values[j] = moved;
                 }
-                if (field == 1 || field == 2) Channel(values, count);
-                else DeltaChannel(values, count);
             }
         }
 
@@ -885,46 +1213,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return count;
         }
 
-        /// <summary>A decoded recording's bullets alive in the range. They're in sample time order without repeats already.</summary>
-        private void WriteDecodedBullets(float shift, float end)
-        {
-            TV_CompactReader d = _sourceReader;
-            int total = d.BulletCount;
-            float[] samples = d.BulletSampleTimes;
-            float[] spawns = d.BulletSpawnTimes;
-            float[] deaths = d.BulletDeathTimes;
-            Vector3[] positions = d.BulletPositions;
-            Vector3[] velocities = d.BulletVelocities;
-            float[] gravityScales = d.BulletGravityScales;
-            var index = new int[total];
-            int count = 0;
-            for (int i = 0; i < total; i++)
-                if (deaths[i] >= shift && spawns[i] <= end) index[count++] = i;
-
-            UInt(count);
-            int[] values = Scratch(count);
-            for (int field = 0; field < 10; field++)
-            {
-                for (int i = 0; i < count; i++)
-                {
-                    int b = index[i];
-                    float sample = samples[b];
-                    if (field == 0) values[i] = Ms(sample - shift);
-                    else if (field == 1) values[i] = Cs(sample - spawns[b]);
-                    else if (field == 2) values[i] = Cs(deaths[b] - sample);
-                    else if (field == 3) values[i] = Mathf.RoundToInt(positions[b].x);
-                    else if (field == 4) values[i] = Mathf.RoundToInt(positions[b].y);
-                    else if (field == 5) values[i] = Mathf.RoundToInt(positions[b].z);
-                    else if (field == 6) values[i] = Mathf.RoundToInt(velocities[b].x);
-                    else if (field == 7) values[i] = Mathf.RoundToInt(velocities[b].y);
-                    else if (field == 8) values[i] = Mathf.RoundToInt(velocities[b].z);
-                    else values[i] = Mm(gravityScales[b]);
-                }
-                if (field == 1 || field == 2) Channel(values, count);
-                else DeltaChannel(values, count);
-            }
-        }
-
         /// <summary>A decoded recording's hits in the range, in time order already.</summary>
         private void WriteDecodedHits(float shift, float end)
         {
@@ -933,27 +1221,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float[] times = d.HitTimes;
             Vector3[] positions = d.HitPositions;
             float[] radii = d.HitRadii;
-            var index = new int[total];
             int count = 0;
             for (int i = 0; i < total; i++)
-                if (times[i] >= shift && times[i] <= end) index[count++] = i;
-
-            UInt(count);
-            int[] values = Scratch(count);
-            for (int field = 0; field < 5; field++)
-            {
-                for (int i = 0; i < count; i++)
-                {
-                    int h = index[i];
-                    if (field == 0) values[i] = Cs(times[h] - shift);
-                    else if (field == 1) values[i] = Mathf.RoundToInt(positions[h].x);
-                    else if (field == 2) values[i] = Mathf.RoundToInt(positions[h].y);
-                    else if (field == 3) values[i] = Mathf.RoundToInt(positions[h].z);
-                    else values[i] = Mathf.RoundToInt(radii[h]);
-                }
-                if (field == 4) Channel(values, count);
-                else DeltaChannel(values, count);
-            }
+                if (times[i] >= shift && times[i] <= end) count++;
+            Fields(5, count);
+            int next = 0;
+            for (int i = 0; i < total; i++)
+                if (times[i] >= shift && times[i] <= end) SetHit(next++, times[i], positions[i], radii[i], shift);
+            WriteHitFields(count);
         }
 
         private void WriteHits(TV_BulletSource[] sources, float shift, float end)
@@ -969,24 +1244,50 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             int[] order = MergeOrder(sources, total, shift, end, false);
-            UInt(total);
-            int[] values = Scratch(total);
-            for (int field = 0; field < 5; field++)
+            Fields(5, total);
+            for (int i = 0; i < total; i++)
             {
-                for (int i = 0; i < total; i++)
-                {
-                    TV_BulletSource source = sources[order[2 * i]];
-                    int h = order[2 * i + 1];
-                    // Hundredths of a second and whole metres.
-                    if (field == 0) values[i] = Cs(source.HitTimes[h] - shift);
-                    else if (field == 1) values[i] = Mathf.RoundToInt(source.HitPositions[h].x);
-                    else if (field == 2) values[i] = Mathf.RoundToInt(source.HitPositions[h].y);
-                    else if (field == 3) values[i] = Mathf.RoundToInt(source.HitPositions[h].z);
-                    else values[i] = Mathf.RoundToInt(source.HitRadii[h]);
-                }
-                if (field == 4) Channel(values, total);
-                else DeltaChannel(values, total);
+                TV_BulletSource source = sources[order[2 * i]];
+                int h = order[2 * i + 1];
+                SetHit(i, source.HitTimes[h], source.HitPositions[h], source.HitRadii[h], shift);
             }
+            WriteHitFields(total);
+        }
+
+        /// <summary>A hit's time in twentieths of a second, position in 4 m and radius in metres.</summary>
+        private void SetHit(int i, float time, Vector3 position, float radius, float shift)
+        {
+            _fields[0][i] = Mathf.RoundToInt((time - shift) * _HIT_TIME_STEPS);
+            _fields[1][i] = Mathf.RoundToInt(position.x / _HIT_POSITION_UNIT);
+            _fields[2][i] = Mathf.RoundToInt(position.y / _HIT_POSITION_UNIT);
+            _fields[3][i] = Mathf.RoundToInt(position.z / _HIT_POSITION_UNIT);
+            _fields[4][i] = Mathf.RoundToInt(radius);
+        }
+
+        private void WriteHitFields(int count)
+        {
+            Write(_COUNT, count);
+            for (int field = 0; field < 4; field++)
+            {
+                int[] values = _fields[field];
+                int context = field == 0 ? _HIT_TIME : _HIT_X + field - 1;
+                for (int i = 0; i < count; i++) Write(context, values[i] - (i > 0 ? values[i - 1] : 0));
+            }
+            int[] radii = _fields[4];
+            for (int i = 0; i < count; i++) Write(_HIT_RADIUS, radii[i]);
+        }
+
+        /// <summary>Scratch arrays for a section's fields, at least this many values each.</summary>
+        private void Fields(int fields, int count)
+        {
+            if (_fields.Length < fields)
+            {
+                var grown = new int[fields][];
+                Array.Copy(_fields, grown, _fields.Length);
+                _fields = grown;
+            }
+            for (int f = 0; f < fields; f++)
+                if (_fields[f] == null || _fields[f].Length < count) _fields[f] = new int[count];
         }
 
         /// <summary>
@@ -997,7 +1298,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             int sourceCount = sources.Length;
             var next = new int[sourceCount];
-            var order = new int[2 * total];
+            if (_order.Length < 2 * total) _order = new int[2 * total];
+            int[] order = _order;
             for (int i = 0; i < total; i++)
             {
                 int bestSource = -1;
@@ -1040,7 +1342,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int[] kinds = _srcEventKinds;
             int[] vehicles = _srcEventVehicles;
             string[] texts = _srcEventTexts;
-            for (int e = 0; e < _srcEventCount; e++)
+            int eventCount = _srcEventCount;
+            for (int e = 0; e < eventCount; e++)
                 if (kinds[e] == _EVENT_PILOT && vehicles[e] == vehicle && times[e] <= time) pilot = texts[e];
             return pilot;
         }
@@ -1082,9 +1385,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int e = 0; e < eventCount; e++)
                 if (times[e] > shift && times[e] <= end) inRange++;
 
-            UInt(_startCount + inRange);
+            Write(_COUNT, _startCount + inRange);
             int lastTime = 0;
-            for (int i = 0; i < _startCount; i++) lastTime = WriteEvent(startEvents[i], startTimes[i], shift, lastTime);
+            int startCount = _startCount;
+            for (int i = 0; i < startCount; i++) lastTime = WriteEvent(startEvents[i], startTimes[i], shift, lastTime);
             for (int e = 0; e < eventCount; e++)
                 if (times[e] > shift && times[e] <= end) lastTime = WriteEvent(e, times[e], shift, lastTime);
         }
@@ -1107,15 +1411,46 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int WriteEvent(int e, float time, float shift, int lastTime)
         {
             int ms = Ms(time - shift);
-            Int(ms - lastTime);
-            UInt(_srcEventKinds[e]);
-            Int(_srcEventVehicles[e]);
-            Int(_srcEventOthers[e]);
-            Text(_srcEventTexts[e]);
+            Write(_EVENT_TIME, ms - lastTime);
+            Write(_EVENT_KIND, _srcEventKinds[e]);
+            Write(_EVENT_VEHICLE, _srcEventVehicles[e]);
+            Write(_EVENT_OTHER, _srcEventOthers[e]);
+            WriteText(_srcEventTexts[e]);
             return ms;
         }
 
         #endregion // EVENTS
+
+        #region PREDICTION
+
+        /// <summary>A straight line through the two values before, by index.</summary>
+        private static int Linear(int[] values, int i) => i >= 2 ? 2 * values[i - 1] - values[i - 2] : i == 1 ? values[0] : 0;
+
+        /// <summary>A straight line through the two values before, by their times, rounded in whole numbers.</summary>
+        private static int ByTime(int[] values, int[] times, int i)
+        {
+            if (i == 0) return 0;
+            if (i == 1) return values[0];
+            int span = times[i - 1] - times[i - 2];
+            if (span <= 0) return values[i - 1];
+            return values[i - 1] + (int)RoundDiv((long)(values[i - 1] - values[i - 2]) * (times[i] - times[i - 1]), span);
+        }
+
+        /// <summary>A division rounded to the nearest, halves away from zero, for a positive divisor.</summary>
+        private static long RoundDiv(long value, long divisor) => value >= 0 ? (value + divisor / 2) / divisor : -((-value + divisor / 2) / divisor);
+
+        private int Sine(int step)
+        {
+            int k = ((step % _STEPS) + _STEPS) % _STEPS;
+            if (k <= 128) return _quarterSine[k];
+            if (k <= 256) return _quarterSine[256 - k];
+            if (k <= 384) return -_quarterSine[k - 256];
+            return -_quarterSine[512 - k];
+        }
+
+        private int Cosine(int step) => Sine(step + 128);
+
+        #endregion // PREDICTION
 
         #region CURVE
 
@@ -1136,7 +1471,334 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #endregion // CURVE
 
-        #region BITS
+        #region VALUES
+
+        private void Write(int context, int value)
+        {
+            if (_valueCount == _valueData.Length)
+            {
+                var data = new int[_valueCount * 2];
+                var contexts = new byte[_valueCount * 2];
+                Array.Copy(_valueData, data, _valueCount);
+                Array.Copy(_valueContexts, contexts, _valueCount);
+                _valueData = data;
+                _valueContexts = contexts;
+            }
+            _valueData[_valueCount] = value;
+            _valueContexts[_valueCount] = (byte)context;
+            _valueCount++;
+        }
+
+        /// <summary>A text as values: its UTF-8 length, then its bytes.</summary>
+        private void WriteText(string text)
+        {
+            byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(text);
+            Write(_TEXT, utf8.Length);
+            foreach (byte b in utf8) Write(_TEXT, b);
+        }
+
+        #endregion // VALUES
+
+        #region CODING
+
+        /// <summary>A chunk of the coding: the range coder's values, or Huffman's counts, tables and codes.</summary>
+        private void StepCode()
+        {
+            if (_stage == 0)
+            {
+                if (_huffman) StartHuffman();
+                else StartRange();
+                _stage = 1;
+                _cursor = 0;
+                return;
+            }
+
+            int count = _valueCount;
+            int end = _cursor + _CODE_CHUNK < count ? _cursor + _CODE_CHUNK : count;
+            int[] data = _valueData;
+            byte[] contexts = _valueContexts;
+            if (!_huffman)
+            {
+                for (int i = _cursor; i < end; i++) EncodeRange(contexts[i], data[i]);
+                _cursor = end;
+                if (_cursor < count) return;
+                for (int i = 0; i < 5; i++) ShiftLow();
+                _phase = _PHASE_IDLE;
+                return;
+            }
+
+            if (_stage == 1)
+            {
+                int[] histogram = _histogram;
+                for (int i = _cursor; i < end; i++) histogram[contexts[i] * 33 + BitLength(Zigzag(data[i]))]++;
+                _cursor = end;
+                if (_cursor < count) return;
+                WriteHuffmanTables();
+                _stage = 2;
+                _cursor = 0;
+                return;
+            }
+
+            int[] codes = _codes;
+            int[] lengths = _codeLengths;
+            for (int i = _cursor; i < end; i++)
+            {
+                uint u = Zigzag(data[i]);
+                int n = BitLength(u);
+                int symbol = contexts[i] * 33 + n;
+                Bits((uint)codes[symbol], lengths[symbol]);
+                if (n > 1) Bits(u & ((1u << (n - 1)) - 1u), n - 1);
+            }
+            _cursor = end;
+            if (_cursor < count) return;
+            if (_bitCount > 0) Push((byte)(_bits & 0xFF));
+            _phase = _PHASE_IDLE;
+        }
+
+        private void StartRange()
+        {
+            int frequencyCount = _CONTEXTS * 33;
+            if (_frequencies.Length != frequencyCount)
+            {
+                _frequencies = new uint[frequencyCount];
+                _totals = new uint[_CONTEXTS];
+                _probs = new uint[frequencyCount * _ADAPTIVE_BITS];
+            }
+            for (int i = 0; i < frequencyCount; i++) _frequencies[i] = 1u;
+            for (int i = 0; i < _CONTEXTS; i++) _totals[i] = 33u;
+            int probCount = _probs.Length;
+            for (int i = 0; i < probCount; i++) _probs[i] = 1024u;
+            _low = 0UL;
+            _range = 0xFFFFFFFF;
+            _cache = 0;
+            _cacheSize = 1;
+        }
+
+        /// <summary>One value, as CompactCoding.RangeCode codes it.</summary>
+        private void EncodeRange(int context, int value)
+        {
+            uint u = Zigzag(value);
+            int n = BitLength(u);
+            int table = context * 33;
+
+            // The bit length, as its slice of the context's frequency table.
+            uint cumulative = 0u;
+            for (int s = 0; s < n; s++) cumulative += _frequencies[table + s];
+            uint total = _totals[context];
+            uint r = _range / total;
+            uint frequency = _frequencies[table + n];
+            _low += (ulong)r * cumulative;
+            _range = r * frequency;
+            while (_range < _TOP)
+            {
+                _range <<= 8;
+                ShiftLow();
+            }
+            _frequencies[table + n] = frequency + _FREQUENCY_STEP;
+            total += _FREQUENCY_STEP;
+            if (total > _FREQUENCY_LIMIT)
+            {
+                total = 0u;
+                for (int s = 0; s < 33; s++)
+                {
+                    uint halved = (_frequencies[table + s] + 1u) >> 1;
+                    _frequencies[table + s] = halved;
+                    total += halved;
+                }
+            }
+            _totals[context] = total;
+            if (n == 0) return;
+
+            // The two bits under the leading one, adaptive, then the rest plain in groups of up to 16.
+            int adaptive = n - 1 < _ADAPTIVE_BITS ? n - 1 : _ADAPTIVE_BITS;
+            int probBase = (table + n) * _ADAPTIVE_BITS;
+            for (int j = 0; j < adaptive; j++)
+            {
+                int index = probBase + j;
+                uint probability = _probs[index];
+                uint bound = (_range >> 11) * probability;
+                if (((u >> (n - 2 - j)) & 1u) == 0u)
+                {
+                    _range = bound;
+                    _probs[index] = probability + ((2048u - probability) >> 5);
+                }
+                else
+                {
+                    _low += bound;
+                    _range -= bound;
+                    _probs[index] = probability - (probability >> 5);
+                }
+                while (_range < _TOP)
+                {
+                    _range <<= 8;
+                    ShiftLow();
+                }
+            }
+            int plain = n - 1 - adaptive;
+            while (plain > 0)
+            {
+                int take = plain < 16 ? plain : 16;
+                plain -= take;
+                _range >>= take;
+                _low += (ulong)((u >> plain) & ((1u << take) - 1u)) * _range;
+                while (_range < _TOP)
+                {
+                    _range <<= 8;
+                    ShiftLow();
+                }
+            }
+        }
+
+        /// <summary>Moves the top byte of low out, holding back 0xFF bytes until a carry can't change them.</summary>
+        private void ShiftLow()
+        {
+            if ((_low & 0xFFFFFFFFUL) < 0xFF000000UL || (_low >> 32) != 0UL)
+            {
+                int carry = (int)(_low >> 32);
+                int temp = _cache;
+                do
+                {
+                    Push((byte)((temp + carry) & 0xFF));
+                    temp = 0xFF;
+                } while (--_cacheSize != 0);
+                _cache = (int)((_low >> 24) & 0xFFUL);
+            }
+            _cacheSize++;
+            _low = (_low & 0x00FFFFFFUL) << 8;
+        }
+
+        private void StartHuffman()
+        {
+            int symbols = _CONTEXTS * 33;
+            if (_histogram.Length != symbols)
+            {
+                _histogram = new int[symbols];
+                _codes = new int[symbols];
+                _codeLengths = new int[symbols];
+            }
+            for (int i = 0; i < symbols; i++) _histogram[i] = 0;
+        }
+
+        /// <summary>
+        /// Per context, a bit for whether it's used, then its highest bit length in 6 bits, then each length's code length in
+        /// 4 bits. Then each code, canonical, with its bits reversed so they go out top bit first.
+        /// </summary>
+        private void WriteHuffmanTables()
+        {
+            var counts = new int[33];
+            var lengths = new int[33];
+            var weights = new int[66];
+            var parents = new int[66];
+            var alive = new bool[66];
+            var leafSymbols = new int[33];
+            for (int c = 0; c < _CONTEXTS; c++)
+            {
+                int table = c * 33;
+                for (int s = 0; s < 33; s++) counts[s] = _histogram[table + s];
+                CodeLengths(counts, lengths, weights, parents, alive, leafSymbols);
+
+                int highest = -1;
+                for (int s = 0; s < 33; s++)
+                    if (lengths[s] > 0) highest = s;
+                Bits(highest >= 0 ? 1u : 0u, 1);
+                if (highest < 0) continue;
+                Bits((uint)highest, 6);
+                for (int s = 0; s <= highest; s++) Bits((uint)lengths[s], 4);
+
+                int code = 0;
+                for (int l = 1; l <= _MAX_CODE; l++)
+                {
+                    for (int s = 0; s < 33; s++)
+                    {
+                        if (lengths[s] != l) continue;
+                        int reversed = 0;
+                        for (int b = 0; b < l; b++) reversed |= ((code >> b) & 1) << (l - 1 - b);
+                        _codes[table + s] = reversed;
+                        _codeLengths[table + s] = l;
+                        code++;
+                    }
+                    code <<= 1;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Huffman code lengths of at most 15 bits: a tree built from the two lightest nodes up, with the counts halved until
+        /// it's shallow enough. Any lengths that make a prefix code will do, since the tables are written out.
+        /// </summary>
+        private static void CodeLengths(int[] counts, int[] lengths, int[] weights, int[] parents, bool[] alive, int[] leafSymbols)
+        {
+            while (true)
+            {
+                for (int s = 0; s < 33; s++) lengths[s] = 0;
+                int leaves = 0;
+                for (int s = 0; s < 33; s++)
+                {
+                    if (counts[s] <= 0) continue;
+                    weights[leaves] = counts[s];
+                    parents[leaves] = -1;
+                    alive[leaves] = true;
+                    leafSymbols[leaves] = s;
+                    leaves++;
+                }
+                if (leaves == 0) return;
+                if (leaves == 1)
+                {
+                    lengths[leafSymbols[0]] = 1;
+                    return;
+                }
+
+                int nodes = leaves;
+                for (int remaining = leaves; remaining > 1; remaining--)
+                {
+                    int a = -1;
+                    int b = -1;
+                    for (int i = 0; i < nodes; i++)
+                    {
+                        if (!alive[i]) continue;
+                        if (a < 0 || weights[i] < weights[a])
+                        {
+                            b = a;
+                            a = i;
+                        }
+                        else if (b < 0 || weights[i] < weights[b]) b = i;
+                    }
+                    weights[nodes] = weights[a] + weights[b];
+                    parents[nodes] = -1;
+                    alive[nodes] = true;
+                    parents[a] = nodes;
+                    parents[b] = nodes;
+                    alive[a] = false;
+                    alive[b] = false;
+                    nodes++;
+                }
+
+                int deepest = 0;
+                for (int i = 0; i < leaves; i++)
+                {
+                    int depth = 0;
+                    for (int p = parents[i]; p >= 0; p = parents[p]) depth++;
+                    lengths[leafSymbols[i]] = depth;
+                    if (depth > deepest) deepest = depth;
+                }
+                if (deepest <= _MAX_CODE) return;
+                for (int s = 0; s < 33; s++)
+                    if (counts[s] > 0) counts[s] = (counts[s] + 1) / 2;
+            }
+        }
+
+        private static uint Zigzag(int value) => (uint)((value << 1) ^ (value >> 31));
+
+        private static int BitLength(uint u)
+        {
+            int n = 0;
+            while (n < 32 && (u >> n) != 0u) n++;
+            return n;
+        }
+
+        #endregion // CODING
+
+        #region HEADER BITS
 
         private void Push(byte value)
         {
@@ -1184,54 +1846,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             foreach (byte b in utf8) Bits(b, 8);
         }
 
-        /// <summary>Blocks of 16 values: a 6-bit width from 0 to 32, then each value zigzagged at that width.</summary>
-        private void Channel(int[] values, int count)
-        {
-            for (int start = 0; start < count; start += _BLOCK)
-            {
-                int end = start + _BLOCK < count ? start + _BLOCK : count;
-                uint widest = 0;
-                for (int i = start; i < end; i++) widest |= Zigzag(values[i]);
-                int width = 0;
-                while (width < 32 && (widest >> width) != 0) width++;
-                Bits((uint)width, _WIDTH_BITS);
-                for (int i = start; i < end; i++) Bits(Zigzag(values[i]), width);
-            }
-        }
-
-        /// <summary>Each value as its difference from the one before. Writes the differences over the values.</summary>
-        private void DeltaChannel(int[] values, int count)
-        {
-            for (int i = count - 1; i > 0; i--) values[i] -= values[i - 1];
-            Channel(values, count);
-        }
-
-        /// <summary>Each value as its difference from a straight line through the two before it. Leaves the values as they were.</summary>
-        private void PredictedChannel(int[] values, int count)
-        {
-            int[] residuals = Scratch2(count);
-            for (int i = 0; i < count; i++)
-                residuals[i] = values[i] - (i >= 2 ? 2 * values[i - 1] - values[i - 2] : i == 1 ? values[0] : 0);
-            Channel(residuals, count);
-        }
-
-        private int[] _scratch2 = new int[0];
-
-        private int[] Scratch(int count)
-        {
-            if (_scratch.Length < count) _scratch = new int[count];
-            return _scratch;
-        }
-
-        private int[] Scratch2(int count)
-        {
-            if (_scratch2.Length < count) _scratch2 = new int[count];
-            return _scratch2;
-        }
-
-        private static uint Zigzag(int value) => (uint)((value << 1) ^ (value >> 31));
-
-        #endregion // BITS
+        #endregion // HEADER BITS
 
         #region UNITS
 
