@@ -77,6 +77,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _CONTEXTS_IN_VERSION_3 = 39; // Huffman's tables come one per context.
         private const int _CONTEXTS_IN_VERSION_4 = 48;
         private const int _MAX_COUNT = 1 << 22; // More of anything than a recording could hold, so garbled data can't allocate gigabytes.
+        private const int _MAX_WEAPON_SAMPLES = 1 << 16; // Per weapon, which is read in one go.
         private const int _PADDING = 64; // Zeros after the payload: more than one value can read past its end.
 
         // The range coder: each value's bit length from an adaptive frequency table per context, the two bits under its
@@ -527,7 +528,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_field < 0)
             {
-                int frameCount = ReadCount(_MAX_COUNT);
+                int frameCount = ReadCount(_MAX_COUNT / Mathf.Max(_vehicleCount, 1));
                 _frameCount = frameCount;
                 if (_times.Length < frameCount) _times = new int[frameCount];
                 _frameTimes = new float[frameCount];
@@ -740,9 +741,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             long fz = Cosine(yaws[i - 1]) * c0 * s0 + Cosine(yaws[i]) * c1 * s1;
             long dt = _keptTimes[i] - _keptTimes[i - 1];
             const long divisor = 100L * 16384L * 16384L;
-            _noseSteps[0][i] = (int)RoundDiv(fx * dt, divisor);
-            _noseSteps[1][i] = (int)RoundDiv(fy * dt, divisor);
-            _noseSteps[2][i] = (int)RoundDiv(fz * dt, divisor);
+            _noseSteps[0][i] = RoundDiv(fx * dt, divisor);
+            _noseSteps[1][i] = RoundDiv(fy * dt, divisor);
+            _noseSteps[2][i] = RoundDiv(fz * dt, divisor);
         }
 
         /// <summary>
@@ -902,7 +903,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (i == 0) return 0;
             if (i >= 2 && sample[i] == sample[i - 1] && sample[i - 1] == sample[i - 2] && age[i - 1] != age[i - 2])
-                return values[i - 1] + (int)RoundDiv((long)(values[i - 1] - values[i - 2]) * (age[i] - age[i - 1]), age[i - 1] - age[i - 2]);
+                return values[i - 1] + RoundDiv((long)(values[i - 1] - values[i - 2]) * (age[i] - age[i - 1]), age[i - 1] - age[i - 2]);
             return values[i - 1];
         }
 
@@ -1358,7 +1359,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return;
             }
 
-            int count = ReadCount(_MAX_COUNT);
+            int count = ReadCount(_MAX_WEAPON_SAMPLES);
             if (_failed) return;
             if (_times.Length < count) _times = new int[count];
             int[] times = _times;
@@ -1445,11 +1446,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (i == 1) return values[0];
             int span = times[i - 1] - times[i - 2];
             if (span <= 0) return values[i - 1];
-            return values[i - 1] + (int)RoundDiv((long)(values[i - 1] - values[i - 2]) * (times[i] - times[i - 1]), span);
+            return values[i - 1] + RoundDiv((long)(values[i - 1] - values[i - 2]) * (times[i] - times[i - 1]), span);
         }
 
-        /// <summary>A division rounded to the nearest, halves away from zero, for a positive divisor.</summary>
-        private static long RoundDiv(long value, long divisor) => value >= 0 ? (value + divisor / 2) / divisor : -((-value + divisor / 2) / divisor);
+        /// <summary>
+        /// A division rounded to the nearest, halves away from zero, for a positive divisor. Kept in an int's range, since
+        /// garbled data can leave it, and Udon's conversion to int throws then.
+        /// </summary>
+        private static int RoundDiv(long value, long divisor) =>
+            (int)Math.Max(Math.Min(value >= 0 ? (value + divisor / 2) / divisor : -((-value + divisor / 2) / divisor), int.MaxValue), int.MinValue);
 
         private int Sine(int step)
         {
@@ -1538,6 +1543,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return;
             }
             _cursor++;
+            if (_in > _payloadLength + _PADDING / 2)
+            {
+                _failed = true; // A cut-off recording. A table is under 18 bytes, so it can't read past the padding.
+                return;
+            }
             bool used = PayloadBits(1) == 1u;
             _hasTable[c] = used;
             if (!used) return;
