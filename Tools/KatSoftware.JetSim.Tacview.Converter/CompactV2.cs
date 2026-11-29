@@ -623,7 +623,11 @@ public static class CompactV2
         public void UInt(int value)
         {
             if (value < 0) throw new ArgumentOutOfRangeException(nameof(value));
-            uint v = (uint)value;
+            UInt((uint)value);
+        }
+
+        private void UInt(uint v)
+        {
             do
             {
                 Bits(v & 127u, 7);
@@ -632,7 +636,7 @@ public static class CompactV2
             } while (v != 0);
         }
 
-        public void Int(int value) => UInt((int)Zigzag(value));
+        public void Int(int value) => UInt(Zigzag(value));
 
         public void Text(string text)
         {

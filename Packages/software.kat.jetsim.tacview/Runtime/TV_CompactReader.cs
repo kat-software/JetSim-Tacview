@@ -1893,20 +1893,28 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private int UInt()
         {
+            uint value = UIntBits();
+            if (value <= int.MaxValue) return (int)value;
+            _failed = true; // Udon's conversion throws.
+            return 0;
+        }
+
+        private uint UIntBits()
+        {
             uint value = 0u;
             for (int shift = 0; shift < 35; shift += 7)
             {
                 uint group = Bits(8);
                 value |= (group & 127u) << shift;
-                if ((group & 128u) == 0u || _failed) return (int)value;
+                if ((group & 128u) == 0u || _failed) return value;
             }
             _failed = true;
-            return 0;
+            return 0u;
         }
 
         private int Int()
         {
-            uint u = (uint)UInt();
+            uint u = UIntBits();
             return (int)(u >> 1) ^ -(int)(u & 1u);
         }
 

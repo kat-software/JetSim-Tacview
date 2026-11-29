@@ -2772,9 +2772,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>7 bits at a time, with a continue bit after each group.</summary>
-        private void UInt(int value)
+        private void UInt(int value) => UIntBits((uint)value);
+
+        private void UIntBits(uint v)
         {
-            uint v = (uint)value;
             do
             {
                 uint group = v & 127u;
@@ -2783,7 +2784,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             } while (v != 0);
         }
 
-        private void Int(int value) => UInt((int)Zigzag(value));
+        /// <summary>Zigzagged without leaving an int's range on the way, where Udon's conversions throw: a longitude is up to 1.8 billion.</summary>
+        private void Int(int value) => UIntBits(value >= 0 ? (uint)value << 1 : ((uint)(-(value + 1)) << 1) | 1u);
 
         private void Text(string text)
         {

@@ -14,6 +14,23 @@ public class CompactTests(ITestOutputHelper output)
     private const float _POSITION_LIMIT = Compact.PositionTolerance + 0.87f;
     private const float _ROTATION_LIMIT = Compact.RotationTolerance + 0.5f;
 
+    [Theory]
+    [InlineData(139.7671234)] // Tokyo. Past 107 degrees, the zigzagged value doesn't fit in an int.
+    [InlineData(-179.9)]
+    [InlineData(180.0)]
+    public void Longitude_AnywhereOnEarth(double longitude)
+    {
+        Recording sample = Sample();
+        var moved = new Recording
+        {
+            ReferenceLatitude = -89.5, ReferenceLongitude = longitude, SeaLevel = sample.SeaLevel, StartUtc = sample.StartUtc, Gravity = sample.Gravity,
+            Vehicles = sample.Vehicles, Frames = sample.Frames, Bullets = [], Hits = [], Events = [],
+        };
+        Recording read = Compact.Decode(Compact.Encode(moved));
+        Assert.Equal(longitude, read.ReferenceLongitude, 7);
+        Assert.Equal(-89.5, read.ReferenceLatitude, 7);
+    }
+
     [Fact]
     public void SampleLog_RoundTrips()
     {
