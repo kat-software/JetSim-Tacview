@@ -20,8 +20,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region PRIVATE FIELDS
 
-        [Tooltip("Says when the recording started, how long it is, its size and who recorded it.")]
+        [Tooltip("The recording's name, when it started, how long it is, and who recorded it.")]
         [SerializeField] private TextMeshProUGUI label;
+        [Tooltip("The recording's size, on the right.")]
+        [SerializeField] private TextMeshProUGUI sizeLabel;
         [Tooltip("Coloured to show the selected row.")]
         [SerializeField] private Graphic background;
         [SerializeField] private Color normalColor = new Color(0.16f, 0.18f, 0.2f, 1f);
@@ -36,10 +38,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region ROW
 
         /// <remarks>Called by TV_SavedRecordings.</remarks>
-        internal void _Show(int index, string text, bool selected)
+        internal void _Show(int index, string text, string size, bool selected)
         {
             _index = index;
             if (label) label.text = text;
+            if (sizeLabel) sizeLabel.text = size;
             if (background) background.color = selected ? selectedColor : normalColor;
         }
 

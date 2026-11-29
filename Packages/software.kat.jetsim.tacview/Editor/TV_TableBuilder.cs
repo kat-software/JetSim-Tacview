@@ -111,6 +111,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             GameObject savedObject = Make("Saved Recordings", root.transform);
             var saved = Add<TV_SavedRecordings>(savedObject);
             Add<TV_CompactReader>(savedObject);
+            var detailsReader = Add<TV_CompactReader>(Make("Details Reader", savedObject.transform));
             GameObject urlObject = Make("URL Loader", root.transform);
             var loader = Add<TV_UrlLoader>(urlObject);
             Add<TV_CompactReader>(urlObject);
@@ -119,7 +120,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
 
             BuildUI(root.transform, controls, saved, loader);
             Set(share, ("controls", controls));
-            Set(saved, ("controls", controls));
+            Set(saved, ("controls", controls), ("detailsReader", detailsReader));
             Set(loader, ("controls", controls));
             Set(controls, ("player", player), ("share", share), ("savedRecordings", saved));
             SetArray(controls, "lockedSelectables", _locked);
@@ -134,11 +135,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
             GameObject canvasObject = Make("Table UI", root, typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster), typeof(VRCUiShape));
             canvasObject.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
             var canvasRect = (RectTransform)canvasObject.transform;
-            canvasRect.sizeDelta = new Vector2(1200f, 650f);
+            canvasRect.sizeDelta = new Vector2(1500f, 700f);
             canvasRect.localScale = Vector3.one * _UI_SCALE;
             canvasRect.localPosition = new Vector3(0f, 1.1f, -0.95f);
             canvasRect.localRotation = Quaternion.Euler(30f, 0f, 0f);
-            MakeImage(canvasObject.transform, "Background", 0f, 0f, 1200f, 650f, new Color(0.08f, 0.09f, 0.1f, 0.92f));
+            MakeImage(canvasObject.transform, "Background", 0f, 0f, 1500f, 700f, new Color(0.08f, 0.09f, 0.1f, 0.92f));
 
             Transform c = canvasObject.transform;
             UdonBehaviour playback = Udon(controls);
@@ -188,32 +189,37 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 ("marksRoot", marks), ("killMark", killMark), ("takeOffMark", takeOffMark), ("landingMark", landingMark), ("exportButton", export),
                 ("progressBar", progressBar), ("progressRoot", progress), ("progressText", progressText));
 
-            // Saved recordings: whose, a scrolling list of them, and what to do with the selected one.
+            // Saved recordings: whose, a scrolling list of them beside the selected one's details, and what to do with it.
             UdonBehaviour saving = Udon(saved);
-            TextMeshProUGUI owner = MakeText(c, "Owner", "Your recordings", 790f, 20f, 390f, 40f, 28f);
+            TextMeshProUGUI owner = MakeText(c, "Owner", "Your recordings", 790f, 20f, 690f, 40f, 28f);
             MakeButton(c, "< Player", 790f, 64f, 190f, 44f, saving, "_PreviousOwner");
             MakeButton(c, "Player >", 990f, 64f, 190f, 44f, saving, "_NextOwner");
-            RectTransform listContent = MakeList(c, "Recordings", 790f, 116f, 390f, 220f);
+            RectTransform listContent = MakeList(c, "Recordings", 790f, 116f, 380f, 330f);
             TV_SavedRecordingRow row = MakeRow(listContent, saved);
-            Button save = MakeButton(c, "Save New", 790f, 344f, 126f, 48f, saving, "_SaveNew");
-            Button replace = MakeButton(c, "Replace", 922f, 344f, 126f, 48f, saving, "_Replace");
-            Button load = MakeButton(c, "Load", 1054f, 344f, 126f, 48f, saving, "_Load");
-            Button delete = MakeButton(c, "Delete", 790f, 398f, 190f, 48f, saving, "_Delete");
-            Button copy = MakeButton(c, "Copy to Mine", 990f, 398f, 190f, 48f, saving, "_Copy");
-            TextMeshProUGUI storage = MakeText(c, "Storage", "", 790f, 452f, 390f, 34f, 20f);
-            TextMeshProUGUI saveStatus = MakeText(c, "Save Status", "", 790f, 486f, 390f, 52f, 20f);
-            Set(saved, ("ownerText", owner), ("listContent", listContent), ("rowTemplate", row), ("storageText", storage), ("statusText", saveStatus),
-                ("saveButton", save), ("replaceButton", replace), ("loadButton", load), ("deleteButton", delete), ("copyButton", copy));
+            MakeImage(c, "Details Background", 1180f, 116f, 300f, 330f, new Color(0.11f, 0.12f, 0.14f, 1f)).raycastTarget = false;
+            TextMeshProUGUI details = MakeText(c, "Details", "", 1192f, 124f, 276f, 314f, 20f);
+            details.alignment = TextAlignmentOptions.TopLeft;
+            details.enableWordWrapping = true;
+            Button save = MakeButton(c, "Save", 790f, 454f, 130f, 48f, saving, "_Save");
+            Button saveAs = MakeButton(c, "Save As…", 926f, 454f, 130f, 48f, saving, "_SaveAs");
+            Button load = MakeButton(c, "Load", 1062f, 454f, 130f, 48f, saving, "_Load");
+            Button delete = MakeButton(c, "Delete", 1198f, 454f, 130f, 48f, saving, "_Delete");
+            Button copy = MakeButton(c, "Copy to Mine", 1334f, 454f, 146f, 48f, saving, "_Copy");
+            TextMeshProUGUI storage = MakeText(c, "Storage", "", 790f, 510f, 690f, 34f, 20f);
+            TextMeshProUGUI saveStatus = MakeText(c, "Save Status", "", 790f, 544f, 690f, 48f, 20f);
+            Set(saved, ("ownerText", owner), ("listContent", listContent), ("rowTemplate", row), ("detailsText", details), ("storageText", storage),
+                ("statusText", saveStatus), ("saveButton", save), ("saveAsButton", saveAs), ("loadButton", load), ("deleteButton", delete), ("copyButton", copy));
 
             // A recording from a URL: the converter's .jstc file, hosted somewhere VRChat loads strings from.
             UdonBehaviour loading = Udon(loader);
-            VRCUrlInputField url = MakeUrlField(c, "URL", 790f, 548f, 270f, 44f, loading);
-            MakeButton(c, "Load URL", 1070f, 548f, 110f, 44f, loading, "_LoadFromField");
-            TextMeshProUGUI urlStatus = MakeText(c, "URL Status", "", 790f, 598f, 390f, 44f, 20f);
+            VRCUrlInputField url = MakeUrlField(c, "URL", 790f, 600f, 560f, 44f, loading);
+            MakeButton(c, "Load URL", 1360f, 600f, 120f, 44f, loading, "_LoadFromField");
+            TextMeshProUGUI urlStatus = MakeText(c, "URL Status", "", 790f, 648f, 690f, 40f, 20f);
             Set(loader, ("urlField", url), ("statusText", urlStatus));
 
             // Last, so it covers everything else while it asks.
-            MakeModal(c, saved, saving, 1200f, 650f);
+            MakeSaveAs(c, saved, saving, 1500f, 700f);
+            MakeModal(c, saved, saving, 1500f, 700f);
 
             foreach (Transform t in canvasObject.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = _UI_LAYER;
         }
@@ -287,12 +293,63 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI label = MakeText(go.transform, "Label", "", 0f, 0f, 0f, 0f, 18f);
             Stretch(label.rectTransform);
             label.rectTransform.offsetMin = new Vector2(10f, 2f);
-            label.rectTransform.offsetMax = new Vector2(-10f, -2f);
+            label.rectTransform.offsetMax = new Vector2(-84f, -2f);
+            label.enableWordWrapping = false;
+            label.overflowMode = TextOverflowModes.Ellipsis;
+            TextMeshProUGUI size = MakeText(go.transform, "Size", "", 0f, 0f, 0f, 0f, 18f);
+            size.rectTransform.anchorMin = new Vector2(1f, 0f);
+            size.rectTransform.anchorMax = new Vector2(1f, 1f);
+            size.rectTransform.pivot = new Vector2(1f, 0.5f);
+            size.rectTransform.sizeDelta = new Vector2(76f, 0f);
+            size.rectTransform.anchoredPosition = new Vector2(-8f, 0f);
+            size.alignment = TextAlignmentOptions.MidlineRight;
             var row = Add<TV_SavedRecordingRow>(go);
-            Set(row, ("savedRecordings_Singleton", saved), ("label", label), ("background", background));
+            Set(row, ("savedRecordings_Singleton", saved), ("label", label), ("sizeLabel", size), ("background", background));
             UnityEventTools.AddStringPersistentListener(go.GetComponent<Button>().onClick, Udon(row).SendCustomEvent, "_Select");
             go.SetActive(false);
             return row;
+        }
+
+        /// <summary>A window over the whole UI that asks for a recording's name.</summary>
+        private static void MakeSaveAs(Transform parent, TV_SavedRecordings saved, UdonBehaviour saving, float width, float height)
+        {
+            Image shade = MakeImage(parent, "Save As Window", 0f, 0f, width, height, new Color(0f, 0f, 0f, 0.7f)); // Blocks clicks behind it.
+            Image panel = MakeImage(shade.transform, "Save As Panel", (width - 620f) / 2f, (height - 250f) / 2f, 620f, 250f, new Color(0.14f, 0.15f, 0.17f, 1f));
+            MakeText(panel.transform, "Title", "Save As", 30f, 20f, 560f, 40f, 28f);
+            TMP_InputField field = MakeNameField(panel.transform, "Name", 30f, 76f, 560f, 56f);
+            MakeText(panel.transform, "Limit", "Up to " + TV_SavedRecordings._MAX_NAME + " characters", 30f, 134f, 560f, 28f, 18f).color = new Color(1f, 1f, 1f, 0.55f);
+            MakeButton(panel.transform, "Cancel", 60f, 176f, 230f, 56f, saving, "_SaveAsCancel");
+            Button confirm = MakeButton(panel.transform, "Save", 330f, 176f, 230f, 56f, saving, "_SaveAsConfirm");
+            confirm.GetComponent<Image>().color = new Color(0.22f, 0.42f, 0.62f, 1f);
+            Set(saved, ("saveAsRoot", shade.gameObject), ("nameField", field));
+            shade.gameObject.SetActive(false);
+        }
+
+        /// <summary>A single-line TextMeshPro input field, limited to the longest name.</summary>
+        private static TMP_InputField MakeNameField(Transform parent, string name, float x, float y, float width, float height)
+        {
+            GameObject go = Make(name, parent, typeof(RectTransform), typeof(Image), typeof(TMP_InputField));
+            Place((RectTransform)go.transform, x, y, width, height);
+            go.GetComponent<Image>().color = new Color(0.08f, 0.09f, 0.1f, 1f);
+            var area = (RectTransform)Make("Text Area", go.transform, typeof(RectTransform), typeof(RectMask2D)).transform;
+            Stretch(area);
+            area.offsetMin = new Vector2(12f, 6f);
+            area.offsetMax = new Vector2(-12f, -6f);
+            TextMeshProUGUI placeholder = MakeText(area, "Placeholder", "Name", 0f, 0f, 0f, 0f, 24f);
+            Stretch(placeholder.rectTransform);
+            placeholder.color = new Color(1f, 1f, 1f, 0.35f);
+            TextMeshProUGUI text = MakeText(area, "Text", "", 0f, 0f, 0f, 0f, 24f);
+            Stretch(text.rectTransform);
+            text.enableWordWrapping = false;
+            var field = go.GetComponent<TMP_InputField>();
+            field.textViewport = area;
+            field.textComponent = text;
+            field.placeholder = placeholder;
+            field.characterLimit = TV_SavedRecordings._MAX_NAME;
+            field.lineType = TMP_InputField.LineType.SingleLine;
+            field.fontAsset = text.font;
+            field.pointSize = 24f;
+            return field;
         }
 
         /// <summary>A window over the whole UI that asks before deleting or replacing a recording.</summary>

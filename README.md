@@ -85,13 +85,15 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 
 ## Saving recordings
 
-A `TV_SavedRecordings` keeps a list of each player's saved recordings, so they keep them between sessions. Point its **Controls** at the table's `TV_PlaybackControls`, and the controls' **Saved Recordings** back at it. It needs a `TV_CompactReader` on the same object. The `Tacview Table` prefab has it set up.
+A `TV_SavedRecordings` keeps a named list of each player's saved recordings, so they keep them between sessions. Saving works like an image editor's. Point its **Controls** at the table's `TV_PlaybackControls`, and the controls' **Saved Recordings** back at it. It needs a `TV_CompactReader` on the same object. The `Tacview Table` prefab has it set up.
 
-* **Save New** adds what's on the table: the preview, trimmed, or the recording shared with everyone. Recordings are saved in the compact format, about 27 KB per 10 minutes of 4 jets.
+* **Save** writes what's on the table over your recording it was loaded from, such as a trimmed version of it. For anything else, it's Save As.
+* **Save As** asks for a name, up to 32 characters, and saves what's on the table: the preview, trimmed, or the recording shared with everyone. If you already have a recording with that name, it asks before replacing it. Recordings are saved in the compact format, about 27 KB per 10 minutes of 4 jets.
 * **Load** opens the selected recording, yours or another player's, in the preview, where it can be trimmed, played for everyone, exported, or saved again.
-* **Replace** saves what's on the table over your recording it was loaded from, such as a trimmed version of it. It asks first.
 * **Delete** removes your selected recording. It asks first.
-* **Copy to Mine** adds another player's selected recording to your list, byte for byte, still naming who recorded it. It works while they're in the instance.
+* **Copy to Mine** adds another player's selected recording to your list, byte for byte, still naming who recorded it, with a number after its name if you have one called that. It works while they're in the instance.
+
+Each row shows the name, when it was recorded, how long it is, and its size on the right. Selecting one shows more beside the list: who recorded it, how many aircraft and kills, and every pilot who flew in it.
 
 Each player has 100,000 bytes of player data and another 100,000 of player object data in a world. Recordings share them with everything else the world saves, so set how much they may use. The list can hold as many recordings as fit in the two together:
 
@@ -100,7 +102,7 @@ Each player has 100,000 bytes of player data and another 100,000 of player objec
 
 A save goes to player data while it fits there, then to the player object. One that doesn't fit isn't saved; the status says how big it is and the most room left. The build fails if a budget is over 100,000 bytes, or the store can't persist.
 
-The UI is optional: a scroll view's content and a row template for the list, texts for the owner, the storage used and the status, buttons on `_SaveNew`, `_Replace`, `_Load`, `_Delete` and `_Copy`, `_PreviousOwner` and `_NextOwner` to pick whose recordings to show, and a confirmation window with buttons on `_ModalConfirm` and `_ModalCancel`.
+The UI is optional: a scroll view's content and a row template for the list, a details text with a second `TV_CompactReader` for it, texts for the owner, the storage used and the status, buttons on `_Save`, `_SaveAs`, `_Load`, `_Delete` and `_Copy`, `_PreviousOwner` and `_NextOwner` to pick whose recordings to show, a Save As window with a `TMP_InputField` and buttons on `_SaveAsConfirm` and `_SaveAsCancel`, and a confirmation window with buttons on `_ModalConfirm` and `_ModalCancel`.
 
 ### Loading from a URL
 

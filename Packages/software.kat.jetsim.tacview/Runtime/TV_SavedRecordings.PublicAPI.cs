@@ -33,6 +33,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return index >= 0 && index < _entryCount ? EntryData(index) : new byte[0];
         }
 
+        /// <summary>The name one of a player's recordings was saved under.</summary>
+        [PublicAPI]
+        public string GetName(VRCPlayerApi player, int index)
+        {
+            ListFor(player);
+            return index >= 0 && index < _entryCount ? _entryNames[index] : "";
+        }
+
         /// <summary>When one of a player's recordings started, from its header.</summary>
         [PublicAPI]
         public System.DateTime GetStartUtc(VRCPlayerApi player, int index)
@@ -65,13 +73,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public int BudgetBytes => BudgetBytes_Internal();
 
-        /// <summary>Saves what's on the table, the preview trimmed or the shared recording, as a new recording.</summary>
+        /// <summary>
+        /// Saves what's on the table, the preview trimmed or the shared recording, as a new recording. A name the local
+        /// player already uses gets a number after it. Names are cut to <see cref="_MAX_NAME"/> characters.
+        /// </summary>
         [PublicAPI]
-        public bool SaveTable() => EncodeTable(_ACTION_SAVE);
+        public bool SaveTable(string name)
+        {
+            _pendingName = UniqueName(name);
+            return EncodeTable(_ACTION_SAVE);
+        }
 
-        /// <summary>Adds a compact recording to the local player's list, if it fits in the budget.</summary>
+        /// <summary>Adds a compact recording to the local player's list under a name, if it fits in the budget.</summary>
         [PublicAPI]
-        public bool SaveRecording(byte[] data) => SaveRecording_Internal(data);
+        public bool SaveRecording(string name, byte[] data) => SaveRecording_Internal(UniqueName(name), data);
 
         /// <summary>Deletes one of the local player's recordings straight away, without asking.</summary>
         [PublicAPI]

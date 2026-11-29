@@ -20,11 +20,11 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 
 ## Saved recordings
 
-9. A clicks **Save New**. On B, **Player >** shows A's recordings, with the new one naming A as the recorder. Time how long it takes to appear for B.
+9. A clicks **Save As…**, types a name with the VRChat keyboard, and saves. On B, **Player >** shows A's recordings, with the new one under that name and naming A as the recorder. Time how long it takes to appear for B. Selecting it lists the pilots who flew in it.
 10. B selects A's recording, clicks **Load**, then **Copy to Mine**. B's list now has it, and it plays the same.
 11. A leaves and rejoins. A's recordings are still there. B saw A's list go when A left.
 12. A saves until the budget is full. The next save says it's too big, with the most room left, and nothing is lost.
-13. A loads one of their recordings, trims it, and clicks **Replace**. The window asks first; **Cancel** leaves it alone. Confirming makes it smaller, and it plays the same over the part that was kept.
+13. A loads one of their recordings, trims it, and clicks **Save**. It's written over without asking, smaller, and it plays the same over the part that was kept. **Save As…** with the same name asks first, and **Cancel** leaves it alone.
 14. A selects a recording and clicks **Delete**. The window names it; confirming removes it.
 15. Scroll the list with a VR laser and with a mouse, with more recordings than fit.
 16. If the world has a player object store: save past the player data budget, and check the next one lands there and B sees it.
