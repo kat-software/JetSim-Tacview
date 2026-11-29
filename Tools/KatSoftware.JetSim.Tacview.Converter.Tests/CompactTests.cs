@@ -93,6 +93,50 @@ public class CompactTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void LogExport_OfACompactRecording_ReadsBack()
+    {
+        Recording recording = Sample();
+        string base64 = Convert.ToBase64String(Compact.Encode(recording));
+        // Split like the recorder does, over chunk lines with the pieces as tokens.
+        string[] pieces = Enumerable.Range(0, (base64.Length + 999) / 1000).Select(i => base64.Substring(i * 1000, Math.Min(1000, base64.Length - i * 1000))).ToArray();
+        string[] lines = pieces.Select((p, i) => $"[JetSimTacview] 20261127T224659Z {i + 1}/{pieces.Length} " + (i == 0 ? "JSTVC 1 " : "") + p).ToArray();
+
+        LogReader.LogRecording logRecording = Assert.Single(LogReader.Read(lines).Complete);
+        Recording read = Recording.FromLog(logRecording.Payload);
+        Assert.Equal(recording.Frames.Length, read.Frames.Length);
+        Assert.Equal(recording.Vehicles, read.Vehicles);
+    }
+
+    [Fact]
+    public void TextExport_WithATrim_IsCutToIt()
+    {
+        string payload = LogReader.Read(SampleLog).Complete[0].Payload;
+        Recording whole = Recording.Parse(payload);
+        // Version 4 ends with the part to keep.
+        string trimmed = payload.Replace("JSTV 2 ", "JSTV 4 ").Replace(" END", " EVENTS 0 TRIM 10 20 END");
+        Recording cut = Recording.Parse(trimmed);
+        Assert.Equal(0f, cut.Frames[0].Time);
+        Assert.True(cut.Frames[^1].Time >= 10f - 0.001f && cut.Frames[^1].Time <= 10.6f, $"{cut.Frames[^1].Time}");
+        float shift = whole.Frames.Last(f => f.Time <= 10f).Time;
+        Assert.Equal(whole.StartUtc.AddSeconds(shift), cut.StartUtc);
+    }
+
+    [Fact]
+    public void Acmi_OfARecordingTrimmedAfterADeath_HasNothingBeforeZero()
+    {
+        Recording recording = Dogfight(jets: 2, seconds: 20, seed: 3);
+        recording = With(recording, [new Recording.VehicleEvent(4.5f, Recording.EventKind.Destroyed, 1, 0, "")]);
+        Recording cut = recording.Trimmed(5f, 15f);
+        Assert.Contains(cut.Events, e => e.Kind == Recording.EventKind.Destroyed && e.Time < 0f);
+
+        string[] lines = AcmiWriter.Write(cut).Split('\n');
+        Assert.DoesNotContain(lines, l => l.StartsWith("#-"));
+        Assert.DoesNotContain(lines, l => l.StartsWith("0,Event=Destroyed"));
+        // Half a second into the fade at the start.
+        Assert.Contains("2,Visible=0.5", lines);
+    }
+
+    [Fact]
     public void Repeats_AreDropped_AndOnlyRepeats()
     {
         Recording.Bullet Bullet(float sample, float spawn, uint id) => new(sample, spawn, spawn + 2f, id, Vector3.Zero, Vector3.UnitZ * 1000f, 1f);

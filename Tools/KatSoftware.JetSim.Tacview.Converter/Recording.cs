@@ -45,6 +45,17 @@ public sealed class Recording
     /// <param name="Text">The new pilot for Pilot, the killer's pilot for Destroyed.</param>
     public sealed record VehicleEvent(float Time, EventKind Kind, int Vehicle, int Other, string Text);
 
+    /// <summary>
+    /// Reads a recording from the log: the text export, or a compact recording (a shared or saved one) as base64 after
+    /// <c>JSTVC &lt;version&gt;</c>, split over the chunks' tokens.
+    /// </summary>
+    public static Recording FromLog(string payload)
+    {
+        if (!payload.StartsWith("JSTVC ")) return Parse(payload);
+        string[] tokens = payload.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return Compact.Decode(System.Convert.FromBase64String(string.Concat(tokens.Skip(2))));
+    }
+
     /// <summary>Parses the token stream TV_Recorder writes. See the EXPORT region there for the layout.</summary>
     public static Recording Parse(string payload)
     {
@@ -52,7 +63,7 @@ public sealed class Recording
 
         tokens.Expect("JSTV");
         int version = tokens.Int();
-        if (version is < 2 or > 3) throw new FormatException($"Unsupported export version {version}. This converter reads versions 2 and 3.");
+        if (version is < 2 or > 4) throw new FormatException($"Unsupported export version {version}. This converter reads versions 2 to 4.");
 
         tokens.Expect("REF");
         double latitude = tokens.Double();
@@ -113,9 +124,20 @@ public sealed class Recording
                 events[i] = new VehicleEvent(tokens.Float(), (EventKind)tokens.Int(), tokens.Int(), tokens.Int(), tokens.Text());
         }
 
+        // Version 4 can end with the part to keep, from the preview's trim handles.
+        float trimStart = 0f, trimEnd = float.PositiveInfinity;
+        bool trimmed = false;
+        if (version >= 4 && tokens.Peek() == "TRIM")
+        {
+            tokens.Expect("TRIM");
+            trimStart = tokens.Float();
+            trimEnd = tokens.Float();
+            trimmed = true;
+        }
+
         tokens.Expect("END");
 
-        return new Recording
+        var recording = new Recording
         {
             ReferenceLatitude = latitude,
             ReferenceLongitude = longitude,
@@ -128,6 +150,7 @@ public sealed class Recording
             Hits = hits,
             Events = events,
         };
+        return trimmed ? recording.Trimmed(trimStart, trimEnd) : recording;
     }
 
     private sealed class TokenReader(string payload)
@@ -140,6 +163,8 @@ public sealed class Recording
             if (_index == _tokens.Length) throw new FormatException("The export ended early.");
             return _tokens[_index++];
         }
+
+        public string? Peek() => _index < _tokens.Length ? _tokens[_index] : null;
 
         public void Expect(string marker)
         {

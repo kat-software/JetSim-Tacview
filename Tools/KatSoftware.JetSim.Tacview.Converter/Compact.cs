@@ -65,7 +65,7 @@ public static class Compact
             w.Text(vehicle.ObjectType);
             w.Text(vehicle.Color);
             w.Text(vehicle.Callsign);
-            w.Text(PilotAt(recording, v, shift));
+            w.Text(Trimming.PilotAt(recording, v, shift));
         }
 
         // Frame times, in hundredths of a second: about 3% smaller than milliseconds, and at most 5 ms off.
@@ -119,7 +119,7 @@ public static class Compact
         w.Channel(hits.Select(h => M(h.Radius)).ToArray(), hits.Length);
 
         // Events in the range, plus what the range starts with.
-        List<Recording.VehicleEvent> events = EventsFrom(recording, shift, end);
+        List<Recording.VehicleEvent> events = Trimming.EventsFrom(recording, shift, end);
         w.UInt(events.Count);
         int lastTime = 0;
         foreach (Recording.VehicleEvent e in events)
@@ -412,45 +412,6 @@ public static class Compact
     private static float Angle(Quaternion a, Quaternion b) => 2f * MathF.Acos(Math.Min(1f, MathF.Abs(Quaternion.Dot(a, b)))) * (180f / MathF.PI);
 
     #endregion // CURVE
-
-    #region EVENTS
-
-    /// <summary>The pilot at a time: the last pilot event up to then, or the one the recording started with.</summary>
-    private static string PilotAt(Recording recording, int vehicle, float time)
-    {
-        string pilot = recording.Vehicles[vehicle].Pilot;
-        foreach (Recording.VehicleEvent e in recording.Events)
-            if (e.Kind == Recording.EventKind.Pilot && e.Vehicle == vehicle && e.Time <= time) pilot = e.Text;
-        return pilot;
-    }
-
-    /// <summary>
-    /// The events between two times, plus the state the range starts in: a vehicle that's left is left at the start,
-    /// and one that's still destroyed keeps its Destroyed event, before the start, so it stays hidden until it respawns.
-    /// Pilots at the start go in the vehicle list instead.
-    /// </summary>
-    private static List<Recording.VehicleEvent> EventsFrom(Recording recording, float start, float end)
-    {
-        var events = new List<Recording.VehicleEvent>();
-        for (int v = 0; v < recording.Vehicles.Length; v++)
-        {
-            Recording.VehicleEvent? presence = null, death = null;
-            foreach (Recording.VehicleEvent e in recording.Events)
-            {
-                if (e.Vehicle != v || e.Time > start) continue;
-                if (e.Kind is Recording.EventKind.Left or Recording.EventKind.Returned) presence = e;
-                if (e.Kind == Recording.EventKind.Destroyed) death = e;
-                if (e.Kind is Recording.EventKind.Respawned or Recording.EventKind.Returned) death = null;
-            }
-            if (presence?.Kind == Recording.EventKind.Left) events.Add(presence with { Time = start });
-            if (death != null) events.Add(death);
-        }
-
-        events.AddRange(recording.Events.Where(e => e.Time > start && e.Time <= end));
-        return events.OrderBy(e => e.Time).ToList();
-    }
-
-    #endregion // EVENTS
 
     #region UNITS
 

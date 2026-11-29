@@ -140,6 +140,8 @@ public static class AcmiWriter
     private static void AddEventLines(List<TimedLine> lines, Recording recording, Recording.VehicleEvent vehicleEvent)
     {
         if (vehicleEvent.Vehicle < 0 || vehicleEvent.Vehicle >= recording.Vehicles.Length) return;
+        // A trimmed recording keeps a death from before its start, for the fade. It already happened, so it's no event.
+        if (vehicleEvent.Time < 0f) return;
 
         string id = Id((ulong)vehicleEvent.Vehicle + 1);
         string name = DisplayName(recording.Vehicles[vehicleEvent.Vehicle]);
@@ -179,13 +181,15 @@ public static class AcmiWriter
     /// </summary>
     private static void AddDeathLines(List<TimedLine> lines, Deaths.Death death, string explosionId, FlatWorldProjection projection)
     {
-        // Tacview interpolates between keyframes, so a linear fade needs only its two ends.
+        // Tacview interpolates between keyframes, so a linear fade needs only its two ends. A trimmed recording can start
+        // after the death, so nothing goes before 0: the fade starts at 0 from how far it had got.
         string planeId = Id((ulong)death.Vehicle + 1);
         float back = Math.Min(death.RespawnTime, death.LeftTime);
         // Ends just before it comes back or leaves, so the last key doesn't land on a removed object.
         float fadeEnd = Math.Min(death.Time + Deaths.PlaneFade, back - _HOLD_GAP);
-        lines.Add(new TimedLine(death.Time, 0, planeId + ",Visible=1"));
-        if (fadeEnd > death.Time) lines.Add(new TimedLine(fadeEnd, 0, planeId + ",Visible=" + Format(Deaths.PlaneVisible(fadeEnd - death.Time), "0.##")));
+        float fadeStart = Math.Max(death.Time, 0f);
+        if (fadeStart < back) lines.Add(new TimedLine(fadeStart, 0, planeId + ",Visible=" + Format(Deaths.PlaneVisible(fadeStart - death.Time), "0.##")));
+        if (fadeEnd > fadeStart) lines.Add(new TimedLine(fadeEnd, 0, planeId + ",Visible=" + Format(Deaths.PlaneVisible(fadeEnd - death.Time), "0.##")));
 
         // A plane that turned back on comes back as a new object, which is visible already. One that respawned stays
         // invisible until just before, so it doesn't fade back in over the whole time it was dead.
@@ -196,13 +200,18 @@ public static class AcmiWriter
         }
 
         // The radius slows as it grows, so it needs steps. The fade is linear, so only its ends.
+        // Only the steps from 0 on. The first one written creates the explosion.
+        if (death.Time + Deaths.ExplosionDuration <= 0f) return;
         int explosionSteps = (int)Math.Round(Deaths.ExplosionDuration / _EFFECT_STEP);
+        bool created = false;
         for (int k = 0; k <= explosionSteps; k++)
         {
             float since = k * _EFFECT_STEP;
+            if (death.Time + since < 0f) continue;
             (float radius, float visible) = Deaths.Explosion(since);
-            string line = explosionId + (k == 0 ? ",T=" + projection.SimpleTransform(death.Position) + ",Type=Misc+Explosion" : "")
-                + ",Radius=" + Format(radius, "0.#") + (k == 0 || k == explosionSteps ? ",Visible=" + Format(visible, "0.##") : "");
+            string line = explosionId + (!created ? ",T=" + projection.SimpleTransform(death.Position) + ",Type=Misc+Explosion" : "")
+                + ",Radius=" + Format(radius, "0.#") + (!created || k == explosionSteps ? ",Visible=" + Format(visible, "0.##") : "");
+            created = true;
             lines.Add(new TimedLine(death.Time + since, 0, line));
         }
         lines.Add(new TimedLine(death.Time + Deaths.ExplosionDuration, 1, "-" + explosionId));
