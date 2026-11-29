@@ -1,6 +1,6 @@
 # Making the compact format smaller
 
-An investigation, not a build: nothing here is in the package yet. The numbers come from a lab that takes the compact format apart into the integer streams it writes, then tries other predictors, representations and coders on the same streams.
+The investigation behind version 3 of the compact format, which is now built; "Built" at the end says what changed from the plan. The numbers come from a lab that takes the compact format apart into the integer streams it writes, then tries other predictors, representations and coders on the same streams.
 
 ## The short version
 
@@ -84,12 +84,13 @@ The range coder's output is already as dense as it gets, so zipping it saves und
 - **What synthetic data can't settle:** real SaccFlight flight is smoother than a random walk, so prediction should gain more on it, not less. Real hits come from every bullet, not just recorded ones, so there are about four times more hits than in the corpus, and they cluster on targets; hits may matter more than they do here. A real dogfight log (Testing.md, the SaccFlight section) would settle both.
 - **VRChat's limit** counts player data's compressed size. Deflate saves only 5% on today's bytes, so if VRChat compresses with something like it, today's recordings use nearly their full size, and these gains carry over to the budget.
 
-## If it's built
+## Built
 
-A version 3 of the compact format, with version 1 and 2 still read:
+Version 3 is the plan above, in the converter (`Compact`, `CompactCoding`, with versions 1 and 2 still read by `CompactV2`) and in Udon (`TV_CompactWriter`, `TV_CompactReader`, version 3 only):
 
-- Yaw, pitch and roll in 1/512 turns, unwrapped, with the reader building the quaternion.
-- Each channel's prediction by time; position from the nose and speed, so each vehicle's rotation and speed are read before its positions.
-- Both coders, chosen by a flag in the header, with the range coder as the default: each bit length as one adaptive symbol, the top two or three bits under it adaptive, and the rest plain in groups of up to 16. Huffman bit lengths for when decoding speed matters more than 8%. Both need the C# reference and the Udon reader and writer, and the harness's byte-for-byte checks.
-- Bullets reordered within each check, positions along the stream, death from spawn, and the coarser units.
-- The tolerances as they are unless you want to trade them.
+- Yaw, pitch and roll in 1/512 turns, unwrapped; the reader builds the quaternion with `Quaternion.Euler`.
+- Every prediction is in integers, the nose step through a 129-entry quarter-sine table, so the C# and Udon writers and readers agree exactly. The Udon reader rebuilds the C# writer's files to the same frames, 0 mm apart, in both coders.
+- Both coders, chosen by the header's coder field: the range coder by default, with each bit length as one adaptive symbol, two adaptive bits under it and the rest plain in groups of up to 16; or Huffman bit lengths, with a 9-bit lookup table per context in the Udon reader.
+- Bullets sorted by sample time and then age, positions along the stream, death from spawn, and the coarser units. The tolerances are unchanged.
+
+Measured headless on Unity 6, the harness's 10-minute dogfight of 4 jets went from 27.0 to 9.0 KB. The Udon writer takes about 950 ms in all and the reader 580 ms, against 400 and 140 ms in version 2, both sliced at 2 ms a frame. The converter tests' dogfight, whose velocity doesn't lag the nose, went from 27.0 to 11.6 KB.
