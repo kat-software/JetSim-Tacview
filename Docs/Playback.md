@@ -223,7 +223,7 @@ Nothing runs for a player who isn't using it:
 
 Recording 16 vehicles costs about 570 µs four times a second, and about 2.4 µs a frame otherwise (headless, Unity 6). Encoding runs in slices of 2 ms. Over 8 runs with the range coder, on a gunfight of 4 jets stored as bursts, the median slice took 2.1 ms, 99% of each run's slices took at most 2.6 to 4.1 ms, and the longest took 7.5 ms. Garbage collection and other load on the machine can stretch any slice.
 
-Decoding starts within 0.3 ms for 4 jets and 0.6 ms for 16, then runs in slices of 2 ms, 99% of them usually under 2.8 ms. After a load, the tracers get ready over the next frames, 1 ms at a time: 8 frames for 2,750 bullets in 82 bursts, 51 for 1,000 bullets from each of 8 guns, and 75 for 8,000 in bursts that overlap 8 at a time. The replay already plays meanwhile, without tracers.
+Decoding starts within 0.3 ms for 4 jets and 0.6 ms for 16, then runs in slices of 2 ms, 99% of them usually under 2.8 ms, also with 61 missiles and 400 events. The checksum of 72,000 bytes adds about 10 slices to a read and 10 to 30 to a write. After a load, the tracers get ready over the next frames, 1 ms at a time: 8 frames for 2,750 bullets in 82 bursts, 51 for 1,000 bullets from each of 8 guns, and 75 for 8,000 in bursts that overlap 8 at a time. The replay already plays meanwhile, without tracers. Missiles from your own recording are grouped in the same slices, 22 frames for 61 missiles with 13,200 samples, and show once that's done. Explosions are made when the replay first gets to them, so 200 kills add about 1 ms to a load.
 
 Allocating the frame arrays for 16 aircraft and 30 minutes takes 0.7 ms. The first recording of a session took about 50 ms in the editor, and the first load about 60 ms, nearly all of it the one-off cost Udon has for the first call of each extern in a session. It isn't measured in the client. It used to freeze for 480 ms to gather every bullet, and for 12 to 17 ms to write each part of a vehicle's frames. The bytes are the same.
 
@@ -248,9 +248,11 @@ Each vehicle's health and how full its tank is, in whole percent, on every frame
 - **The table doesn't show them.** They're there for a world's own display to read.
 - **Tested headless:** health within half a percent and fuel as the rule above says, unknown where they were, in both coders, sliced, and trimmed after decoding. The C# and Udon readers read each other's files the same. A version 4 recording loads without them, and trims into a version 5 one.
 
-### Layout, version 5
+### Layout, version 6
 
-Version 5 added health and fuel to version 4: 4 more contexts, what each vehicle's full tank weighs in kg as a uint after its 5 texts, and after all the vehicles' tracks, per vehicle its health and then its fuel. Each is the count of changes, then per change the frames since the last one (minus the gap before it), and the percent minus the last one. -1 is unknown, which is how each starts. Both readers still read version 4, which has none of it.
+Version 6 added a checksum to version 5: the last 4 bytes, lowest first, over everything before them. `TV_Checksum` and `Compact.Checksum` take 8 bytes at a time, then the bytes left over and the length. Readers check it before anything after the header, and refuse a recording that doesn't match. Versions 3 to 5 have none, so some damage in them still reads as another recording, but none of it halts the reader. In the header, a whole number that can be negative is zigzagged into 32 bits without a sign.
+
+Version 5 added health and fuel to version 4: 4 more contexts, what each vehicle's full tank weighs in kg as a uint after its 5 texts, and after all the vehicles' tracks, per vehicle its health and then its fuel. Each is the count of changes, then per change the frames since the last one (minus the gap before it), and the percent minus the last one. -1 is unknown, which is how each starts. Both readers still read versions 5 and 4; 4 has none of it.
 
 Version 4 added bursts to version 3: a uint in the header, right after the coder, that's 0 for every bullet and 1 for bursts, and 9 more contexts. Both readers still read version 3, which has neither. Everything else below is the same.
 
@@ -259,7 +261,7 @@ With bursts, these are in place of 3 and 4 below:
 1. The gun count, then per gun its vehicle (or -1 for one in the world's axes), place in decimetres (x, y, z), speed in m/s, spread in 1/1000 rad and gravity scale in thousandths.
 2. The burst count, then per burst by start time: its start in hundredths of a second minus the last one's, length in hundredths, gun, bullet count, life in hundredths minus the same gun's last, and a code for how many aims follow (0 for 1, else 2^(code-1) + 1, up to 6). Each aim is yaw and pitch in 1/2048 turns, relative to the vehicle, minus the gun's last aim.
 
-Version 3 predicts every value from the ones before it and codes the differences with a range coder, or with Huffman codes when the header says so. See Compression.md for why. The converter still reads versions 1 and 2; the Udon reader reads versions 3 to 5.
+Version 3 predicts every value from the ones before it and codes the differences with a range coder, or with Huffman codes when the header says so. See Compression.md for why. The converter still reads versions 1 and 2; the Udon reader reads versions 3 to 6.
 
 **The header** is one bit stream, filled from each byte's lowest bit, so a saved recording can be listed without decoding it:
 
