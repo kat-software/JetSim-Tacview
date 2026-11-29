@@ -365,6 +365,13 @@ A recording hosted somewhere VRChat can load strings from. The converter writes 
 - A real download in the client: which hosts work without untrusted URLs turned on, and that `ResultBytes` really is the file's bytes for a binary file, rather than text decoded and encoded again.
 - VRChat allows one string download every 5 seconds, so a second load in that time waits in VRChat's queue.
 
+## The prefab
+
+`Tacview Table` holds the table, the player and its templates, the controls, the compact writer, the shared recording with one 200,000-byte chunk, saved recordings with 4 player data slots in 51,200 bytes, and the URL loader, with one world-space canvas wired to them. `TV_TableBuilder` builds it from code in a temporary scene, so the open scene isn't touched; it's built in Unity 2022.3, the oldest version the package supports.
+
+- **Tested headless on Unity 6** with the `Tacview` prefab and three jets, using only the prefab's buttons: preview, play, play for everyone, save, load, export and the slot buttons all work, and the recorder finds the table's writer.
+- **Two real clients:** see Testing.md for the checks that need the VRChat client.
+
 ## To verify before building on it
 
 1. **Persistence:** how long 100 KB of player data or player object data takes to reach the other players (at the measured 8 KB a second, about 12 s), and whether a late joiner gets it before they open the table. ClientSim doesn't sync, so this needs two real clients.

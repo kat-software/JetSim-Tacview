@@ -71,6 +71,18 @@ In Tacview, pilots show up as pilot names, and the rest as TakenOff, Landed and 
 
 ---
 
+## The replay table
+
+Drop the `Tacview Table` prefab into the world, next to the `Tacview` prefab. It has everything wired together: the table and its map root, the replay player, the playback controls with a timeline, trim handles and kill marks, playing for everyone, saved recordings, loading from a URL, and a UI for all of it.
+
+* **The map:** put your map model under **Table/Map**, and set the `TV_Table`'s **World Centre**, **Scale** (world metres per map unit, 12,500 by default, so the 1.6 m table shows 20 km) and **Map Half Size**.
+* **Models:** give each vehicle recorder a **Table Model**. Vehicles without one use the fallback model under **Player/Templates**, where the label, explosion, tracer, missile and bomb templates are too.
+* **The lock:** add display names to the controls' **Allow List** to let them use the controls while they're locked, besides the instance owner and the master.
+
+The UI is a plain starting point; restyle or replace it, keeping the buttons' events. **KatSoftware/JetSim/Tacview/Rebuild Table Prefab** rebuilds the prefab from code.
+
+---
+
 ## Saving recordings
 
 A `TV_SavedRecordings` saves recordings to persistence slots, so players keep them between sessions. Point its **Controls** at the table's `TV_PlaybackControls`, and the controls' **Saved Recordings** back at it. It needs a `TV_CompactReader` on the same object.
