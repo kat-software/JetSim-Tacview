@@ -29,16 +29,27 @@ Loosening the tolerances is a separate lever: 3 m and 3° takes the dogfight fro
 
 ## The decoder's cost in Udon
 
-Measured headless in Udon (Unity 6, the scratch project): decoding the gunfight's 61,471 values, all changes in, five runs.
+Measured headless in Udon (Unity 6, the scratch project): decoding the gunfight's 61,471 values, all changes in, five runs each, every decoder checked against the values' checksum.
 
-| Coder | Bytes | Udon time |
+| Decoder | Bytes | Udon time |
 |---|---|---|
-| Today's blocks of 16 | 48,357 | 122 to 124 ms |
-| Range coder | 29,675 | 584 to 610 ms |
+| Today's blocks of 16 | 48,357 | 122 to 126 ms |
+| Huffman bit lengths, rest plain | 32,051 | 135 to 146 ms |
+| Range coder, first version | 29,675 | 584 to 635 ms |
+| Range coder, inlined | 29,675 | 414 to 423 ms |
+| **Range coder, bit length as one symbol** | 29,621 | 354 to 361 ms |
+| Range coder, bit length as one symbol, the rest plain | 30,913 | 279 to 293 ms |
 
-The range coder is about 4.8 times slower: about 1.8 µs per binary decision, and about 5 decisions a value. Sliced at 2 ms a frame like today's reader, the gunfight decodes in about 300 frames, a few seconds. The 16-jet lobby would take about 2.2 s of Udon, about 15 seconds of frames. Encoding costs about the same as decoding.
+What made the range coder faster:
 
-The middle way is **bit lengths by Huffman, the rest plain**, like Deflate's distance codes: each value's bit length is looked up in a small table per channel, then its other bits are read as they are. It decodes with one table lookup a value instead of about six decisions, so it should be close to today's speed (not measured yet). It keeps 86 to 91% of the range coder's gain on the dogfights and the lobby. Its tables cost about 130 bytes, which only shows on a very short recording like the sample log.
+- **Inlining** (−30%): the bit decoding, byte input and renormalizing written into the one loop instead of three method calls per decision, probabilities kept as `uint` so nothing is cast, and the input padded with zero bytes so it needs no bounds check.
+- **Plain bits in groups** of up to 16, coded with one division each, so the decoder reads a group at once instead of a bit at a time. The encoder has to group them the same way, so this is part of the format. It costs nothing in size.
+- **The bit length as one symbol** (−15% more, the same size): each value's bit length comes from an adaptive frequency table per channel, with one division and a short search, instead of a unary run of about five binary decisions. The table adds 24 to a symbol each time it's seen, and halves when its total passes 65,536.
+- **The top bits under the leading one** stay adaptive. Three cost about 80 ms of the 358. Two keep nearly all the size (within 0.1 to 0.8%); one costs 1.5 to 3%, and none 4 to 6% for 280 ms.
+
+So the range coder decodes the gunfight in about 360 ms, 2.9 times today's blocks, down from 4.8. Sliced at 2 ms a frame like today's reader, that's about 180 frames, 2 to 3 seconds. The 16-jet lobby would take about 1.4 s of Udon. Encoding does the same work the other way.
+
+**Huffman bit lengths** decode within 10% of today's blocks, at 8% more bytes than the range coder. Each value's bit length is looked up in a 4,096-entry table per channel, from the next 12 bits, then its other bits are read as they are. It keeps 86 to 91% of the range coder's gain. Its tables cost about 130 bytes, which only shows on a very short recording like the sample log.
 
 ### Zipped
 
@@ -79,6 +90,6 @@ A version 3 of the compact format, with version 1 and 2 still read:
 
 - Yaw, pitch and roll in 1/512 turns, unwrapped, with the reader building the quaternion.
 - Each channel's prediction by time; position from the nose and speed, so each vehicle's rotation and speed are read before its positions.
-- The range coder, or Huffman bit lengths if decode time matters more than the last 5 to 10%. Both need the C# reference and the Udon reader and writer, and the harness's byte-for-byte checks.
+- Both coders, chosen by a flag in the header, with the range coder as the default: each bit length as one adaptive symbol, the top two or three bits under it adaptive, and the rest plain in groups of up to 16. Huffman bit lengths for when decoding speed matters more than 8%. Both need the C# reference and the Udon reader and writer, and the harness's byte-for-byte checks.
 - Bullets reordered within each check, positions along the stream, death from spawn, and the coarser units.
 - The tolerances as they are unless you want to trade them.
