@@ -81,15 +81,17 @@ namespace KatSoftware.JetSim.Tacview.Editor
             GameObject playerObject = Make("Player", root.transform);
             var player = Add<TV_Player>(playerObject);
             GameObject templates = Make("Templates", playerObject.transform);
-            Material modelMaterial = MakeMaterial("TV_Model", "Legacy Shaders/Transparent/Diffuse", new Color(0.85f, 0.88f, 0.9f, 1f));
+            Material modelMaterial = MakeMaterial("TV_Model", "KatSoftware/JetSim/Tacview/Fade", new Color(0.85f, 0.88f, 0.9f, 1f));
             // Drawn together, before the labels. At the same queue they'd alternate by distance, a draw call each.
             modelMaterial.enableInstancing = true;
             modelMaterial.renderQueue = 2999;
+            Material explosionMaterial = MakeMaterial("TV_Explosion", "KatSoftware/JetSim/Tacview/Fade", new Color(1f, 0.55f, 0.1f, 1f));
+            explosionMaterial.enableInstancing = true;
             GameObject fallback = Template(Primitive("Fallback Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.024f, 0.004f, 0.03f));
             GameObject missile = Template(Primitive("Missile Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.003f, 0.003f, 0.012f));
             GameObject bomb = Template(Primitive("Bomb Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.004f, 0.004f, 0.008f));
             GameObject explosion = Template(Primitive("Explosion", "Sphere.fbx", templates.transform,
-                MakeMaterial("TV_Explosion", "Legacy Shaders/Transparent/Diffuse", new Color(1f, 0.55f, 0.1f, 1f))), Vector3.one);
+                explosionMaterial), Vector3.one);
             GameObject label = Make("Label", templates.transform);
             var labelText = label.AddComponent<TextMeshPro>();
             labelText.fontSize = 0.12f;
