@@ -19,6 +19,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         [SerializeField, HideInInspector, GetComponentInParent(dontOverride: false, suppressErrors: true)] private TV_VehicleRecorder vehicle;
 
+        /// <remarks>The relays that report this source's hits. The editor's TV_BulletSetup sets them on build.</remarks>
+        [SerializeField, HideInInspector] private TV_BulletHitRelay[] hitRelays = new TV_BulletHitRelay[0];
+
         #endregion // VRRefAssist
 
         #region PRIVATE FIELDS
@@ -62,11 +65,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _spawnCount = 0;
             _hitCount = 0;
             _isRecording = true;
+            foreach (TV_BulletHitRelay relay in hitRelays) relay._SetRecording(true);
             OnRecordingStarted();
         }
 
         /// <remarks>Public so TV_Recorder can call it. Don't call this.</remarks>
-        public void _StopRecording() => _isRecording = false;
+        public void _StopRecording()
+        {
+            _isRecording = false;
+            foreach (TV_BulletHitRelay relay in hitRelays) relay._SetRecording(false);
+            OnRecordingStopped();
+        }
 
         public int SpawnCount => _spawnCount;
         public float[] SpawnSampleTimes => _spawnSampleTimes;
@@ -99,6 +108,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <summary>Starts the subclass's sampling loops. It should stop them once IsRecording turns false.</summary>
         protected abstract void OnRecordingStarted();
+
+        /// <summary>Puts back whatever recording turned on, so the guns cost what they did without it.</summary>
+        protected virtual void OnRecordingStopped() { }
 
         /// <summary>Turns a world position into one that doesn't jump when the floating origin moves.</summary>
         protected Vector3 RemoveOriginOffset(Vector3 worldPosition) => _originAnchor ? worldPosition - _originAnchor.position : worldPosition;

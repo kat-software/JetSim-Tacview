@@ -232,6 +232,17 @@ public class BurstTests(ITestOutputHelper output)
         Assert.Contains(AcmiWriter.Write(recording).Split('\n'), l => l.StartsWith("1,T=") && l.Contains(",FuelWeight=2250"));
     }
 
+    [Fact]
+    public void Version8_HasNoHeights()
+    {
+        Recording recording = Recording.Parse(_VERSION6.Replace("JSTV 6", "JSTV 8").Replace("Allies no ", "Allies no 3000 ").Replace("10 2800", "10 0.75")
+            .Replace("0.5 990.5", "0.5").Replace("3.5 - -", "3.5 -"));
+        Assert.True(float.IsNaN(recording.Frames[0].States[0].Telemetry![Recording.TelemetryIndex.Agl]));
+        Assert.Equal(0.5f, recording.Frames[0].States[0].Telemetry![Recording.TelemetryIndex.Throttle]);
+        Assert.Equal(1f, recording.Frames[0].States[0].Telemetry![Recording.TelemetryIndex.LandingGear]);
+        Assert.DoesNotContain("AGL", AcmiWriter.Write(recording));
+    }
+
     private const string _VERSION6 = "JSTV 6 REF 0 0 0 2026-01-01T00:00:00.25Z 0 -9.81 0 Kat Top%20Gun From%20the%20test. "
         + "OBJ 1 F-16C Air+FixedWing Blue Viper Kat 86-0254 Red%20Flag Allies no "
         + "FRAMES 3 0 0.0014 1000 0 0 0 0 1 200.25 1.016 0.5 990.5 0.25 0 1000 50 0 0 0 1 200.25 3.5 - - 0.5 0 1000 100 0 0 0 1 200.25 3.5 - - "

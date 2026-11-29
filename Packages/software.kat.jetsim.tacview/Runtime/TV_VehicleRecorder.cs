@@ -88,10 +88,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         public abstract float GetTrueAirSpeed();
 
-        // What GetTelemetry fills in, by index, the same as the converter's TelemetryIndex. The recorder measures AGL itself.
+        // What GetTelemetry fills in, by index, the same as the converter's TelemetryIndex.
         public const int _TELEMETRY_VERTICAL_G = 0; // In g, up through the cockpit. 1 in level flight.
         public const int _TELEMETRY_THROTTLE = 1; // 0 to 1, or more with an afterburner.
-        public const int _TELEMETRY_AGL = 2; // Metres above the ground.
+        // 2 was the height above ground, which nothing records any more.
         public const int _TELEMETRY_AFTERBURNER = 3; // The rest are from 0 to 1.
         public const int _TELEMETRY_LANDING_GEAR = 4; // 1 is down.
         public const int _TELEMETRY_FLAPS = 5;

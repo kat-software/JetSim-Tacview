@@ -27,11 +27,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private ParticleSystem[] gunParticles;
         [Tooltip("Sub-emitters that spawn where a bullet dies, like SaccFlight's hit system under GunParticle_other. They show where bullets hit moving vehicles.")]
         [SerializeField] private ParticleSystem[] hitParticles;
-        [Tooltip("Roughly every Nth bullet gets recorded, like tracers in an ammo belt. Higher is cheaper, and bursts still show up in Tacview. It's applied as the marker sub-emitter's emit probability on build.")]
+        [Tooltip("Roughly every Nth bullet gets recorded, like tracers in an ammo belt. Higher is cheaper, and bursts still show up in Tacview. It's the marker sub-emitter's emit probability while recording.")]
         [SerializeField, Range(1, 10)] private int recordEveryNthBullet = 4;
 
         /// <summary>One marker system per gun, in the same order. Set up on build.</summary>
         [SerializeField, HideInInspector] private ParticleSystem[] bulletMarkers;
+        /// <summary>Each marker system's place among its gun's sub-emitters. Set up on build.</summary>
+        [SerializeField, HideInInspector] private int[] markerIndices;
 
         private const float _SPAWN_CHECK_INTERVAL = 0.2f;
         private const float _AGE_MARGIN = 0.05f; // Particles simulate on their own clock, so a few born right after a check could look too old. The converter drops the repeats.
@@ -92,6 +94,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int h = 0; h < hitSystemCount; h++)
                 _hitSpaces[h] = GetSimulationSpace(hitParticles[h]);
 
+            SetMarkers(1f / recordEveryNthBullet);
             _lastSpawnCheck = RecordingTime;
             _lastHitCheck = RecordingTime;
 
@@ -101,6 +104,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 _hitLoopRunning = true;
                 SendCustomEventDelayedFrames(nameof(_HitLoop), 1);
+            }
+        }
+
+        protected override void OnRecordingStopped()
+        {
+            _spawnLoop.Kill();
+            SetMarkers(0f);
+        }
+
+        /// <summary>The markers only spawn while recording: the rest of the time their sub-emitters never emit.</summary>
+        private void SetMarkers(float probability)
+        {
+            int gunCount = gunParticles.Length;
+            for (int g = 0; g < gunCount; g++)
+            {
+                if (markerIndices[g] < 0) continue;
+                ParticleSystem.SubEmittersModule subEmitters = gunParticles[g].subEmitters;
+                subEmitters.SetSubEmitterEmitProbability(markerIndices[g], probability);
             }
         }
 
@@ -252,12 +273,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void SetUpBulletMarkers()
         {
             bulletMarkers = new ParticleSystem[gunParticles.Length];
-            float probability = 1f / recordEveryNthBullet;
+            markerIndices = new int[gunParticles.Length];
 
             int gunCount = gunParticles.Length;
             for (int g = 0; g < gunCount; g++)
             {
                 ParticleSystem gun = gunParticles[g];
+                markerIndices[g] = -1;
                 if (!gun) continue;
 
                 Transform existing = gun.transform.Find(_MARKER_NAME);
@@ -271,7 +293,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 }
 
                 ConfigureMarkers(markers, gun);
-                AddBirthSubEmitter(gun, markers, probability);
+                markerIndices[g] = AddBirthSubEmitter(gun, markers);
                 bulletMarkers[g] = markers;
                 UnityEditor.EditorUtility.SetDirty(gun);
                 UnityEditor.EditorUtility.SetDirty(markers);
@@ -318,7 +340,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (renderer) renderer.enabled = false;
         }
 
-        private static void AddBirthSubEmitter(ParticleSystem gun, ParticleSystem markers, float probability)
+        /// <summary>Adds the markers as a Birth sub-emitter that never emits until a recording starts. Returns its index.</summary>
+        private static int AddBirthSubEmitter(ParticleSystem gun, ParticleSystem markers)
         {
             ParticleSystem.SubEmittersModule subEmitters = gun.subEmitters;
             subEmitters.enabled = true;
@@ -329,11 +352,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (subEmitters.GetSubEmitterSystem(i) != markers) continue;
                 subEmitters.SetSubEmitterType(i, ParticleSystemSubEmitterType.Birth);
                 subEmitters.SetSubEmitterProperties(i, ParticleSystemSubEmitterProperties.InheritNothing);
-                subEmitters.SetSubEmitterEmitProbability(i, probability);
-                return;
+                subEmitters.SetSubEmitterEmitProbability(i, 0f);
+                return i;
             }
 
-            subEmitters.AddSubEmitter(markers, ParticleSystemSubEmitterType.Birth, ParticleSystemSubEmitterProperties.InheritNothing, probability);
+            subEmitters.AddSubEmitter(markers, ParticleSystemSubEmitterType.Birth, ParticleSystemSubEmitterProperties.InheritNothing, 0f);
+            return subEmitters.subEmittersCount - 1;
         }
 
         /// <summary>Lets a flight system integration fill in its guns on build. Does nothing if guns are already set.</summary>

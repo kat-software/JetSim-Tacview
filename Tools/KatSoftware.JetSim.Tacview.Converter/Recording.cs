@@ -37,7 +37,7 @@ public sealed class Recording
     /// <summary>What a state's telemetry holds, by index. NaN where the recorder doesn't know it.</summary>
     public static class TelemetryIndex
     {
-        public const int VerticalG = 0, Throttle = 1, Agl = 2; // Recorded on every frame.
+        public const int VerticalG = 0, Throttle = 1, Agl = 2; // Recorded on every frame, Agl only in versions 6 and 7.
         public const int Afterburner = 3, LandingGear = 4, Flaps = 5, AirBrakes = 6, Tailhook = 7, OnGround = 8, Health = 9, Fuel = 10; // Recorded on change. Fuel is a fraction of a full tank.
         public const int FuelWeight = 11; // In kg. Only version 6 exports have it; later ones have the fraction and what a full tank weighs.
         public const int Count = 12;
@@ -112,7 +112,7 @@ public sealed class Recording
 
         tokens.Expect("JSTV");
         int version = tokens.Int();
-        if (version is < 2 or > 7) throw new FormatException($"Unsupported export version {version}. This converter reads versions 2 to 7.");
+        if (version is < 2 or > 8) throw new FormatException($"Unsupported export version {version}. This converter reads versions 2 to 8.");
 
         tokens.Expect("REF");
         double latitude = tokens.Double();
@@ -150,7 +150,8 @@ public sealed class Recording
                 {
                     telemetry = new float[TelemetryIndex.Count];
                     Array.Fill(telemetry, float.NaN);
-                    for (int i = 0; i <= TelemetryIndex.Agl; i++) telemetry[i] = tokens.FloatOrNaN();
+                    // Versions 6 and 7 had the height above ground too.
+                    for (int i = 0; i <= (version >= 8 ? TelemetryIndex.Throttle : TelemetryIndex.Agl); i++) telemetry[i] = tokens.FloatOrNaN();
                 }
                 states[v] = new VehicleState(position, rotation, speed, telemetry);
             }

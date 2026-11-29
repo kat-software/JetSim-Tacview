@@ -54,8 +54,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private float seaLevel = -10f;
         [Tooltip("A transform that stays where the world origin started, like the anchor on a floating origin manager. Positions are recorded relative to it, so a recording doesn't jump when the origin moves. Leave it empty if the world never moves.")]
         [SerializeField] private Transform originAnchor;
-        [Tooltip("What counts as ground for heights above it in Tacview. A vehicle's own colliders don't. Choose Nothing to leave the heights out.")]
-        [SerializeField] private LayerMask groundLayers = (1 << 0) | (1 << 11); // Default and Environment.
 
         [Header("Tacview")]
         [Tooltip("The title of every recording, like the world's name.")]
@@ -82,16 +80,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _vehicleCount;
         private int _maxFrames;
         private int _frameCount;
-        private float[] _frameTimes;
-        private Vector3[] _positions; // [frame * _vehicleCount + vehicle]
-        private Quaternion[] _rotations;
-        private float[] _speeds;
-        private float[] _verticalGs; // Only for the export, like the rest of the telemetry. NaN where it isn't known.
-        private float[] _throttles;
-        private float[] _agls;
-        private float[] _healths; // 0 to 1, like the fuel. In the compact format too.
-        private float[] _fuels;
-        private float[] _vehicleFullFuels; // In kg.
+        // Made when the first recording starts, so a world where nobody records pays nothing for them.
+        private float[] _frameTimes = new float[0];
+        private Vector3[] _positions = new Vector3[0]; // [frame * _vehicleCount + vehicle]
+        private Quaternion[] _rotations = new Quaternion[0];
+        private float[] _speeds = new float[0];
+        private float[] _verticalGs = new float[0]; // Only for the export, like the rest of the telemetry. NaN where it isn't known.
+        private float[] _throttles = new float[0];
+        private float[] _healths = new float[0]; // 0 to 1, like the fuel. In the compact format too.
+        private float[] _fuels = new float[0];
+        private float[] _vehicleFullFuels = new float[0]; // In kg.
 
         // What changes now and then, as changes.
         private const int _INITIAL_CHANGE_CAPACITY = 256;
@@ -107,8 +105,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private readonly float[] _telemetryThresholds = { 0f, 0f, 0f, 0.01f, 0.01f, 0.01f, 0.02f, 0.01f, 0.01f, 0.001f, 0.001f };
 
         private const float _JUMP = 100f; // Metres in one rendered frame that are a teleport.
-        private const float _GROUND_RAY = 30000f;
-        private const int _GROUND_TRIES = 4; // Own colliders to look past.
 
         private string[] _vehicleRegistrations;
         private string[] _vehicleGroups;
@@ -156,7 +152,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region UNITY
 
-        private void Start() => AllocateFrames();
+        // Off until there's something to do, which unregisters its Update, FixedUpdate and PostLateUpdate. Calls and
+        // events from other behaviours still reach it.
+        private void Start() => enabled = _isRecording || _isExporting;
 
         private void Update()
         {
@@ -165,7 +163,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (_compactText != null) CompactExportStep();
                 else ExportStep();
             }
-            if (!_isRecording) return;
+            if (!_isRecording)
+            {
+                if (!_isExporting) enabled = false;
+                return;
+            }
             if (_flyingCount > 0) WeaponStep();
         }
 
@@ -199,10 +201,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // A new recording would write over the arrays the writer is still reading, and the share would be lost.
             if (compactWriter_Singleton && compactWriter_Singleton.IsEncoding) return;
 
-            // Start may not have run yet, and vehicles may have been registered since.
+            // Nothing's made before the first recording, and vehicles may have been registered since.
             if (_allocatedVehicles != vehicleDescriptors.Length) AllocateFrames();
 
             _isRecording = true;
+            enabled = true;
             _recordingTimer = 0f;
             _framePending = false;
             _lastRenderTime = 0f;
@@ -329,7 +332,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     _rotations[slot] = jumped ? tracked.rotation : Quaternion.Slerp(_rotations[slot], tracked.rotation, blend);
                 }
                 _speeds[slot] = active ? vehicleDescriptors[i].GetTrueAirSpeed() : 0f;
-                CaptureTelemetry(i, slot, active, tracked, _positions[slot] + originOffset, originOffset.y);
+                CaptureTelemetry(i, slot, active);
                 slot++;
             }
 
@@ -339,18 +342,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float Now() => (float)(Time.timeAsDouble - _recordingStartTime);
 
         /// <summary>What Tacview can show besides the flight. It's only in the export, except health and fuel, which the compact format has too.</summary>
-        private void CaptureTelemetry(int vehicle, int slot, bool active, Transform tracked, Vector3 position, float originHeight)
+        private void CaptureTelemetry(int vehicle, int slot, bool active)
         {
             float[] values = _telemetry;
             Array.Copy(_unknownTelemetry, values, TV_VehicleRecorder._TELEMETRY_COUNT);
-            if (active)
-            {
-                vehicleDescriptors[vehicle].GetTelemetry(values);
-                if (groundLayers.value != 0) values[TV_VehicleRecorder._TELEMETRY_AGL] = HeightAboveGround(tracked, position, originHeight);
-            }
+            if (active) vehicleDescriptors[vehicle].GetTelemetry(values);
             _verticalGs[slot] = values[TV_VehicleRecorder._TELEMETRY_VERTICAL_G];
             _throttles[slot] = values[TV_VehicleRecorder._TELEMETRY_THROTTLE];
-            _agls[slot] = values[TV_VehicleRecorder._TELEMETRY_AGL];
             if (!active)
             {
                 // It holds what it had.
@@ -399,25 +397,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _changeCount++;
         }
 
-        /// <summary>Metres down to the ground or the sea, whichever is higher, past the vehicle's own colliders. NaN below the sea with nothing under it.</summary>
-        private float HeightAboveGround(Transform tracked, Vector3 position, float originHeight)
-        {
-            float sea = position.y - originHeight - seaLevel;
-            Vector3 from = position;
-            for (int i = 0; i < _GROUND_TRIES; i++)
-            {
-                if (!Physics.Raycast(from, Vector3.down, out RaycastHit hit, _GROUND_RAY, groundLayers.value, QueryTriggerInteraction.Ignore)) break;
-                Collider ground = hit.collider; // Null for colliders VRChat hides, like players.
-                if (ground && !ground.transform.IsChildOf(tracked))
-                {
-                    float height = position.y - hit.point.y;
-                    return sea >= 0f && sea < height ? sea : height;
-                }
-                from = hit.point + Vector3.down * 0.01f;
-            }
-            return sea >= 0f ? sea : float.NaN;
-        }
-
         /// <summary>Where the starting world origin is right now. Subtracting it gives positions that don't jump when the origin moves.</summary>
         private Vector3 GetOriginOffset() => originAnchor ? originAnchor.position : Vector3.zero;
 
@@ -436,7 +415,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _speeds = new float[slots];
             _verticalGs = new float[slots];
             _throttles = new float[slots];
-            _agls = new float[slots];
             _healths = new float[slots];
             _fuels = new float[slots];
             _lastTelemetry = new float[_vehicleCount * TV_VehicleRecorder._TELEMETRY_COUNT];
@@ -562,11 +540,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // [JetSimTacview] <recordingId> <chunk>/<total> <tokens...>
         // Text tokens are escaped with TV_Utils.EscapeToken so they never contain spaces.
         //
-        // JSTV 7
+        // JSTV 8
         // REF <referenceLatitude> <referenceLongitude> <seaLevel> <startUtc> <gravityX> <gravityY> <gravityZ> <recordedBy> <title> <comments>
         // OBJ <vehicleCount>, then per vehicle: <name> <objectType> <color> <callsign> <pilot> <registration> <group> <coalition> <country> <fullFuelKilograms>
-        // FRAMES <frameCount>, then per frame: <time>, then per vehicle: <x> <y> <z> <qx> <qy> <qz> <qw> <tas> <verticalG> <throttle> <agl>
-        //   the last three are - where they aren't known
+        // FRAMES <frameCount>, then per frame: <time>, then per vehicle: <x> <y> <z> <qx> <qy> <qz> <qw> <tas> <verticalG> <throttle>
+        //   the last two are - where they aren't known
         // CHANGES <changeCount>, then per change of other telemetry: <frame> <vehicle> <index> <value>, which holds from that frame on
         //   the indices are TV_VehicleRecorder's, and a value that isn't known any more is -
         // SPAWNS <spawnCount>, then per bullet: <sampleTime> <spawnTime> <deathTime> <id> <x> <y> <z> <vx> <vy> <vz> <gravityScale> <vehicle> <gun>
@@ -591,7 +569,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // works out each bullet's path from its sampled position and velocity, and ends a bullet at the closest hit.
 
         private const string _LOG_TAG = "[JetSimTacview] ";
-        private const int _FORMAT_VERSION = 7;
+        private const int _FORMAT_VERSION = 8;
         private const int _TOKENS_PER_CHUNK = 512; // About 5 KB per log line.
         // About one chunk per Update. Udon spends 3 to 5 us per token, so that's 1.5 to 2.5 ms a frame,
         // and a 30 minute recording of 8 aircraft exports in about 15 seconds at 90 fps.
@@ -661,6 +639,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _chunkTotal = (_compactText.Length + _COMPACT_CHARACTERS_PER_CHUNK - 1) / _COMPACT_CHARACTERS_PER_CHUNK;
             _chunkIndex = 0;
             _isExporting = true;
+            enabled = true;
             return true;
         }
 
@@ -689,7 +668,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int tokenTotal = 2 // JSTV 2
                 + 11 // REF
                 + 2 + _vehicleCount * 10 // OBJ
-                + 2 + _frameCount * (1 + _vehicleCount * 11) // FRAMES
+                + 2 + _frameCount * (1 + _vehicleCount * 10) // FRAMES
                 + 2 + _changeCount * 4 // CHANGES
                 + 2 + _spawnTotal * 13 // SPAWNS
                 + 2 + _hitTotal * 5 // HITS
@@ -705,6 +684,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _exportPhase = _EXPORT_FRAMES;
             _exportIndex = 0;
             _isExporting = true;
+            enabled = true;
 
             WriteHeader();
         }
@@ -910,7 +890,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 AddToken(TV_Utils.Format(_speeds[slot], "0.###"));
                 AddToken(Known(_verticalGs[slot], "0.###"));
                 AddToken(Known(_throttles[slot], "0.###"));
-                AddToken(Known(_agls[slot], "0.##"));
                 slot++;
             }
         }

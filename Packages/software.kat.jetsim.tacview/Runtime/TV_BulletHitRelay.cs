@@ -22,10 +22,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TV_BulletSource source;
 
         private const float _VEHICLE_HIT_RADIUS = 40f;
+        private bool _recording;
+
+        /// <remarks>Called by TV_BulletSource, so a hit outside a recording only costs this one check.</remarks>
+        internal void _SetRecording(bool recording) => _recording = recording;
 
         private void OnParticleCollision(GameObject other)
         {
-            if (!other) return;
+            if (!_recording || !other) return;
 
             Rigidbody body = other.GetComponentInParent<Rigidbody>();
             if (!body) return;
