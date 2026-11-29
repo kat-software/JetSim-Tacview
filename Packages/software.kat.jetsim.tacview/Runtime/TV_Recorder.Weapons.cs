@@ -66,7 +66,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_trackCount == _trackKinds.Length) GrowTracks();
 
             int track = _trackCount++;
-            float now = Time.time - _recordingStartTime;
+            float now = Now();
             _trackKinds[track] = weapon._GetKind();
             _trackNames[track] = weapon._GetName();
             _trackLaunchers[track] = weapon._GetLauncher();
@@ -96,7 +96,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Each frame while weapons fly: ends the ones that exploded, takes bombs' releases, and samples guided ones.</summary>
         private void WeaponStep()
         {
-            float now = Time.time - _recordingStartTime;
+            float now = Now();
             for (int i = _flyingCount - 1; i >= 0; i--)
             {
                 TV_WeaponRecorder weapon = _flying[i];
@@ -134,7 +134,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             int track = _flyingTracks[flying];
             Transform weapon = _flying[flying].transform;
-            float now = Time.time - _recordingStartTime;
+            float now = Now();
 
             // A bomb that ends before its first frame is released where it ends.
             if (_trackKinds[track] == _WEAPON_BOMB && !_flyingReleased[flying])

@@ -2,6 +2,8 @@
 using UdonSharp;
 using UnityEngine;
 
+using VRRefAssist;
+
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
@@ -13,12 +15,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// </remarks>
     public abstract class TV_BulletSource : UdonSharpBehaviour
     {
+        #region VRRefAssist
+
+        [SerializeField, HideInInspector, GetComponentInParent(dontOverride: false, suppressErrors: true)] private TV_VehicleRecorder vehicle;
+
+        #endregion // VRRefAssist
+
         #region PRIVATE FIELDS
 
         private const int _INITIAL_CAPACITY = 256;
 
         private bool _isRecording;
-        private float _recordingStartTime;
+        private double _recordingStartTime;
+        private int _vehicleIndex = -1;
         private Transform _originAnchor;
 
         private int _spawnCount;
@@ -29,6 +38,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Vector3[] _spawnPositions = new Vector3[_INITIAL_CAPACITY];
         private Vector3[] _spawnVelocities = new Vector3[_INITIAL_CAPACITY];
         private float[] _spawnGravityScales = new float[_INITIAL_CAPACITY];
+        private int[] _spawnGuns = new int[_INITIAL_CAPACITY];
+        private int _gunCount;
 
         private int _hitCount;
         private float[] _hitTimes = new float[_INITIAL_CAPACITY];
@@ -42,10 +53,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region RECORDER
 
         /// <remarks>Public so TV_Recorder can call it. Don't call this.</remarks>
-        public void _StartRecording(float recordingStartTime, Transform originAnchor)
+        public void _StartRecording(double recordingStartTime, Transform originAnchor)
         {
             _recordingStartTime = recordingStartTime;
             _originAnchor = originAnchor;
+            _vehicleIndex = vehicle ? vehicle.RecordingIndex : -1;
+            _gunCount = 0;
             _spawnCount = 0;
             _hitCount = 0;
             _isRecording = true;
@@ -63,6 +76,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public Vector3[] SpawnPositions => _spawnPositions;
         public Vector3[] SpawnVelocities => _spawnVelocities;
         public float[] SpawnGravityScales => _spawnGravityScales;
+        /// <summary>Which of this source's guns fired each bullet, from 0.</summary>
+        public int[] SpawnGuns => _spawnGuns;
+        /// <summary>One more than the highest gun that has fired.</summary>
+        public int GunCount => _gunCount;
+        /// <summary>The slot in the recording of the vehicle the guns are on, or -1.</summary>
+        public int VehicleIndex => _vehicleIndex;
 
         public int HitCount => _hitCount;
         public float[] HitTimes => _hitTimes;
@@ -76,7 +95,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         protected bool IsRecording => _isRecording;
 
         /// <summary>Seconds since the recording started.</summary>
-        protected float RecordingTime => Time.time - _recordingStartTime;
+        protected float RecordingTime => (float)(Time.timeAsDouble - _recordingStartTime);
 
         /// <summary>Starts the subclass's sampling loops. It should stop them once IsRecording turns false.</summary>
         protected abstract void OnRecordingStarted();
@@ -87,7 +106,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <param name="sampleTime">Recording time of the position and velocity.</param>
         /// <param name="position">Position at sampleTime, with the origin offset removed.</param>
         /// <param name="gravityScale">The particle system's gravity modifier.</param>
-        protected void AddSpawn(uint id, float sampleTime, float spawnTime, float deathTime, Vector3 position, Vector3 velocity, float gravityScale)
+        /// <param name="gun">Which of this source's guns fired it, from 0.</param>
+        protected void AddSpawn(uint id, float sampleTime, float spawnTime, float deathTime, Vector3 position, Vector3 velocity, float gravityScale, int gun)
         {
             if (_spawnCount == _spawnTimes.Length) GrowSpawns();
 
@@ -98,6 +118,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _spawnPositions[_spawnCount] = position;
             _spawnVelocities[_spawnCount] = velocity;
             _spawnGravityScales[_spawnCount] = gravityScale;
+            _spawnGuns[_spawnCount] = gun;
+            if (gun >= _gunCount) _gunCount = gun + 1;
             _spawnCount++;
         }
 
@@ -137,6 +159,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             uint[] ids = new uint[capacity];
             _spawnIds.CopyTo(ids, 0);
             _spawnIds = ids;
+
+            int[] guns = new int[capacity];
+            _spawnGuns.CopyTo(guns, 0);
+            _spawnGuns = guns;
 
             _spawnPositions = Grow(_spawnPositions, capacity);
             _spawnVelocities = Grow(_spawnVelocities, capacity);

@@ -26,6 +26,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         [SerializeField] private string callsign = "Alpha 1-1";
 
+        [Header("Tacview details, all optional")]
+        [Tooltip("The tail number.")]
+        [SerializeField] private string registration = "";
+        [Tooltip("The squadron or formation.")]
+        [SerializeField] private string group = "";
+        [Tooltip("The side it's on, like Allies.")]
+        [SerializeField] private string coalition = "";
+        [Tooltip("A two letter ISO country code, like us or no.")]
+        [SerializeField] private string country = "";
+
+        [Header("Objects")]
         [Tooltip("What the recorder follows. Leave it empty to use the Rigidbody under this object, or this object if there's none.")]
         [SerializeField] private Transform trackedTransform;
 
@@ -44,6 +55,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public string ObjectType => objectType;
         public string ColorName => color.UdonEnumToString();
         public string Callsign => callsign;
+        public string Registration => registration;
+        public string Group => group;
+        public string Coalition => coalition;
+        public string Country => country;
         public GameObject TableModel => tableModel;
 
         /// <summary>The transform whose position and rotation get recorded.</summary>
@@ -68,6 +83,26 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         public abstract float GetTrueAirSpeed();
+
+        // What GetTelemetry fills in, by index, the same as the converter's TelemetryIndex. The recorder measures AGL itself.
+        public const int _TELEMETRY_VERTICAL_G = 0; // In g, up through the cockpit. 1 in level flight.
+        public const int _TELEMETRY_THROTTLE = 1; // 0 to 1, or more with an afterburner.
+        public const int _TELEMETRY_AGL = 2; // Metres above the ground.
+        public const int _TELEMETRY_AFTERBURNER = 3; // The rest are from 0 to 1.
+        public const int _TELEMETRY_LANDING_GEAR = 4; // 1 is down.
+        public const int _TELEMETRY_FLAPS = 5;
+        public const int _TELEMETRY_AIR_BRAKES = 6;
+        public const int _TELEMETRY_TAILHOOK = 7; // 1 is down.
+        public const int _TELEMETRY_ON_GROUND = 8;
+        public const int _TELEMETRY_HEALTH = 9;
+        public const int _TELEMETRY_FUEL_WEIGHT = 10; // In kg.
+        public const int _TELEMETRY_COUNT = 11;
+
+        /// <summary>
+        /// Fills in what the flight system knows about the vehicle right now, by the _TELEMETRY_ indices. The values come as
+        /// NaN, and one left like that isn't written. Only fill in what's right on every client, not just the pilot's.
+        /// </summary>
+        public virtual void GetTelemetry(float[] values) { }
 
         /// <summary>This vehicle's slot in the current recording, or -1 if it isn't in one.</summary>
         public int RecordingIndex => _recordingIndex;

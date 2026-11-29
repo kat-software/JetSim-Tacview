@@ -181,7 +181,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
                 float remaining = lifetime - age;
                 float deathTime = now + FindImpactTime(position, velocity, gravity, remaining, _gunMasks[gunIndex]);
-                AddSpawn(marker.randomSeed, now, now - age, deathTime, RemoveOriginOffset(position), velocity, gravityScale);
+                AddSpawn(marker.randomSeed, now, now - age, deathTime, RemoveOriginOffset(position), velocity, gravityScale, gunIndex);
             }
         }
 

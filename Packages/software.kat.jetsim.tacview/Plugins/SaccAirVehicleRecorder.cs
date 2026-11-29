@@ -23,10 +23,17 @@ namespace KatSoftware.JetSim.Tacview.Plugins
 
         [SerializeField, HideInInspector, GetComponentInChildren(true)] private SaccAirVehicle airVehicle;
         [SerializeField, HideInInspector, GetComponentInChildren(true)] private SaccEntity entity;
+        [SerializeField, HideInInspector, GetComponentInChildren(true, true)] private DFUNC_Gear gear;
+        [SerializeField, HideInInspector, GetComponentInChildren(true, true)] private DFUNC_Flaps flaps;
+        [SerializeField, HideInInspector, GetComponentInChildren(true, true)] private DFUNC_Brake brake;
+        [SerializeField, HideInInspector, GetComponentInChildren(true, true)] private DFUNC_Hook hook;
 
         #endregion // VRRefAssist
 
         #region PUBLIC FIELDS
+
+        [Tooltip("What a full tank weighs in kg, for Tacview. SaccFlight's fuel has no unit, so 0 leaves it out.")]
+        [SerializeField] private float fullFuelKilograms;
 
         /// <remarks>Internal. Public because SaccEntity sets EntityControl on every extension. Don't use this.</remarks>
         [System.NonSerialized] public SaccEntity EntityControl;
@@ -45,6 +52,26 @@ namespace KatSoftware.JetSim.Tacview.Plugins
         #region RECORDER
 
         public override float GetTrueAirSpeed() => airVehicle.AirSpeed;
+
+        /// <remarks>
+        /// Only what SaccFlight keeps right on every client: synced values, and switches it flips with network events. Angle
+        /// of attack isn't here, because others only get the larger of its two parts without a sign.
+        /// </remarks>
+        public override void GetTelemetry(float[] values)
+        {
+            values[_TELEMETRY_VERTICAL_G] = airVehicle.VertGs;
+            values[_TELEMETRY_THROTTLE] = airVehicle.EngineOutput;
+            values[_TELEMETRY_AFTERBURNER] = airVehicle.AfterburnerOn ? 1f : 0f;
+            bool onGround = airVehicle.Taxiing;
+            values[_TELEMETRY_ON_GROUND] = onGround ? 1f : 0f;
+            if (airVehicle.FullHealth > 0f) values[_TELEMETRY_HEALTH] = Mathf.Clamp01(airVehicle.Health / airVehicle.FullHealth);
+            if (fullFuelKilograms > 0f && airVehicle.FullFuel > 0f) values[_TELEMETRY_FUEL_WEIGHT] = airVehicle.Fuel / airVehicle.FullFuel * fullFuelKilograms;
+            if (gear) values[_TELEMETRY_LANDING_GEAR] = gear.GearUp ? 0f : 1f;
+            if (flaps) values[_TELEMETRY_FLAPS] = flaps.Flaps ? 1f : 0f;
+            // The same input is the wheel brakes on the ground.
+            if (brake) values[_TELEMETRY_AIR_BRAKES] = onGround ? 0f : brake.BrakeInput;
+            if (hook) values[_TELEMETRY_TAILHOOK] = hook.HookDown ? 1f : 0f;
+        }
 
         public override string PilotName => entity.Occupied ? entity.UsersName : "";
 

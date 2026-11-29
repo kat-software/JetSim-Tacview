@@ -54,11 +54,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private float seaLevel = -10f;
         [Tooltip("A transform that stays where the world origin started, like the anchor on a floating origin manager. Positions are recorded relative to it, so a recording doesn't jump when the origin moves. Leave it empty if the world never moves.")]
         [SerializeField] private Transform originAnchor;
+        [Tooltip("What counts as ground for heights above it in Tacview. A vehicle's own colliders don't. Choose Nothing to leave the heights out.")]
+        [SerializeField] private LayerMask groundLayers = (1 << 0) | (1 << 11); // Default and Environment.
+
+        [Header("Tacview")]
+        [Tooltip("The title of every recording, like the world's name.")]
+        [SerializeField] private string title = "";
+        [Tooltip("Comments on every recording.")]
+        [SerializeField] private string comments = "";
 
         private float _secondsPerFrame;
         private float _recordingTimer;
         private bool _isRecording;
-        private float _recordingStartTime;
+        private double _recordingStartTime; // A float would be 4 ms coarse after 9 hours in the instance, which is a metre of flight.
         private DateTime _recordingStartUtc;
         private string _recordedBy = "";
         private string _recordingId;
@@ -70,6 +78,30 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Vector3[] _positions; // [frame * _vehicleCount + vehicle]
         private Quaternion[] _rotations;
         private float[] _speeds;
+        private float[] _verticalGs; // Only for the export, like the rest of the telemetry. NaN where it isn't known.
+        private float[] _throttles;
+        private float[] _agls;
+
+        // What changes now and then, as changes.
+        private const int _INITIAL_CHANGE_CAPACITY = 256;
+        private int _changeCount;
+        private int[] _changeFrames = new int[_INITIAL_CHANGE_CAPACITY];
+        private int[] _changeVehicles = new int[_INITIAL_CHANGE_CAPACITY];
+        private int[] _changeIndices = new int[_INITIAL_CHANGE_CAPACITY];
+        private float[] _changeValues = new float[_INITIAL_CHANGE_CAPACITY];
+        private float[] _lastTelemetry; // [vehicle * _TELEMETRY_COUNT + index]
+        private readonly float[] _telemetry = new float[TV_VehicleRecorder._TELEMETRY_COUNT];
+        private float[] _unknownTelemetry; // All NaN.
+        /// <summary>How much each has to change by to count, by index.</summary>
+        private readonly float[] _telemetryThresholds = { 0f, 0f, 0f, 0.01f, 0.01f, 0.01f, 0.02f, 0.01f, 0.01f, 0.001f, 1f };
+
+        private const float _GROUND_RAY = 30000f;
+        private const int _GROUND_TRIES = 4; // Own colliders to look past.
+
+        private string[] _vehicleRegistrations;
+        private string[] _vehicleGroups;
+        private string[] _vehicleCoalitions;
+        private string[] _vehicleCountries;
 
         private string[] _vehicleNames;
         private string[] _vehicleObjectTypes;
@@ -148,8 +180,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _recordingTimer = 0f;
             _frameCount = 0;
             _eventCount = 0;
+            _changeCount = 0;
+            int telemetrySlots = _lastTelemetry.Length;
+            for (int i = 0; i < telemetrySlots; i++) _lastTelemetry[i] = float.NaN;
             ResetWeapons();
-            _recordingStartTime = Time.time;
+            _recordingStartTime = Time.timeAsDouble;
             _recordingStartUtc = DateTime.UtcNow;
             VRCPlayerApi local = Networking.LocalPlayer;
             _recordedBy = Utilities.IsValid(local) ? local.displayName : "";
@@ -164,6 +199,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _vehicleColors[i] = descriptor.ColorName;
                 _vehicleCallsigns[i] = descriptor.Callsign;
                 _vehiclePilots[i] = descriptor.PilotName;
+                _vehicleRegistrations[i] = descriptor.Registration;
+                _vehicleGroups[i] = descriptor.Group;
+                _vehicleCoalitions[i] = descriptor.Coalition;
+                _vehicleCountries[i] = descriptor.Country;
                 descriptor._SetRecordingIndex(i);
 
                 // A vehicle that's turned off at the start isn't in the recording until it turns on.
@@ -206,7 +245,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             Vector3 originOffset = GetOriginOffset();
             int slot = _frameCount * _vehicleCount;
-            _frameTimes[_frameCount] = Time.time - _recordingStartTime;
+            _frameTimes[_frameCount] = Now();
 
             for (int i = 0; i < _vehicleCount; i++)
             {
@@ -220,13 +259,88 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     AddEvent(active ? _EVENT_RETURNED : _EVENT_LEFT, i, -1, "");
                 }
 
-                _positions[slot] = tracked.position - originOffset;
+                Vector3 position = tracked.position;
+                _positions[slot] = position - originOffset;
                 _rotations[slot] = tracked.rotation;
                 _speeds[slot] = active ? vehicleDescriptors[i].GetTrueAirSpeed() : 0f;
+                CaptureTelemetry(i, slot, active, tracked, position, originOffset.y);
                 slot++;
             }
 
             _frameCount++;
+        }
+
+        private float Now() => (float)(Time.timeAsDouble - _recordingStartTime);
+
+        /// <summary>What Tacview can show besides the flight. It's only in the export; the compact format leaves it out.</summary>
+        private void CaptureTelemetry(int vehicle, int slot, bool active, Transform tracked, Vector3 position, float originHeight)
+        {
+            float[] values = _telemetry;
+            Array.Copy(_unknownTelemetry, values, TV_VehicleRecorder._TELEMETRY_COUNT);
+            if (active)
+            {
+                vehicleDescriptors[vehicle].GetTelemetry(values);
+                if (groundLayers.value != 0) values[TV_VehicleRecorder._TELEMETRY_AGL] = HeightAboveGround(tracked, position, originHeight);
+            }
+            _verticalGs[slot] = values[TV_VehicleRecorder._TELEMETRY_VERTICAL_G];
+            _throttles[slot] = values[TV_VehicleRecorder._TELEMETRY_THROTTLE];
+            _agls[slot] = values[TV_VehicleRecorder._TELEMETRY_AGL];
+            if (!active) return; // It holds what it had.
+
+            int last = vehicle * TV_VehicleRecorder._TELEMETRY_COUNT;
+            for (int i = TV_VehicleRecorder._TELEMETRY_AFTERBURNER; i < TV_VehicleRecorder._TELEMETRY_COUNT; i++)
+            {
+                float value = values[i];
+                float before = _lastTelemetry[last + i];
+                bool unknown = float.IsNaN(value);
+                if (unknown == float.IsNaN(before) && (unknown || Mathf.Abs(value - before) < _telemetryThresholds[i])) continue;
+                _lastTelemetry[last + i] = value;
+                AddChange(vehicle, i, value);
+            }
+        }
+
+        private void AddChange(int vehicle, int index, float value)
+        {
+            if (_changeCount == _changeFrames.Length)
+            {
+                int capacity = _changeCount * 2;
+                var frames = new int[capacity];
+                var vehicles = new int[capacity];
+                var indices = new int[capacity];
+                var values = new float[capacity];
+                _changeFrames.CopyTo(frames, 0);
+                _changeVehicles.CopyTo(vehicles, 0);
+                _changeIndices.CopyTo(indices, 0);
+                _changeValues.CopyTo(values, 0);
+                _changeFrames = frames;
+                _changeVehicles = vehicles;
+                _changeIndices = indices;
+                _changeValues = values;
+            }
+            _changeFrames[_changeCount] = _frameCount;
+            _changeVehicles[_changeCount] = vehicle;
+            _changeIndices[_changeCount] = index;
+            _changeValues[_changeCount] = value;
+            _changeCount++;
+        }
+
+        /// <summary>Metres down to the ground or the sea, whichever is higher, past the vehicle's own colliders. NaN below the sea with nothing under it.</summary>
+        private float HeightAboveGround(Transform tracked, Vector3 position, float originHeight)
+        {
+            float sea = position.y - originHeight - seaLevel;
+            Vector3 from = position;
+            for (int i = 0; i < _GROUND_TRIES; i++)
+            {
+                if (!Physics.Raycast(from, Vector3.down, out RaycastHit hit, _GROUND_RAY, groundLayers.value, QueryTriggerInteraction.Ignore)) break;
+                Collider ground = hit.collider; // Null for colliders VRChat hides, like players.
+                if (ground && !ground.transform.IsChildOf(tracked))
+                {
+                    float height = position.y - hit.point.y;
+                    return sea >= 0f && sea < height ? sea : height;
+                }
+                from = hit.point + Vector3.down * 0.01f;
+            }
+            return sea >= 0f ? sea : float.NaN;
         }
 
         /// <summary>Where the starting world origin is right now. Subtracting it gives positions that don't jump when the origin moves.</summary>
@@ -245,12 +359,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _positions = new Vector3[slots];
             _rotations = new Quaternion[slots];
             _speeds = new float[slots];
+            _verticalGs = new float[slots];
+            _throttles = new float[slots];
+            _agls = new float[slots];
+            _lastTelemetry = new float[_vehicleCount * TV_VehicleRecorder._TELEMETRY_COUNT];
+            _unknownTelemetry = new float[TV_VehicleRecorder._TELEMETRY_COUNT];
+            for (int i = 0; i < TV_VehicleRecorder._TELEMETRY_COUNT; i++) _unknownTelemetry[i] = float.NaN;
 
             _vehicleNames = new string[_vehicleCount];
             _vehicleObjectTypes = new string[_vehicleCount];
             _vehicleColors = new string[_vehicleCount];
             _vehicleCallsigns = new string[_vehicleCount];
             _vehiclePilots = new string[_vehicleCount];
+            _vehicleRegistrations = new string[_vehicleCount];
+            _vehicleGroups = new string[_vehicleCount];
+            _vehicleCoalitions = new string[_vehicleCount];
+            _vehicleCountries = new string[_vehicleCount];
             _vehicleActive = new bool[_vehicleCount];
         }
 
@@ -317,7 +441,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!_isRecording) return;
             if (_eventCount == _eventTimes.Length) GrowEvents();
 
-            _eventTimes[_eventCount] = Time.time - _recordingStartTime;
+            _eventTimes[_eventCount] = Now();
             _eventKinds[_eventCount] = kind;
             _eventVehicles[_eventCount] = vehicleIndex;
             _eventOthers[_eventCount] = otherIndex;
@@ -356,11 +480,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // [JetSimTacview] <recordingId> <chunk>/<total> <tokens...>
         // Text tokens are escaped with TV_Utils.EscapeToken so they never contain spaces.
         //
-        // JSTV 5
-        // REF <referenceLatitude> <referenceLongitude> <seaLevel> <startUtc> <gravityX> <gravityY> <gravityZ>
-        // OBJ <vehicleCount>, then per vehicle: <name> <objectType> <color> <callsign> <pilot>
-        // FRAMES <frameCount>, then per frame: <time>, then per vehicle: <x> <y> <z> <qx> <qy> <qz> <qw> <tas>
-        // SPAWNS <spawnCount>, then per bullet: <sampleTime> <spawnTime> <deathTime> <id> <x> <y> <z> <vx> <vy> <vz> <gravityScale>
+        // JSTV 6
+        // REF <referenceLatitude> <referenceLongitude> <seaLevel> <startUtc> <gravityX> <gravityY> <gravityZ> <recordedBy> <title> <comments>
+        // OBJ <vehicleCount>, then per vehicle: <name> <objectType> <color> <callsign> <pilot> <registration> <group> <coalition> <country>
+        // FRAMES <frameCount>, then per frame: <time>, then per vehicle: <x> <y> <z> <qx> <qy> <qz> <qw> <tas> <verticalG> <throttle> <agl>
+        //   the last three are - where they aren't known
+        // CHANGES <changeCount>, then per change of other telemetry: <frame> <vehicle> <index> <value>, which holds from that frame on
+        //   the indices are TV_VehicleRecorder's, and a value that isn't known any more is -
+        // SPAWNS <spawnCount>, then per bullet: <sampleTime> <spawnTime> <deathTime> <id> <x> <y> <z> <vx> <vy> <vz> <gravityScale> <vehicle> <gun>
+        //   vehicle is the one that fired it or -1, and gun counts across all vehicles
         // HITS <hitCount>, then per hit: <time> <x> <y> <z> <radius>
         // EVENTS <eventCount>, then per event: <time> <kind> <vehicle> <otherVehicle> <text>
         //   kind 0 is a new pilot (text), 1 destroyed (otherVehicle is the killer or -1, text its pilot), 2 take-off, 3 landing,
@@ -375,14 +503,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // A compact recording (one shared or saved) goes out as its bytes in base64, over the same kind of lines:
         // JSTVC 1 <base64 pieces...>
         //
+        // This is the full quality recording: positions and times to a millimetre and a tenth of a millisecond, rotations to a
+        // float's own precision, and every recorded bullet. The compact format rounds and thins all of that.
         // Positions are Unity world positions with the floating origin offset removed. The converter does the projection,
         // works out each bullet's path from its sampled position and velocity, and ends a bullet at the closest hit.
 
         private const string _LOG_TAG = "[JetSimTacview] ";
-        private const int _FORMAT_VERSION = 5;
-        private const int _TOKENS_PER_CHUNK = 512; // About 4 KB per log line.
+        private const int _FORMAT_VERSION = 6;
+        private const int _TOKENS_PER_CHUNK = 512; // About 5 KB per log line.
         // About one chunk per Update. Udon spends 3 to 5 us per token, so that's 1.5 to 2.5 ms a frame,
-        // and a 30 minute recording of 8 aircraft exports in about 12 seconds at 90 fps.
+        // and a 30 minute recording of 8 aircraft exports in about 15 seconds at 90 fps.
         private const int _TOKENS_PER_STEP = _TOKENS_PER_CHUNK;
 
         private const int _EXPORT_FRAMES = 0;
@@ -391,6 +521,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _EXPORT_EVENTS = 3;
         private const int _EXPORT_WEAPONS = 4;
         private const int _EXPORT_WEAPON_SAMPLES = 5;
+        private const int _EXPORT_CHANGES = 6;
 
         private bool _isExporting;
         private int _exportPhase;
@@ -412,6 +543,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private uint[] _sourceIds;
         private Vector3[] _sourcePositions;
         private Vector3[] _sourceVelocities;
+        private int[] _sourceGuns;
+        private int _sourceVehicle;
+        private int _sourceGunBase; // Guns of the sources before this one.
         private float[] _sourceScales; // Gravity scales for spawns, radii for hits.
 
         private const int _COMPACT_CHARACTERS_PER_CHUNK = 4096; // About as long as a text chunk.
@@ -471,10 +605,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             int tokenTotal = 2 // JSTV 2
-                + 8 // REF
-                + 2 + _vehicleCount * 5 // OBJ
-                + 2 + _frameCount * (1 + _vehicleCount * 8) // FRAMES
-                + 2 + _spawnTotal * 11 // SPAWNS
+                + 11 // REF
+                + 2 + _vehicleCount * 9 // OBJ
+                + 2 + _frameCount * (1 + _vehicleCount * 11) // FRAMES
+                + 2 + _changeCount * 4 // CHANGES
+                + 2 + _spawnTotal * 13 // SPAWNS
                 + 2 + _hitTotal * 5 // HITS
                 + 2 + _eventCount * 5 // EVENTS
                 + 2 + _trackCount * 18 // WEAPONS
@@ -502,10 +637,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             AddToken(TV_Utils.Format(referenceLatitude, "0.##########"));
             AddToken(TV_Utils.Format(referenceLongitude, "0.##########"));
             AddToken(TV_Utils.Format(seaLevel, "0.###"));
-            AddToken(_recordingStartUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture));
-            AddToken(TV_Utils.Format(gravity.x, "0.###"));
-            AddToken(TV_Utils.Format(gravity.y, "0.###"));
-            AddToken(TV_Utils.Format(gravity.z, "0.###"));
+            AddToken(_recordingStartUtc.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
+            AddToken(TV_Utils.Format(gravity.x, "0.#####"));
+            AddToken(TV_Utils.Format(gravity.y, "0.#####"));
+            AddToken(TV_Utils.Format(gravity.z, "0.#####"));
+            AddToken(TV_Utils.EscapeToken(_recordedBy));
+            AddToken(TV_Utils.EscapeToken(title));
+            AddToken(TV_Utils.EscapeToken(comments));
 
             AddToken("OBJ");
             AddToken(_vehicleCount.ToString());
@@ -516,6 +654,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 AddToken(TV_Utils.EscapeToken(_vehicleColors[i]));
                 AddToken(TV_Utils.EscapeToken(_vehicleCallsigns[i]));
                 AddToken(TV_Utils.EscapeToken(_vehiclePilots[i]));
+                AddToken(TV_Utils.EscapeToken(_vehicleRegistrations[i]));
+                AddToken(TV_Utils.EscapeToken(_vehicleGroups[i]));
+                AddToken(TV_Utils.EscapeToken(_vehicleCoalitions[i]));
+                AddToken(TV_Utils.EscapeToken(_vehicleCountries[i]));
             }
 
             AddToken("FRAMES");
@@ -533,14 +675,28 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 {
                     if (_exportIndex == _frameCount)
                     {
-                        AddToken("SPAWNS");
-                        AddToken(_spawnTotal.ToString());
-                        _exportPhase = _EXPORT_SPAWNS;
-                        BeginSource(0);
+                        AddToken("CHANGES");
+                        AddToken(_changeCount.ToString());
+                        _exportPhase = _EXPORT_CHANGES;
+                        _exportIndex = 0;
                         continue;
                     }
 
                     WriteFrame(_exportIndex);
+                }
+                else if (_exportPhase == _EXPORT_CHANGES)
+                {
+                    if (_exportIndex == _changeCount)
+                    {
+                        AddToken("SPAWNS");
+                        AddToken(_spawnTotal.ToString());
+                        _exportPhase = _EXPORT_SPAWNS;
+                        _sourceGunBase = 0;
+                        BeginSource(0);
+                        continue;
+                    }
+
+                    WriteChange(_exportIndex);
                 }
                 else if (_exportPhase == _EXPORT_EVENTS)
                 {
@@ -575,8 +731,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                         if (_exportTrimmed)
                         {
                             AddToken("TRIM");
-                            AddToken(TV_Utils.Format(_exportTrimStart, "0.###"));
-                            AddToken(TV_Utils.Format(_exportTrimEnd, "0.###"));
+                            AddToken(TV_Utils.Format(_exportTrimStart, "0.####"));
+                            AddToken(TV_Utils.Format(_exportTrimEnd, "0.####"));
                         }
                         AddToken("END");
                         FinishExport();
@@ -590,6 +746,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     // This source is done. Move to the next one, or to the next phase.
                     if (_exportSource + 1 < bulletSources.Length)
                     {
+                        if (_exportPhase == _EXPORT_SPAWNS) _sourceGunBase += bulletSources[_exportSource].GunCount;
                         BeginSource(_exportSource + 1);
                         continue;
                     }
@@ -639,6 +796,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _sourcePositions = source.SpawnPositions;
                 _sourceVelocities = source.SpawnVelocities;
                 _sourceScales = source.SpawnGravityScales;
+                _sourceGuns = source.SpawnGuns;
+                _sourceVehicle = source.VehicleIndex;
             }
             else
             {
@@ -651,55 +810,71 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void WriteFrame(int frame)
         {
-            AddToken(TV_Utils.Format(_frameTimes[frame], "0.###"));
+            AddToken(TV_Utils.Format(_frameTimes[frame], "0.####"));
 
             int slot = frame * _vehicleCount;
             for (int i = 0; i < _vehicleCount; i++)
             {
                 Vector3 p = _positions[slot];
                 Quaternion q = _rotations[slot];
-                AddToken(TV_Utils.Format(p.x, "0.##"));
-                AddToken(TV_Utils.Format(p.y, "0.##"));
-                AddToken(TV_Utils.Format(p.z, "0.##"));
-                AddToken(TV_Utils.Format(q.x, "0.#####"));
-                AddToken(TV_Utils.Format(q.y, "0.#####"));
-                AddToken(TV_Utils.Format(q.z, "0.#####"));
-                AddToken(TV_Utils.Format(q.w, "0.#####"));
-                AddToken(TV_Utils.Format(_speeds[slot], "0.#"));
+                AddToken(TV_Utils.Format(p.x, "0.###"));
+                AddToken(TV_Utils.Format(p.y, "0.###"));
+                AddToken(TV_Utils.Format(p.z, "0.###"));
+                AddToken(TV_Utils.Format(q.x, "0.########"));
+                AddToken(TV_Utils.Format(q.y, "0.########"));
+                AddToken(TV_Utils.Format(q.z, "0.########"));
+                AddToken(TV_Utils.Format(q.w, "0.########"));
+                AddToken(TV_Utils.Format(_speeds[slot], "0.###"));
+                AddToken(Known(_verticalGs[slot], "0.###"));
+                AddToken(Known(_throttles[slot], "0.###"));
+                AddToken(Known(_agls[slot], "0.##"));
                 slot++;
             }
         }
+
+        private void WriteChange(int index)
+        {
+            AddToken(_changeFrames[index].ToString());
+            AddToken(_changeVehicles[index].ToString());
+            AddToken(_changeIndices[index].ToString());
+            AddToken(Known(_changeValues[index], "0.###"));
+        }
+
+        /// <summary>A number, or - for one that isn't known.</summary>
+        private static string Known(float value, string format) => float.IsNaN(value) ? "-" : TV_Utils.Format(value, format);
 
         private void WriteSpawn(int index)
         {
             Vector3 p = _sourcePositions[index];
             Vector3 v = _sourceVelocities[index];
-            AddToken(TV_Utils.Format(_sourceTimes[index], "0.###"));
-            AddToken(TV_Utils.Format(_sourceSpawnTimes[index], "0.###"));
-            AddToken(TV_Utils.Format(_sourceDeathTimes[index], "0.###"));
+            AddToken(TV_Utils.Format(_sourceTimes[index], "0.####"));
+            AddToken(TV_Utils.Format(_sourceSpawnTimes[index], "0.####"));
+            AddToken(TV_Utils.Format(_sourceDeathTimes[index], "0.####"));
             AddToken(_sourceIds[index].ToString());
-            AddToken(TV_Utils.Format(p.x, "0.##"));
-            AddToken(TV_Utils.Format(p.y, "0.##"));
-            AddToken(TV_Utils.Format(p.z, "0.##"));
-            AddToken(TV_Utils.Format(v.x, "0.##"));
-            AddToken(TV_Utils.Format(v.y, "0.##"));
-            AddToken(TV_Utils.Format(v.z, "0.##"));
-            AddToken(TV_Utils.Format(_sourceScales[index], "0.###"));
+            AddToken(TV_Utils.Format(p.x, "0.###"));
+            AddToken(TV_Utils.Format(p.y, "0.###"));
+            AddToken(TV_Utils.Format(p.z, "0.###"));
+            AddToken(TV_Utils.Format(v.x, "0.###"));
+            AddToken(TV_Utils.Format(v.y, "0.###"));
+            AddToken(TV_Utils.Format(v.z, "0.###"));
+            AddToken(TV_Utils.Format(_sourceScales[index], "0.####"));
+            AddToken(_sourceVehicle.ToString());
+            AddToken((_sourceGunBase + _sourceGuns[index]).ToString());
         }
 
         private void WriteHit(int index)
         {
             Vector3 p = _sourcePositions[index];
-            AddToken(TV_Utils.Format(_sourceTimes[index], "0.###"));
-            AddToken(TV_Utils.Format(p.x, "0.##"));
-            AddToken(TV_Utils.Format(p.y, "0.##"));
-            AddToken(TV_Utils.Format(p.z, "0.##"));
+            AddToken(TV_Utils.Format(_sourceTimes[index], "0.####"));
+            AddToken(TV_Utils.Format(p.x, "0.###"));
+            AddToken(TV_Utils.Format(p.y, "0.###"));
+            AddToken(TV_Utils.Format(p.z, "0.###"));
             AddToken(TV_Utils.Format(_sourceScales[index], "0.#"));
         }
 
         private void WriteEvent(int index)
         {
-            AddToken(TV_Utils.Format(_eventTimes[index], "0.###"));
+            AddToken(TV_Utils.Format(_eventTimes[index], "0.####"));
             AddToken(_eventKinds[index].ToString());
             AddToken(_eventVehicles[index].ToString());
             AddToken(_eventOthers[index].ToString());
@@ -717,33 +892,33 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             AddToken(TV_Utils.Format(_trackStarts[track], "0.###"));
             AddToken(TV_Utils.Format(_trackEnds[track], "0.###"));
             AddToken(_trackExploded[track] ? "1" : "0");
-            AddToken(TV_Utils.Format(end.x, "0.##"));
-            AddToken(TV_Utils.Format(end.y, "0.##"));
-            AddToken(TV_Utils.Format(end.z, "0.##"));
-            AddToken(TV_Utils.Format(_trackReleaseTimes[track], "0.###"));
-            AddToken(TV_Utils.Format(release.x, "0.##"));
-            AddToken(TV_Utils.Format(release.y, "0.##"));
-            AddToken(TV_Utils.Format(release.z, "0.##"));
-            AddToken(TV_Utils.Format(velocity.x, "0.##"));
-            AddToken(TV_Utils.Format(velocity.y, "0.##"));
-            AddToken(TV_Utils.Format(velocity.z, "0.##"));
-            AddToken(TV_Utils.Format(_trackDrags[track], "0.#####"));
-            AddToken(TV_Utils.Format(_trackFixedSteps[track], "0.######"));
+            AddToken(TV_Utils.Format(end.x, "0.###"));
+            AddToken(TV_Utils.Format(end.y, "0.###"));
+            AddToken(TV_Utils.Format(end.z, "0.###"));
+            AddToken(TV_Utils.Format(_trackReleaseTimes[track], "0.####"));
+            AddToken(TV_Utils.Format(release.x, "0.###"));
+            AddToken(TV_Utils.Format(release.y, "0.###"));
+            AddToken(TV_Utils.Format(release.z, "0.###"));
+            AddToken(TV_Utils.Format(velocity.x, "0.###"));
+            AddToken(TV_Utils.Format(velocity.y, "0.###"));
+            AddToken(TV_Utils.Format(velocity.z, "0.###"));
+            AddToken(TV_Utils.Format(_trackDrags[track], "0.######"));
+            AddToken(TV_Utils.Format(_trackFixedSteps[track], "0.########"));
         }
 
         private void WriteWeaponSample(int sample)
         {
             Vector3 p = _weaponSamplePositions[sample];
             Quaternion q = _weaponSampleRotations[sample];
-            AddToken(TV_Utils.Format(_weaponSampleTimes[sample], "0.###"));
+            AddToken(TV_Utils.Format(_weaponSampleTimes[sample], "0.####"));
             AddToken(_weaponSampleTracks[sample].ToString());
-            AddToken(TV_Utils.Format(p.x, "0.##"));
-            AddToken(TV_Utils.Format(p.y, "0.##"));
-            AddToken(TV_Utils.Format(p.z, "0.##"));
-            AddToken(TV_Utils.Format(q.x, "0.#####"));
-            AddToken(TV_Utils.Format(q.y, "0.#####"));
-            AddToken(TV_Utils.Format(q.z, "0.#####"));
-            AddToken(TV_Utils.Format(q.w, "0.#####"));
+            AddToken(TV_Utils.Format(p.x, "0.###"));
+            AddToken(TV_Utils.Format(p.y, "0.###"));
+            AddToken(TV_Utils.Format(p.z, "0.###"));
+            AddToken(TV_Utils.Format(q.x, "0.########"));
+            AddToken(TV_Utils.Format(q.y, "0.########"));
+            AddToken(TV_Utils.Format(q.z, "0.########"));
+            AddToken(TV_Utils.Format(q.w, "0.########"));
         }
 
         private void AddToken(string token)
