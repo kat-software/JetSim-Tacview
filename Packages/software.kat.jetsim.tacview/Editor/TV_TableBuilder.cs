@@ -86,11 +86,10 @@ namespace KatSoftware.JetSim.Tacview.Editor
             var player = Add<TV_Player>(playerObject);
             GameObject templates = Make("Templates", playerObject.transform);
             Material modelMaterial = MakeMaterial("TV_Model", "KatSoftware/JetSim/Tacview/Fade", new Color(0.85f, 0.88f, 0.9f, 1f));
-            // Drawn together, before the labels. At the same queue they'd alternate by distance, a draw call each.
             modelMaterial.enableInstancing = true;
-            modelMaterial.renderQueue = 2999;
             Material explosionMaterial = MakeMaterial("TV_Explosion", "KatSoftware/JetSim/Tacview/Fade", new Color(1f, 0.55f, 0.1f, 1f));
             explosionMaterial.enableInstancing = true;
+            explosionMaterial.renderQueue = 3000; // Over the trails and lines.
             explosionMaterial.SetFloat("_ZWrite", 0f); // It would hide what's in it.
             GameObject fallback = Template(Primitive("Fallback Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(12f, 2f, 15f));
             GameObject missile = Template(Primitive("Missile Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.5f, 0.5f, 3.7f));

@@ -1,7 +1,8 @@
 // The trail behind each aircraft, like Tacview's: the last part of its flight, as wide as its wings and banked with them,
 // in its side's light colour on top and dark one underneath. The mesh has both edges of the trail at the aircraft's place,
 // with a normal out to the wing tip. uv is the time and the bottom colour as one number, negative where the front of the
-// mesh is the bottom. The colour is the top's, with which edge it is in alpha.
+// mesh is the bottom. The colour is the top's, with which edge it is in alpha. It's drawn after the aircraft, and where it's
+// inside its own, a little further back.
 Shader "KatSoftware/JetSim/Tacview/Ribbon"
 {
     Properties
@@ -14,7 +15,7 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
 
     SubShader
     {
-        Tags { "Queue" = "Transparent-5" "IgnoreProjector" = "True" "RenderType" = "Transparent" "DisableBatching" = "True" }
+        Tags { "Queue" = "Transparent-3" "IgnoreProjector" = "True" "RenderType" = "Transparent" "DisableBatching" = "True" }
         Cull Off
         ZWrite Off
         Blend SrcAlpha OneMinusSrcAlpha
@@ -37,6 +38,9 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
             float _Length; // Seconds.
             float4x4 _WorldToTable;
             float4 _TableHalf;
+            static const float _NEAR = 0.3; // Seconds behind the aircraft that are all the way back,
+            static const float _FAR = 0.8; // and that aren't any more.
+            static const float _BACK = 1.3; // Half widths.
 
             struct appdata
             {
@@ -72,6 +76,10 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
                 o.pos = UnityWorldToClipPos(world.xyz);
                 o.table = mul(_WorldToTable, world).xyz;
                 o.time = v.uv.x;
+                // So its own aircraft isn't covered by it. Only there, or trails near the ground would be under it.
+                float back = _BACK * saturate((_FAR - (_Now - v.uv.x)) / (_FAR - _NEAR)) * length(mul((float3x3)unity_ObjectToWorld, v.normal));
+                float4 further = UnityWorldToClipPos(world.xyz + normalize(world.xyz - _WorldSpaceCameraPos) * back);
+                o.pos.z = further.z / further.w * o.pos.w;
                 float code = abs(v.uv.y);
                 float3 bottom = float3(floor(code / 65536), fmod(floor(code / 256), 256), fmod(code, 256)) / 255;
                 float3 top = v.color.rgb;

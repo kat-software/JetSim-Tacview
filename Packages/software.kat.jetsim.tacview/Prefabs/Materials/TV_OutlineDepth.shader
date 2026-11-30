@@ -12,7 +12,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline Depth"
 
     SubShader
     {
-        Tags { "Queue" = "Transparent-3" "IgnoreProjector" = "True" "RenderType" = "Transparent" "DisableBatching" = "True" }
+        Tags { "Queue" = "Transparent-5" "IgnoreProjector" = "True" "RenderType" = "Transparent" "DisableBatching" = "True" }
         Cull Front
         ZWrite On
         ColorMask 0

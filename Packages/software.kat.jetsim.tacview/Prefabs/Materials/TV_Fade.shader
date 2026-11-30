@@ -1,6 +1,7 @@
 // Legacy Shaders/Transparent/Diffuse with its colour per instance, so models and explosions that fade through a
-// MaterialPropertyBlock are still drawn together, and with depth, so a model's near parts hide its far ones. It isn't a
-// surface shader because those never write depth when they blend.
+// MaterialPropertyBlock are still drawn together, and with depth, so a model's near parts hide its far ones. It's before
+// the trails and lines, so those show where they're nearer. It isn't a surface shader because those never write depth when
+// they blend.
 Shader "KatSoftware/JetSim/Tacview/Fade"
 {
     Properties
@@ -12,7 +13,7 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
 
     SubShader
     {
-        Tags { "Queue" = "Transparent" "IgnoreProjector" = "True" "RenderType" = "Transparent" }
+        Tags { "Queue" = "Transparent-4" "IgnoreProjector" = "True" "RenderType" = "Transparent" }
         LOD 200
         ColorMask RGB
 
