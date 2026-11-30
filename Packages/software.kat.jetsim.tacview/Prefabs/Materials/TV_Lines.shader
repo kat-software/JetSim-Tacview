@@ -1,6 +1,6 @@
 // The lines out of an aircraft, like Tacview's: lift solid red, the nose dashed and the wings solid in the side's light
 // colour. Each is a quad between its ends that turns towards the viewer. Its normal is the way it goes, uv how far along
-// it and which side, and uv2 which line it is.
+// it and which side, and uv2 which line it is. See TV_Pixels.cginc for the anti-aliasing.
 Shader "KatSoftware/JetSim/Tacview/Lines"
 {
     Properties
@@ -27,7 +27,7 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
-            #include "UnityCG.cginc"
+            #include "TV_Pixels.cginc"
 
             fixed4 _LiftColor;
             float _Width;
@@ -52,9 +52,10 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
             struct v2f
             {
                 float4 pos : SV_POSITION;
-                float along : TEXCOORD0; // Table units.
-                float3 table : TEXCOORD1;
-                nointerpolation float line_ : TEXCOORD2;
+                float3 table : TEXCOORD0;
+                float3 along : TEXCOORD1; // From its start, to its end, and a pixel, all in the world.
+                float2 side : TEXCOORD2; // From its middle, and a pixel.
+                nointerpolation float2 line_ : TEXCOORD3; // Which, and dashes per unit.
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -68,27 +69,45 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
 
                 float3 world = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1)).xyz;
-                float3 along = normalize(mul((float3x3)unity_ObjectToWorld, v.normal));
+                float3 along = mul((float3x3)unity_ObjectToWorld, v.normal);
+                float unit = max(length(along), 1e-9); // What uv.x's 1 is in the world.
+                along /= unit;
                 float3 side = cross(along, normalize(world - _WorldSpaceCameraPos));
-                side /= max(length(side), 1e-4);
-                world += side * (v.uv.y * _Width * 0.5);
+                float turned = length(side); // 0 seen from its end, where a pixel is a lot of it.
+                side /= max(turned, 1e-4);
+                float pixel = WorldPerPixel(max(UnityWorldToClipPos(world).w, 1e-4));
+                float alongPixel = pixel / max(turned, 0.05);
+                float total = (v.which.x < 0.5 ? 1 : v.which.x < 1.5 ? 1.5 : 2) * unit;
+                float grown = v.uv.x > 0.01 ? _GROWN * alongPixel : -_GROWN * alongPixel;
+                float across = v.uv.y * (DrawnHalf(_Width * 0.5 / pixel) + _GROWN) * pixel;
+                world += side * across + along * grown;
                 o.pos = UnityWorldToClipPos(world);
                 // A line that's off has no size.
                 float shown = v.which.x < 0.5 ? _Shown.x : v.which.x < 1.5 ? _Shown.y : _Shown.z;
                 if (shown < 0.5) o.pos = float4(0, 0, 0, 1);
                 o.table = mul(_WorldToTable, float4(world, 1)).xyz;
-                o.along = v.uv.x * _Size;
-                o.line_ = v.which.x;
+                float at = v.uv.x * unit + grown;
+                o.along = float3(at, total - at, alongPixel);
+                o.side = float2(across, pixel);
+                o.line_ = float2(v.which.x, _Size / (unit * _Dash));
                 return o;
             }
 
             fixed4 frag(v2f i) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
-                if (_TableHalf.z > 0) clip(min(min(_TableHalf.x - abs(i.table.x), _TableHalf.y - abs(i.table.z)), i.table.y - _TableHalf.w));
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                float alpha = Coverage(_Width * 0.5 / i.side.y, i.side.x / i.side.y);
                 // The nose's is dashed, starting with a dash.
-                if (i.line_ > 1.5) clip(0.5 - frac(i.along / _Dash));
-                return i.line_ < 0.5 ? _LiftColor : UNITY_ACCESS_INSTANCED_PROP(Props, _Color);
+                if (i.line_.x > 1.5) alpha *= DashCoverage(i.along.x * i.line_.y, i.along.z * i.line_.y, (i.along.x + i.along.y) * i.line_.y);
+                else alpha *= saturate(i.along.x / i.along.z + 0.5) * saturate(i.along.y / i.along.z + 0.5);
+                float cut = min(min(_TableHalf.x - abs(i.table.x), _TableHalf.y - abs(i.table.z)), i.table.y - _TableHalf.w);
+                float cutCoverage = EdgeCoverage(cut, 0.01);
+                if (_TableHalf.z > 0) alpha *= cutCoverage;
+                clip(alpha - 0.002);
+                fixed4 c = i.line_.x < 0.5 ? _LiftColor : UNITY_ACCESS_INSTANCED_PROP(Props, _Color);
+                c.a *= alpha;
+                return c;
             }
             ENDCG
         }

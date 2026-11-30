@@ -44,6 +44,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _ribbonCursor;
         private Vector3[] _ribbonVertices;
         private Vector3[] _ribbonNormals;
+        private Vector4[] _ribbonTangents; // The way it was flown, for the shader to know how wide it is on the screen.
         private Vector2[] _ribbonTimes; // With the bottom colour, negative where the aircraft flies backwards.
         private int[] _ribbonJumps = new int[16];
         private int _ribbonJumpCount;
@@ -96,6 +97,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _ribbonVehicles = n;
                 _ribbonVertices = new Vector3[half * 2];
                 _ribbonNormals = new Vector3[half * 2];
+                _ribbonTangents = new Vector4[half * 2];
                 _ribbonTimes = new Vector2[half * 2];
                 _ribbonColors = new Color[half * 2];
                 _ribbonTriangles = new int[(_RIBBON_ROWS - 1) * n * 6];
@@ -232,6 +234,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     float s2 = s * s;
                     Vector3 right = Quaternion.Slerp(q0, q1, s) * tip;
                     _ribbonVertices[slot] = curve.MultiplyPoint3x4(new Vector3(s, s2, s2 * s));
+                    _ribbonTangents[slot] = curve.MultiplyVector(new Vector3(1f, 2f * s, 3f * s2));
                     _ribbonNormals[slot] = -right;
                     _ribbonNormals[half + slot] = right;
                     _ribbonTimes[slot] = new Vector2(t0 + length * s, bottom);
@@ -241,9 +244,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
                 // The last frame ends it, and after it every row is that one again, so it has no size.
                 Vector3 lastRight = q1 * tip;
+                Vector4 lastTangent = curve.MultiplyVector(new Vector3(1f, 2f, 3f));
                 for (int row = gaps * _RIBBON_STEPS; row < _RIBBON_ROWS; row++)
                 {
                     _ribbonVertices[slot] = p1;
+                    _ribbonTangents[slot] = lastTangent;
                     _ribbonNormals[slot] = -lastRight;
                     _ribbonNormals[half + slot] = lastRight;
                     _ribbonTimes[slot] = new Vector2(t0 + length, bottom);
@@ -255,6 +260,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             System.Array.Copy(_ribbonVertices, 0, _ribbonVertices, half, half);
             System.Array.Copy(_ribbonTimes, 0, _ribbonTimes, half, half);
+            System.Array.Copy(_ribbonTangents, 0, _ribbonTangents, half, half);
 
             int[] triangles = _ribbonTriangles;
             if (_ribbonJumpCount > 0)
@@ -271,6 +277,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Mesh mesh = _ribbonMeshes[_ribbonSlot];
             mesh.vertices = _ribbonVertices;
             mesh.normals = _ribbonNormals;
+            mesh.tangents = _ribbonTangents;
             mesh.uv = _ribbonTimes;
             mesh.colors = _ribbonColors;
             mesh.triangles = triangles;

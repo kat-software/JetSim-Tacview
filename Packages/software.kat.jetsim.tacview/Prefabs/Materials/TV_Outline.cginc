@@ -2,7 +2,7 @@
 #ifndef TV_OUTLINE_INCLUDED
 #define TV_OUTLINE_INCLUDED
 
-#include "UnityCG.cginc"
+#include "TV_Pixels.cginc"
 
 float _Pixels;
 float _Most;
@@ -37,14 +37,15 @@ float4 OutlinePosition(appdata v)
 
     // Which way that goes on the screen, in pixels.
     float4 along = mul(UNITY_MATRIX_VP, float4(normal, 0));
-    float2 way = (along.xy * pos.w - pos.xy * along.w) * _ScreenParams.xy;
+    float2 perNdc = PixelsPerNdc();
+    float2 way = (along.xy * pos.w - pos.xy * along.w) * perNdc;
     way /= max(length(way), 1e-6);
 
     // As wide in any resolution, at least a pixel and a half unless it's meant to be less, and never much of a small model.
     float pixels = max(_Pixels * _ScreenParams.y / 1440.0, min(_Pixels, 1.5));
-    float halfLength = HalfLength(v) * abs(UNITY_MATRIX_P._m11) / pos.w * _ScreenParams.y * 0.5;
+    float halfLength = HalfLength(v) / WorldPerPixel(pos.w);
     pixels = min(pixels, _Most * halfLength);
-    pos.xy += way * (pixels * 2.0 / _ScreenParams.xy) * pos.w;
+    pos.xy += way * (pixels / perNdc) * pos.w;
     return pos;
 }
 
