@@ -119,7 +119,7 @@ Built (`TV_Player.Tracers.cs`), with a `tracerPrefab` particle system on the pla
 - **Outlines:** a white line around each aircraft, as Tacview draws around selected objects: about a pixel wide in its pictures, whatever the distance, and only around the outside. `TV_OutlineBaker` makes a mesh per model on build, with the model's parts as one and each vertex's normal averaged over its faces by angle. `TV_Outline.shader` pushes that out along those normals in pixels and draws only its back, before the model, which covers all but the edge. It's a child of the model, so nothing moves it in Udon. It's 1.5 pixels wide at 1440 pixels high and grows with the resolution, but never more than 12% of half the model's length, so a small aircraft keeps its colour. Both follow the viewer's thickness.
 - **Why this way:** measured on a 1,000 triangle model in 40 poses at zooms of 3 to 100, with a 2 pixel line. Pushing out the model's own normals left 25 to 40% of the outline missing, because they split at hard edges, and scaling it from its centre 57 to 61%. Baked normals left 0 to 1.2%. Two kinds that mask the model with a stencil, 8 shifted copies of it and quads on its silhouette's edges, were about as complete for 4 to 9 times the triangles, and stencil bits can clash with other shaders in the world.
 - **Over other aircraft:** a second material, `TV_OutlineDepth.shader`, writes the outline's depth before the models, so a jet further away isn't drawn over the line. It's half the aircraft's length further back than the outline; at the outline's own depth a wing's line would also be drawn over the fuselage behind it. Measured over 27 overlapping pairs: 2.5% of the line missing, where it was all missing without, and 0.05% of a jet's own pixels white, where the true depth gave 5.5%. So aircraft within about half a length of each other may get no line between them, nor do ones that close to the ground. The colour isn't moved back, or parked aircraft's outlines would be under the ground.
-- **Models write depth:** `TV_Fade.shader` is the Lambert lighting written out, since a surface shader that blends never writes depth. Against the surface shader it replaces, on a box under a directional, a pixel and a vertex light, with and without fog and fading, no pixel differs. A jet's parts that were drawn in the wrong order went from 0.70% of its pixels to 0.01%. Labels, tracers and explosions behind a model are hidden by it now. Explosions have **Write depth** off, so they don't hide what's in them.
+- **Models write depth:** `TV_Fade.shader` is the Lambert lighting written out, since a surface shader that blends never writes depth. Against the surface shader it replaces, on a box under a directional, a pixel and a vertex light, with and without fog and fading, no pixel differed. A jet's parts that were drawn in the wrong order went from 0.70% of its pixels to 0.01%. Labels, tracers and explosions behind a model are hidden by it now. Explosions have **Write depth** off, so they don't hide what's in them.
 - **Drawing order:** the outlines (2994), their depth (2995), the models (2996), the trails (2997) and the lines (2998), then labels, tracers and explosions (3000), so each shows where it's nearer. A trail starts in the middle of its aircraft, so its last 0.3 seconds are drawn 1.3 half widths further back, easing off by 0.8 seconds, and the aircraft covers it. Trails are nearly opaque, so one hides an aircraft behind it. Tested on the table with the SF-1 at 60 m/s: the lift line shows over its jet in all 62 places where it's nearer, where none did before, a trail covers a jet 5 cm below it, and from six sides a jet's own trail covers no more of it than before (3.5% at most, at its edge).
 - **Limits:** a model with an opaque material of its own gets some lines over its own further parts (5.5% of its pixels on the SF-1), since it's drawn before its outline. A dying aircraft's outline is gone a fifth of the way through its fade, since it would show through.
 - **Outlines tested headless:** the package's shader and baker against the prototype, where the line is at its full width: the same gaps at zooms of 100 and 30 (1.2% and 0.2%), and 0.7% at 10, where it's already a little thinner. On the table: each model has its outline, of the model's own size, and the preference turns them off and on.
@@ -144,6 +144,25 @@ Against a reference with 64 samples a pixel, over 12 steps of the camera within 
 | Trails, far, zoomed out | 54.2% to 7.7% | 23.3% to 7.8% | 2.87% to 0.21% | 0.70% to 0.16% |
 
 Error is the sum of the differences over the light in the reference, and flicker how much the total light changes between steps. Brightness is within 0.6% of the reference, and nothing shows more than 3 pixels from where the reference does. Every stereo variant compiles: double-wide, instanced and multiview, for D3D11, Vulkan and GLES3.
+
+## GPU cost
+
+Timed by RenderDoc, headless on an RTX 3090 with 4x MSAA, with 16 jets using the 1,000 triangle SF-1, all in view at a zoom of 1: 0.43 ms at 2560x1440, and 0.47 ms for a 2064x2272 VR eye. At a zoom of 14 with 3 jets in view it's 0.21 ms.
+
+| Part | 1440p | VR eye |
+|---|---|---|
+| Terrain, 50,562 triangles | 115 µs | 126 µs |
+| Labels, 14 draws | 121 µs | 118 µs |
+| Models and weapons, 9 draws | 56 µs | 58 µs |
+| Table top | 37 µs | 42 µs |
+| UI | 33 µs | 55 µs |
+| Trails | 18 µs | 17 µs |
+| Outlines | 16 µs | 15 µs |
+| Lines | 8 µs | 7 µs |
+
+RenderDoc adds a few µs a draw, so parts with many draws cost less than it says. A lower **Terrain Resolution** on the `TV_Table` is fewer triangles.
+
+The models and terrain are lit by the main light, vertex lights and light probes only. With a pass for a second directional light, models took 242 µs, since it splits up their batches, and terrain and table 294 µs. Without it, a second light costs them nothing: 52 µs and 112 µs. Only the table top, which is a Standard material, is drawn again, for about 35 µs.
 
 ## Trails
 
