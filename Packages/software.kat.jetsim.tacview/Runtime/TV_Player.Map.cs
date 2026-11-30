@@ -74,6 +74,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 _ribbonRoot.localScale = scale;
                 _ribbonMaterial.SetFloat("_MapScale", _inverseScale);
+                _ribbonMaterial.SetFloat("_WidthScale", _objectScale);
             }
             _cutStale = true;
         }

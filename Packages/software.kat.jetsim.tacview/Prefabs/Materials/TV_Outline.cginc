@@ -40,7 +40,7 @@ float4 OutlinePosition(appdata v)
     float2 way = (along.xy * pos.w - pos.xy * along.w) * _ScreenParams.xy;
     way /= max(length(way), 1e-6);
 
-    // As wide in any resolution, at least a pixel and a half, and never much of a small model.
+    // As wide in any resolution, at least a pixel and a half unless it's meant to be less, and never much of a small model.
     float pixels = max(_Pixels * _ScreenParams.y / 1440.0, min(_Pixels, 1.5));
     float halfLength = HalfLength(v) * abs(UNITY_MATRIX_P._m11) / pos.w * _ScreenParams.y * 0.5;
     pixels = min(pixels, _Most * halfLength);

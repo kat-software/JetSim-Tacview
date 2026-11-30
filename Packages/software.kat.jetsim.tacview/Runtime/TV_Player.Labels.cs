@@ -57,7 +57,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool hadLabels = ShowsLabels();
             _shown = settings;
             ApplyLines();
-            ApplyOutlines();
             if (!_isLoaded) return;
             int count = _labelPairs.Length;
             for (int i = 0; i < count; i++) _labelPairs[i] = _UNWRITTEN;

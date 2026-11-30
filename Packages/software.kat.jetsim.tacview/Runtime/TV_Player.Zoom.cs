@@ -89,6 +89,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (_focusWeights.Length < _vehicleCount) _focusWeights = new float[_vehicleCount];
             }
             _focusPair = -1;
+            UpdateObjectScale();
             ScaleContent();
             if (!_zoomed) SetShift(Vector3.zero);
             else PlaceContent();

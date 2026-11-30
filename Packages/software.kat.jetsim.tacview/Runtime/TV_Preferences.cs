@@ -9,13 +9,14 @@ using VRC.SDKBase;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
-    /// A window with what the local player wants to see on a table: what labels say, and which lines aircraft have.
-    /// Saved in their player data.
+    /// A window with what the local player wants to see on a table: what labels say, which lines aircraft have, and how
+    /// big things are. Saved in their player data.
     /// </summary>
     /// <remarks>
     /// A declutter level is a profile: picking one sets everything else. Changing anything by itself makes the level Custom.
-    /// Everything is one whole number, a bit per setting, so saving it is a few bytes. Every table shows the same, since
-    /// they hear about each other's saves through the player data.
+    /// That's one whole number, a bit per setting. How things look, which the level has nothing to do with, is another: a
+    /// bit or a step each. So saving them is a few bytes. Every table shows the same, since they hear about each other's
+    /// saves through the player data.
     /// </remarks>
     [AddComponentMenu("KatSoftware/JetSim/Tacview/Preferences")]
     [DisallowMultipleComponent]
@@ -43,15 +44,26 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public const int _LIFT_LINE = 1 << 15;
         public const int _WING_LINE = 1 << 16; // 3-9.
         public const int _WATERLINE = 1 << 17;
-        public const int _OUTLINE = 1 << 18;
-        private const int _ALL = (1 << 19) - 1;
+        private const int _ALL = (1 << 18) - 1;
 
-        public const int _DEFAULT = _PILOT | _IAS | _ANGLE_OF_ATTACK | _G_FORCE | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _LIFT_LINE | _WATERLINE | _OUTLINE;
+        public const int _DEFAULT = _PILOT | _IAS | _ANGLE_OF_ATTACK | _G_FORCE | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _LIFT_LINE | _WATERLINE;
 
         private const int _LEVEL_NONE = 0;
         private const int _LEVEL_NAMES = 1;
         private const int _LEVEL_DEFAULT = 2;
         private const int _LEVEL_CUSTOM = 3;
+
+        // How things look: two bits, then 4 bits for each step.
+        private const int _OUTLINED = 1;
+        private const int _ENLARGED = 2;
+        private const int _STEP_MASK = 15;
+        private const int _TEXT_SHIFT = 4;
+        private const int _SCALE_SHIFT = 8;
+        private const int _THICKNESS_SHIFT = 12;
+        private const int _DISPLAY_DEFAULT = _OUTLINED | 4 << _TEXT_SHIFT | 2 << _SCALE_SHIFT | 2 << _THICKNESS_SHIFT;
+        private readonly float[] _textSizes = { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f };
+        private readonly float[] _scales = { 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f, 5f, 7.5f, 10f };
+        private readonly float[] _thicknesses = { 0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 4f, 5f, 6f, 8f };
 
         #endregion // SETTINGS
 
@@ -71,12 +83,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("The chosen energies.")]
         [SerializeField] private TextMeshProUGUI energyText;
         [SerializeField] private GameObject[] energyOptions = new GameObject[0];
-        [Tooltip("The check mark of each setting, by its bit: pilot, callsign, IAS, CAS, TAS, Mach, VS, AoA, G, TRT, TRD, KE, PE, SE, distance, lift, 3-9, waterline, outline.")]
+        [Tooltip("The check mark of each setting, by its bit: pilot, callsign, IAS, CAS, TAS, Mach, VS, AoA, G, TRT, TRD, KE, PE, SE, distance, lift, 3-9, waterline.")]
         [SerializeField] private GameObject[] checks = new GameObject[0];
         [Tooltip("The check mark of each declutter level.")]
         [SerializeField] private GameObject[] levelChecks = new GameObject[0];
+        [SerializeField] private TextMeshProUGUI textSizeText;
+        [SerializeField] private TextMeshProUGUI scaleText;
+        [SerializeField] private GameObject enlargeCheck;
+        [SerializeField] private GameObject outlineCheck;
+        [SerializeField] private TextMeshProUGUI thicknessText;
 
         private const string _KEY = "JetSimTacview-Preferences";
+        private const string _DISPLAY_KEY = "JetSimTacview-Display";
         private const int _VERSION_SHIFT = 28;
         private const int _VERSION = 1;
         private const int _LEVEL_SHIFT = 24;
@@ -86,6 +104,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _restored; // Writing before that does nothing, and would lose what was saved.
         private int _settings = _DEFAULT;
         private int _level = _LEVEL_DEFAULT;
+        private int _display = _DISPLAY_DEFAULT;
         private bool _unsaved;
         private VRCTweenHandle _save;
 
@@ -101,6 +120,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (window) window.SetActive(false);
             SetMenus(false, false, false);
             Apply();
+            ApplyDisplay();
         }
 
         #endregion // UNITY
@@ -126,6 +146,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region SAVING
 
         private void Load(VRCPlayerApi from)
+        {
+            LoadLevel(from);
+            if (!PlayerData.TryGetInt(from, _DISPLAY_KEY, out int display)) return;
+            if (display >> _VERSION_SHIFT != _VERSION) return;
+            display &= (1 << _VERSION_SHIFT) - 1;
+            if (display == _display) return;
+            _display = display;
+            ApplyDisplay();
+        }
+
+        private void LoadLevel(VRCPlayerApi from)
         {
             if (!PlayerData.TryGetInt(from, _KEY, out int saved)) return;
             if (saved >> _VERSION_SHIFT != _VERSION) return;
@@ -153,13 +184,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!_unsaved || !_restored) return;
             _unsaved = false;
             PlayerData.SetInt(_KEY, _VERSION << _VERSION_SHIFT | _level << _LEVEL_SHIFT | _settings);
+            PlayerData.SetInt(_DISPLAY_KEY, _VERSION << _VERSION_SHIFT | _display);
         }
 
         #endregion // SAVING
 
         #region CHANGING
 
-        private static int Profile(int level) => level == _LEVEL_NONE ? _OUTLINE : level == _LEVEL_NAMES ? _PILOT | _OUTLINE : _DEFAULT;
+        private static int Profile(int level) => level == _LEVEL_NONE ? 0 : level == _LEVEL_NAMES ? _PILOT : _DEFAULT;
 
         private void SetLevel(int level)
         {
@@ -190,6 +222,42 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (levelText) levelText.text = _level == _LEVEL_NONE ? "No Labels" : _level == _LEVEL_NAMES ? "Names Only" : _level == _LEVEL_DEFAULT ? "Default" : "Custom";
             if (speedText) speedText.text = Chosen(_IAS, "IAS", _CAS, "CAS", _TAS, "TAS");
             if (energyText) energyText.text = Chosen(_KINETIC_ENERGY, "KE", _POTENTIAL_ENERGY, "PE", _SPECIFIC_ENERGY, "SE");
+        }
+
+        private void ToggleDisplay(int setting)
+        {
+            _display ^= setting;
+            ApplyDisplay();
+            SaveSoon();
+        }
+
+        /// <summary>Moves one of the steps up or down.</summary>
+        private void Step(int shift, float[] values, int by)
+        {
+            int step = Mathf.Clamp(StepOf(shift, values) + by, 0, values.Length - 1);
+            int display = _display & ~(_STEP_MASK << shift) | step << shift;
+            if (display == _display) return;
+            _display = display;
+            ApplyDisplay();
+            SaveSoon();
+        }
+
+        private int StepOf(int shift, float[] values) => Mathf.Min((_display >> shift) & _STEP_MASK, values.Length - 1);
+
+        private void ApplyDisplay()
+        {
+            float textSize = _textSizes[StepOf(_TEXT_SHIFT, _textSizes)];
+            float scale = _scales[StepOf(_SCALE_SHIFT, _scales)];
+            float thickness = _thicknesses[StepOf(_THICKNESS_SHIFT, _thicknesses)];
+            bool outlined = (_display & _OUTLINED) != 0;
+            bool enlarged = (_display & _ENLARGED) != 0;
+            player._SetDisplay(outlined, thickness, scale, enlarged, textSize);
+
+            if (outlineCheck) outlineCheck.SetActive(outlined);
+            if (enlargeCheck) enlargeCheck.SetActive(enlarged);
+            if (textSizeText) textSizeText.text = (textSize * 100f).ToString("0") + "%";
+            if (scaleText) scaleText.text = scale.ToString("0.##") + "x";
+            if (thicknessText) thicknessText.text = thickness.ToString("0.#");
         }
 
         private string Chosen(int a, string nameA, int b, string nameB, int c, string nameC)
@@ -254,7 +322,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _ToggleLiftLine() => Toggle(_LIFT_LINE);
         public void _ToggleWingLine() => Toggle(_WING_LINE);
         public void _ToggleWaterline() => Toggle(_WATERLINE);
-        public void _ToggleOutline() => Toggle(_OUTLINE);
+
+        public void _ToggleOutline() => ToggleDisplay(_OUTLINED);
+        public void _ToggleEnlarge() => ToggleDisplay(_ENLARGED);
+        public void _TextSmaller() => Step(_TEXT_SHIFT, _textSizes, -1);
+        public void _TextBigger() => Step(_TEXT_SHIFT, _textSizes, 1);
+        public void _ObjectsSmaller() => Step(_SCALE_SHIFT, _scales, -1);
+        public void _ObjectsBigger() => Step(_SCALE_SHIFT, _scales, 1);
+        public void _OutlineThinner() => Step(_THICKNESS_SHIFT, _thicknesses, -1);
+        public void _OutlineThicker() => Step(_THICKNESS_SHIFT, _thicknesses, 1);
 
         #endregion // UI EVENTS
     }

@@ -6,7 +6,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline Depth"
     {
         _Color ("Color (none at 0 alpha)", Color) = (1, 1, 1, 1)
         _Pixels ("Width, in pixels of a 1440 pixel high picture", Float) = 1.5
-        _Most ("Most of half the model's length", Range(0, 1)) = 0.12
+        _Most ("Most of half the model's length", Float) = 0.12
         _Back ("How much further back, in half lengths", Range(0, 2)) = 1
     }
 

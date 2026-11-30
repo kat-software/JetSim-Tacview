@@ -20,6 +20,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private Renderer[] _outlines = new Renderer[0]; // One per vehicle slot, under its model. Null if that has no mesh for it.
         private Color _outlineColor;
+        private Material[] _outlineMaterials = new Material[0]; // Every outline's, made from the prefab's.
 
         /// <summary>Gives a vehicle slot's new model its outline.</summary>
         private void PrepareOutline(int vehicle, GameObject prefab)
@@ -36,16 +37,31 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             outline.transform.localRotation = Quaternion.identity;
             outline.transform.localScale = Vector3.one;
             Renderer outlineRenderer = outline.GetComponent<MeshRenderer>();
-            _outlineColor = outlineRenderer.sharedMaterial.GetColor("_Color");
+            if (_outlineMaterials.Length == 0)
+            {
+                _outlineMaterials = outlineRenderer.materials;
+                ApplyOutlineWidth();
+            }
+            outlineRenderer.sharedMaterials = _outlineMaterials;
+            _outlineColor = _outlineMaterials[0].GetColor("_Color");
             _outlines[vehicle] = outlineRenderer;
-            outline.SetActive((_shown & TV_Preferences._OUTLINE) != 0);
+            outline.SetActive(_outlined);
         }
 
         private void ApplyOutlines()
         {
-            bool shown = (_shown & TV_Preferences._OUTLINE) != 0;
             foreach (Renderer outline in _outlines)
-                if (outline) outline.gameObject.SetActive(shown);
+                if (outline) outline.gameObject.SetActive(_outlined);
+        }
+
+        /// <summary>A thicker line may be more of a small aircraft too.</summary>
+        private void ApplyOutlineWidth()
+        {
+            foreach (Material material in _outlineMaterials)
+            {
+                material.SetFloat("_Pixels", _outlinePixels);
+                material.SetFloat("_Most", _OUTLINE_MOST * Mathf.Max(_outlinePixels / _USUAL_OUTLINE, 1f));
+            }
         }
 
         private void SetOutlineAlpha(int vehicle, float alpha)

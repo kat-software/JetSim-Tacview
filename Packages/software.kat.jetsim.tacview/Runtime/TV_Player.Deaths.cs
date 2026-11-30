@@ -182,7 +182,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _burningEnd = cursor;
             if (first == cursor) return;
 
-            float fullScale = 2f * _EXPLOSION_RADIUS * _inverseScale; // The explosion model is a sphere 1 unit across.
+            float fullScale = 2f * _EXPLOSION_RADIUS * _inverseScale * _objectScale; // The explosion model is a sphere 1 unit across.
             for (int d = first; d < cursor; d++)
             {
                 if (_zoomed)

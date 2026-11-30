@@ -264,7 +264,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 float s = (time - end) / _WEAPON_EXPLOSION_SECONDS;
                 Transform burst = PooledBurst(bursts);
                 burst.localPosition = burstPlace;
-                burst.localScale = Vector3.one * (2f * _WEAPON_EXPLOSION_RADIUS * _inverseScale * (1f - (1f - s) * (1f - s)));
+                burst.localScale = Vector3.one * (2f * _WEAPON_EXPLOSION_RADIUS * _inverseScale * _objectScale * (1f - (1f - s) * (1f - s)));
                 Renderer burstRenderer = _burstRenderers[bursts];
                 if (burstRenderer)
                 {
@@ -373,7 +373,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     GameObject model = Instantiate(bomb ? bombModel : missileModel);
                     model.name = bomb ? "Replay Bomb " + i : "Replay Missile " + i;
                     model.transform.SetParent(_mapRoot, false);
-                    model.transform.localScale = (bomb ? bombModel : missileModel).transform.localScale * (_inverseScale * modelScale);
+                    model.transform.localScale = (bomb ? bombModel : missileModel).transform.localScale * (_inverseScale * _objectScale);
                     model.SetActive(false);
                     grown[i] = model.transform;
                 }

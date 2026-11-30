@@ -376,7 +376,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 int type = System.Array.IndexOf(modelTypes, _vehicleTypes[i]);
                 GameObject prefab = type >= 0 ? modelPrefabs[type] : fallbackModel;
-                _halfSpans[i] = (type >= 0 ? modelSpans[type] : fallbackSpan) * modelScale * 0.5f;
+                _halfSpans[i] = (type >= 0 ? modelSpans[type] : fallbackSpan) * 0.5f;
                 if (_modelSources[i] != prefab)
                 {
                     if (_models[i]) Destroy(_models[i].gameObject);
@@ -396,7 +396,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     PrepareOutline(i, prefab);
                 }
                 _models[i].SetParent(_mapRoot, false);
-                _models[i].localScale = prefab.transform.localScale * (_inverseScale * modelScale);
+                _models[i].localScale = prefab.transform.localScale * (_inverseScale * _objectScale);
                 SetModelAlpha(i, 1f);
                 PrepareLines(i);
 
@@ -414,6 +414,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     if (panel) _labelPanelRenderers[i] = panel.GetComponent<Renderer>();
                 }
                 _labels[i].SetParent(_mapRoot, false);
+                ScaleLabel(_labels[i]);
                 _labelPairs[i] = _UNWRITTEN; // So it's written once it shows.
                 if (!_labelPanelRenderers[i]) continue;
                 _propertyBlock.SetColor("_Color", _iconColors[i]);
@@ -478,7 +479,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>The aircraft and weapons are at the scale of the map.</summary>
         private void ScaleModels()
         {
-            float scale = _inverseScale * modelScale;
+            float scale = _inverseScale * _objectScale;
             for (int i = 0; i < _vehicleCount; i++)
                 if (_models.Length > i && _models[i]) _models[i].localScale = _modelSources[i].transform.localScale * scale;
             foreach (Transform missile in _missiles) missile.localScale = missileModel.transform.localScale * scale;
@@ -604,7 +605,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             bool hasLabels = labelPrefab && ShowsLabels();
             Quaternion labelRotation = hasLabels ? Quaternion.Inverse(_mapRoot.rotation) * LabelRotation() : Quaternion.identity;
-            Vector3 labelOffset = new Vector3(0f, labelHeight, 0f);
+            float labelRise = _inverseScale * _objectScale * _LABEL_RISE;
 
             for (int i = 0; i < _vehicleCount; i++)
             {
@@ -619,7 +620,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _models[i].SetLocalPositionAndRotation(position, Quaternion.Slerp(_q0[i], _q1[i], s));
 
                 if (!hasLabels) continue;
-                _labels[i].SetLocalPositionAndRotation(position + labelOffset, labelRotation);
+                _labels[i].SetLocalPositionAndRotation(position + new Vector3(0f, Mathf.Max(labelHeight, _halfSpans[i] * labelRise), 0f), labelRotation);
             }
             if (hasLabels && _isPlaying) UpdateNextLabel();
         }

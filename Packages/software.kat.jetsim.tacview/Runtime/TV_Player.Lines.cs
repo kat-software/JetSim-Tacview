@@ -96,7 +96,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void ScaleLines()
         {
             if (!_linesMaterial) return;
-            float length = Mathf.Max(_LINE_LENGTH, _LINE_METRES * _inverseScale * modelScale);
+            float length = Mathf.Max(_LINE_LENGTH, _LINE_METRES * _inverseScale * _objectScale);
             _linesMaterial.SetFloat("_Size", length);
             int count = _lines.Length;
             for (int i = 0; i < count; i++)

@@ -10,6 +10,7 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
         _Alpha ("Alpha at the aircraft", Range(0, 1)) = 0.95
         _Edge ("Where the light edge underneath starts", Range(0, 1)) = 0.75
         _MinHalfWidth ("Least half width, in table units", Float) = 0.0006
+        [HideInInspector] _WidthScale ("How much wider than real", Float) = 1
         [HideInInspector] _TableHalf ("Half the table's size, and whether to cut", Vector) = (0, 0, 0, 0)
     }
 
@@ -34,6 +35,7 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
             float _Edge;
             float _MinHalfWidth;
             float _MapScale; // Table units per metre.
+            float _WidthScale;
             float _Now;
             float _Length; // Seconds.
             float4x4 _WorldToTable;
@@ -69,6 +71,7 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
                 UNITY_INITIALIZE_OUTPUT(v2f, o);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
 
+                v.normal *= _WidthScale;
                 float halfWidth = length(v.normal);
                 float widened = max(halfWidth, _MinHalfWidth / max(_MapScale, 1e-9));
                 float3 local = v.vertex.xyz + v.normal * (widened / max(halfWidth, 1e-6));
