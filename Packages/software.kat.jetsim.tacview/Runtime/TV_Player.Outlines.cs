@@ -16,10 +16,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField, HideInInspector] private GameObject[] outlineModels = new GameObject[0];
         [SerializeField, HideInInspector] private Mesh[] outlineMeshes = new Mesh[0];
 
+        private const int _MODEL_QUEUE = 2996; // After the outlines, which models cover the inside of, and their depth.
         private const float _OUTLINE_FADE = 5f; // Times as fast as its model, which it would show through.
 
         private Renderer[] _outlines = new Renderer[0]; // One per vehicle slot, under its model. Null if that has no mesh for it.
         private Color _outlineColor;
+        private Material[] _earlyMaterials = new Material[0]; // Models' that are drawn before their outlines, such as opaque ones.
+        private Material[] _lateMaterials = new Material[0]; // The same, drawn after them.
         private Material[] _outlineMaterials = new Material[0]; // Every outline's, made from the prefab's.
 
         /// <summary>Gives a vehicle slot's new model its outline.</summary>
@@ -46,6 +49,55 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _outlineColor = _outlineMaterials[0].GetColor("_Color");
             _outlines[vehicle] = outlineRenderer;
             outline.SetActive(_outlined);
+        }
+
+        /// <summary>
+        /// Has a vehicle slot's new model drawn after the outlines, whatever its materials' queues. Models share the copies,
+        /// which are the first model's own, since Udon can't make a material.
+        /// </summary>
+        private void DrawAfterOutlines(Renderer[] renderers)
+        {
+            if (!outlinePrefab) return;
+            foreach (Renderer modelRenderer in renderers)
+            {
+                Material[] materials = modelRenderer.sharedMaterials;
+                int count = materials.Length;
+                bool changed = false;
+                bool missing = false;
+                for (int m = 0; m < count; m++)
+                {
+                    if (!materials[m] || materials[m].renderQueue >= _MODEL_QUEUE) continue;
+                    changed = true;
+                    if (System.Array.IndexOf(_earlyMaterials, materials[m]) < 0) missing = true;
+                }
+                if (!changed) continue;
+
+                Material[] copies = missing ? modelRenderer.materials : null;
+                for (int m = 0; m < count; m++)
+                {
+                    Material material = materials[m];
+                    if (!material || material.renderQueue >= _MODEL_QUEUE) continue;
+                    int index = System.Array.IndexOf(_earlyMaterials, material);
+                    if (index < 0) index = AddLateMaterial(material, copies[m]);
+                    materials[m] = _lateMaterials[index];
+                }
+                modelRenderer.sharedMaterials = materials;
+            }
+        }
+
+        private int AddLateMaterial(Material material, Material copy)
+        {
+            int count = _earlyMaterials.Length;
+            var early = new Material[count + 1];
+            var late = new Material[count + 1];
+            _earlyMaterials.CopyTo(early, 0);
+            _lateMaterials.CopyTo(late, 0);
+            copy.renderQueue = _MODEL_QUEUE;
+            early[count] = material;
+            late[count] = copy;
+            _earlyMaterials = early;
+            _lateMaterials = late;
+            return count;
         }
 
         private void ApplyOutlines()

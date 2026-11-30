@@ -397,6 +397,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     _modelFades[i] = material && material.HasProperty(fadeColorProperty);
                     _modelColors[i] = _modelFades[i] ? material.GetColor(fadeColorProperty) : Color.white;
                     _modelAlpha[i] = 1f;
+                    DrawAfterOutlines(renderers);
                     PrepareOutline(i, prefab);
                 }
                 _models[i].SetParent(_mapRoot, false);
