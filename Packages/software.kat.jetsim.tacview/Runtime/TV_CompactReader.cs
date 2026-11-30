@@ -22,7 +22,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region PRIVATE FIELDS
 
         private const int _OLDEST_VERSION = 3;
-        private const int _VERSION = 7; // 4 added bursts, 5 health and fuel, 6 the checksum, 7 the drift, texts by number and trained statistics.
+        // 4 added bursts, 5 health and fuel, 6 the checksum, 7 the drift, texts by number and trained statistics, 8 keeps
+        // rotations and positions on frames of their own.
+        private const int _VERSION = 8;
         private const int _STEPS = 512; // Rotation steps per turn.
         private const float _DEGREES_PER_STEP = 360f / _STEPS;
         private const float _SPEED_UNIT = 2f;
@@ -74,7 +76,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _FUEL_GAP = 50;
         private const int _FUEL_VALUE = 51;
         private const int _TEXT_REF = 52;
-        private const int _CONTEXTS = 53;
+        private const int _POSITION_GAP = 53;
+        private const int _WEAPON_POSITION_GAP = 54;
+        private const int _CONTEXTS = 55;
+        private const int _CONTEXTS_IN_VERSION_7 = 53;
         private const int _CONTEXTS_IN_VERSION_5 = 52; // And 6.
         private const int _CONTEXTS_IN_VERSION_3 = 39; // Huffman's tables come one per context.
         private const int _CONTEXTS_IN_VERSION_4 = 48;
@@ -174,7 +179,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _EVENT_CHUNK = 4;
         private const int _SEGMENTS_PER_CHECK = 8;
         private const int _FRAMES_PER_CALL = 32; // Frames to rebuild at once. A parked vehicle's segment can be a whole recording.
-        private const int _TRACK_FIELDS = 9; // What StepTrack reads, then a vehicle's kept flags and the frames before the first.
+        private const int _TRACK_FIELDS = 11; // What StepTrack reads, then a vehicle's kept flags and the frames before the first.
         private const int _SECTION_TIMES = 0;
         private const int _SECTION_VEHICLES = 1;
         private const int _SECTION_BULLETS = 2;
@@ -204,14 +209,31 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private UdonSharpBehaviour _listener;
         private string _doneEvent;
 
-        // One track's kept frames: their frame indices and times, and values by channel: position x, y, z, yaw, pitch,
-        // roll, speed. Then how far the nose moves into each, by axis.
+        // One track's kept rotations and its kept positions, with speeds, which before version 8 are on the same frames:
+        // their frame indices and times, and values by channel: position x, y, z, yaw, pitch, roll, speed. Then how far the
+        // nose moves into each kept position, by axis.
         private int[] _times = new int[0];
-        private int[] _kept = new int[0];
+        private int[] _kept = new int[0]; // The positions'. One of the next two.
         private int[] _keptTimes = new int[0];
         private int _keptCount;
+        private int[] _moved = new int[0];
+        private int[] _movedTimes = new int[0];
+        private int[] _turned = new int[0];
+        private int[] _turnedTimes = new int[0];
+        private int _turnedCount;
         private int[][] _channels = new int[0][];
         private int[][] _noseSteps = new int[0][];
+        private int _noseTurn; // Which kept rotation the nose has got to, and where it pointed at the last kept position.
+        private int _noseYaw;
+        private int _nosePitch;
+
+        // Rebuilding: the turn between two kept rotations, and the frame it ends on.
+        private int _turn;
+        private int _turnEnd;
+        private Quaternion _turnFrom;
+        private Quaternion _turnTo;
+        private int _turnStart;
+        private float _turnLength;
 
         // Bullets and hits as they're read, before they become times and vectors.
         private int[][] _fields = new int[0][];
@@ -285,6 +307,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Quaternion[] _rotations = new Quaternion[0];
         private float[] _speeds = new float[0];
         private bool[] _frameKept = new bool[0];
+        private bool[] _rotationKept = new bool[0];
         private float[] _healths = new float[0]; // Empty before version 5, like the fuels.
         private float[] _fuels = new float[0];
 
@@ -425,6 +448,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _failed = false;
             _hasRecording = false;
             if (_watch == null) _watch = new System.Diagnostics.Stopwatch();
+            if (_channels.Length == 0)
+            {
+                _channels = new int[7][];
+                for (int c = 0; c < 7; c++) _channels[c] = new int[0];
+                _noseSteps = new int[3][];
+            }
 
             if (!Header()) return false;
             _referenceLatitude = _peekReferenceLatitude;
@@ -498,7 +527,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (version < _OLDEST_VERSION || version > _VERSION) return false;
             _peekVersion = version;
             _textCount = 0;
-            _contexts = version >= 7 ? _CONTEXTS : version >= 5 ? _CONTEXTS_IN_VERSION_5 : version == 4 ? _CONTEXTS_IN_VERSION_4 : _CONTEXTS_IN_VERSION_3;
+            _contexts = version >= 8 ? _CONTEXTS : version == 7 ? _CONTEXTS_IN_VERSION_7 : version >= 5 ? _CONTEXTS_IN_VERSION_5 : version == 4 ? _CONTEXTS_IN_VERSION_4 : _CONTEXTS_IN_VERSION_3;
             int coder = UInt();
             if (coder < 0 || coder > 1) return false;
             _peekHuffman = coder == 1;
@@ -605,6 +634,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _healths = new float[_version >= 5 ? slots : 0];
                 _fuels = new float[_version >= 5 ? slots : 0];
                 _frameKept = new bool[slots];
+                _rotationKept = _version >= 8 ? new bool[slots] : _frameKept;
                 _field = 0;
                 _cursor = 0;
                 return;
@@ -650,8 +680,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int keptCount = _keptCount;
             if (_field < _TRACK_FIELDS)
             {
-                if (StepTrack(_frameCount, _KEPT_GAP, _YAW, _SPEED, _POSITION_X, true) || _failed) return;
-                if (_keptCount > 0) return;
+                if (StepTrack(_frameCount, _KEPT_GAP, _YAW, _POSITION_GAP, _SPEED, _POSITION_X, true) || _failed) return;
+                if (_keptCount > 0 && _turnedCount > 0) return;
                 if (_frameCount > 0) _failed = true;
                 NextVehicle();
                 return;
@@ -668,13 +698,25 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _field++;
                 return;
             }
+            if (_field == _TRACK_FIELDS + 1)
+            {
+                int end = ChunkEnd(_turnedCount);
+                if (_version < 8) end = _turnedCount; // The same ones.
+                else
+                    for (int k = _cursor; k < end; k++) _rotationKept[_turned[k] * n + _vehicle] = true;
+                _cursor = end;
+                if (_cursor < _turnedCount) return;
+                StartTurns();
+                _cursor = 0;
+                _field++;
+                return;
+            }
 
             Vector3 position = KeptPosition(0);
-            Quaternion rotation = KeptRotation(0);
             float speed = _channels[6][0] * _SPEED_UNIT;
             int frames = _kept[0] + 1;
             int stop = ChunkEnd(frames);
-            for (int f = _cursor; f < stop; f++) SetFrame(f * n + _vehicle, position, rotation, speed);
+            for (int f = _cursor; f < stop; f++) SetFrame(f * n + _vehicle, position, TurnAt(f), speed);
             _cursor = stop;
             if (_cursor < frames) return;
             _segment = 0;
@@ -698,63 +740,89 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>
-        /// Reads a chunk of the current track's kept frames, as Compact.WriteTrack wrote them: the count and gaps, then yaw,
-        /// pitch and roll by time, then speed by time, then positions along the nose, or by time without a speed. Returns
-        /// true while there's more to read.
+        /// Reads a chunk of the current track, as Compact.WriteTrack wrote it: its kept rotations' count and gaps, then yaw,
+        /// pitch and roll by time, then its kept positions' count and gaps, from version 8, then speed by time, then
+        /// positions along the nose, or by time without a speed. Returns true while there's more to read.
         /// </summary>
-        private bool StepTrack(int sampleCount, int gapContext, int yawContext, int speedContext, int positionContext, bool hasSpeed)
+        private bool StepTrack(int sampleCount, int gapContext, int yawContext, int positionGapContext, int speedContext, int positionContext, bool hasSpeed)
         {
             if (_field < 0)
             {
                 int k = ReadCount(sampleCount);
-                _keptCount = k;
-                if (_kept.Length < k)
+                _turnedCount = k;
+                if (_turned.Length < k)
                 {
-                    _kept = new int[k];
-                    _keptTimes = new int[k];
-                    _channels = new int[7][];
-                    for (int c = 0; c < 7; c++) _channels[c] = new int[k];
-                    _noseSteps = new int[3][];
-                    for (int c = 0; c < 3; c++) _noseSteps[c] = new int[k];
+                    _turned = new int[k];
+                    _turnedTimes = new int[k];
+                    for (int c = 3; c < 6; c++) _channels[c] = new int[k];
                 }
                 _field = 0;
                 _cursor = 0;
                 return !_failed;
             }
 
-            int count = _keptCount;
+            if (_field == 4)
+            {
+                // Before version 8, positions are on the frames rotations are.
+                int k = _version >= 8 ? ReadCount(sampleCount) : _turnedCount;
+                _keptCount = k;
+                if (_moved.Length < k)
+                {
+                    _moved = new int[k];
+                    _movedTimes = new int[k];
+                }
+                if (_channels[0].Length < k)
+                {
+                    for (int c = 0; c < 3; c++)
+                    {
+                        _channels[c] = new int[k];
+                        _noseSteps[c] = new int[k];
+                    }
+                    _channels[6] = new int[k];
+                }
+                _kept = _version >= 8 ? _moved : _turned;
+                _keptTimes = _version >= 8 ? _movedTimes : _turnedTimes;
+                _field = _version >= 8 ? 5 : 6;
+                _cursor = 0;
+                return !_failed;
+            }
+
             int field = _field;
-            int end = field == 5 && hasSpeed ? (_cursor + _NOSE_CHUNK < count ? _cursor + _NOSE_CHUNK : count) : ChunkEnd(count);
-            if (field == 0)
+            int count = field < 4 ? _turnedCount : _keptCount;
+            int end = field == 7 && hasSpeed ? (_cursor + _NOSE_CHUNK < count ? _cursor + _NOSE_CHUNK : count) : ChunkEnd(count);
+            if (field == 0 || field == 5)
             {
                 // Gaps between kept frames.
-                int[] kept = _kept;
+                int[] kept = field == 0 ? _turned : _moved;
+                int[] times = field == 0 ? _turnedTimes : _movedTimes;
+                int context = field == 0 ? gapContext : positionGapContext;
                 for (int i = _cursor; i < end; i++)
                 {
-                    int f = ReadValue(gapContext) + (i == 0 ? 0 : kept[i - 1] + 1);
-                    if (f < 0 || f >= sampleCount)
+                    int next = i == 0 ? 0 : kept[i - 1] + 1;
+                    int f = ReadValue(context) + next;
+                    if (f < next || f >= sampleCount)
                     {
                         _failed = true;
                         return false;
                     }
                     kept[i] = f;
-                    _keptTimes[i] = _times[f];
+                    times[i] = _times[f];
                 }
             }
             else if (field <= 3)
             {
                 int[] channel = _channels[2 + field];
                 int context = yawContext + field - 1;
-                for (int i = _cursor; i < end; i++) channel[i] = ReadValue(context) + ByTime(channel, _keptTimes, i);
+                for (int i = _cursor; i < end; i++) channel[i] = ReadValue(context) + ByTime(channel, _turnedTimes, i);
             }
-            else if (field == 4)
+            else if (field == 6)
             {
                 int[] channel = _channels[6];
                 if (hasSpeed)
                     for (int i = _cursor; i < end; i++) channel[i] = ReadValue(speedContext) + ByTime(channel, _keptTimes, i);
                 else end = count;
             }
-            else if (field == 5)
+            else if (field == 7)
             {
                 if (hasSpeed)
                     for (int i = _cursor; i < end; i++) NoseStep(i);
@@ -762,7 +830,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             else
             {
-                int axis = field - 6;
+                int axis = field - 8;
                 int[] channel = _channels[axis];
                 int context = positionContext + axis;
                 if (hasSpeed)
@@ -786,7 +854,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_cursor < count) return true;
             _cursor = 0;
             _field++;
-            return _field <= 8;
+            return _field < _TRACK_FIELDS;
         }
 
         /// <summary>
@@ -814,23 +882,94 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _noseSteps[0][0] = 0;
                 _noseSteps[1][0] = 0;
                 _noseSteps[2][0] = 0;
+                _noseTurn = 0;
+                FindNose(0);
                 return;
             }
-            int[] yaws = _channels[3];
-            int[] pitches = _channels[4];
             int[] speeds = _channels[6];
-            long c0 = Cosine(pitches[i - 1]);
-            long c1 = Cosine(pitches[i]);
+            int yaw = _noseYaw;
+            int pitch = _nosePitch;
+            FindNose(i);
+            long c0 = Cosine(pitch);
+            long c1 = Cosine(_nosePitch);
             long s0 = speeds[i - 1];
             long s1 = speeds[i];
-            long fx = Sine(yaws[i - 1]) * c0 * s0 + Sine(yaws[i]) * c1 * s1;
-            long fy = -(Sine(pitches[i - 1]) * 16384L * s0) - Sine(pitches[i]) * 16384L * s1;
-            long fz = Cosine(yaws[i - 1]) * c0 * s0 + Cosine(yaws[i]) * c1 * s1;
+            long fx = Sine(yaw) * c0 * s0 + Sine(_noseYaw) * c1 * s1;
+            long fy = -(Sine(pitch) * 16384L * s0) - Sine(_nosePitch) * 16384L * s1;
+            long fz = Cosine(yaw) * c0 * s0 + Cosine(_noseYaw) * c1 * s1;
             long dt = _keptTimes[i] - _keptTimes[i - 1];
             const long divisor = 100L * 16384L * 16384L;
             _noseSteps[0][i] = RoundDiv(fx * dt, divisor);
             _noseSteps[1][i] = RoundDiv(fy * dt, divisor);
             _noseSteps[2][i] = RoundDiv(fz * dt, divisor);
+        }
+
+        /// <summary>Where the nose points at kept position i, on a line by time between the kept rotations around it, as in Compact.Between.</summary>
+        private void FindNose(int i)
+        {
+            if (_version < 8)
+            {
+                _noseYaw = _channels[3][i];
+                _nosePitch = _channels[4][i];
+                return;
+            }
+            int[] turnedTimes = _turnedTimes;
+            int time = _keptTimes[i];
+            int r = _noseTurn;
+            int last = _turnedCount - 1;
+            while (r < last && turnedTimes[r + 1] <= time) r++;
+            _noseTurn = r;
+            int yaw = _channels[3][r];
+            int pitch = _channels[4][r];
+            int passed = time - turnedTimes[r];
+            if (r < last && passed > 0)
+            {
+                int span = turnedTimes[r + 1] - turnedTimes[r];
+                if (span < 1) span = 1;
+                long turned = _channels[3][r + 1] - yaw;
+                yaw += RoundDiv(turned * passed, span);
+                turned = _channels[4][r + 1] - pitch;
+                pitch += RoundDiv(turned * passed, span);
+            }
+            _noseYaw = yaw;
+            _nosePitch = pitch;
+        }
+
+        /// <summary>Before the first TurnAt of a track.</summary>
+        private void StartTurns()
+        {
+            _turn = 0;
+            _turnEnd = _turned[0];
+            _turnTo = KeptRotation(0);
+            _turnLength = 0f;
+        }
+
+        /// <summary>A frame's rotation, on a slerp between the kept ones around it. Frames have to be asked for in order.</summary>
+        private Quaternion TurnAt(int f)
+        {
+            if (f > _turnEnd)
+            {
+                int last = _turnedCount - 1;
+                int k = _turn;
+                while (k < last && _turned[k + 1] < f) k++;
+                _turn = k;
+                if (k < last)
+                {
+                    _turnEnd = _turned[k + 1];
+                    _turnFrom = KeptRotation(k);
+                    _turnTo = KeptRotation(k + 1);
+                    _turnStart = _turnedTimes[k];
+                    _turnLength = _turnedTimes[k + 1] - _turnStart;
+                }
+                else
+                {
+                    _turnEnd = int.MaxValue;
+                    _turnTo = KeptRotation(last);
+                    _turnLength = 0f;
+                }
+            }
+            if (f == _turnEnd || _turnLength <= 0f) return _turnTo;
+            return Quaternion.Slerp(_turnFrom, _turnTo, (_times[f] - _turnStart) / _turnLength);
         }
 
         /// <summary>
@@ -850,11 +989,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (k >= last)
             {
                 Vector3 lastPosition = KeptPosition(last);
-                Quaternion lastRotation = KeptRotation(last);
                 float lastSpeed = speeds[last] * _SPEED_UNIT;
                 int from = _kept[last] + 1 + _filled;
                 int to = from + _FRAMES_PER_CALL < _frameCount ? from + _FRAMES_PER_CALL : _frameCount;
-                for (int f = from; f < to; f++) SetFrame(f * n + vehicle, lastPosition, lastRotation, lastSpeed);
+                for (int f = from; f < to; f++) SetFrame(f * n + vehicle, lastPosition, TurnAt(f), lastSpeed);
                 _filled += _FRAMES_PER_CALL;
                 if (to >= _frameCount) NextVehicle();
                 return;
@@ -871,8 +1009,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector3 p1 = KeptPosition(k + 1);
             Vector3 m0 = Tangent(KeptPosition(before), p1, _keptTimes[before], t1, length);
             Vector3 m1 = Tangent(p0, KeptPosition(after), t0, _keptTimes[after], length);
-            Quaternion q0 = KeptRotation(k);
-            Quaternion q1 = KeptRotation(k + 1);
             float speed0 = speeds[k] * _SPEED_UNIT;
             float speed1 = speeds[k + 1] * _SPEED_UNIT;
             int start = f0 + 1 + _filled;
@@ -880,14 +1016,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int f = start; f < end; f++)
             {
                 float s = length > 0f ? (_times[f] - t0) / length : 0f;
-                SetFrame(f * n + vehicle, Hermite(p0, p1, m0, m1, s), Quaternion.Slerp(q0, q1, s), speed0 + (speed1 - speed0) * s);
+                SetFrame(f * n + vehicle, Hermite(p0, p1, m0, m1, s), TurnAt(f), speed0 + (speed1 - speed0) * s);
             }
             if (end < f1)
             {
                 _filled += _FRAMES_PER_CALL;
                 return;
             }
-            SetFrame(f1 * n + vehicle, p1, q1, speed1);
+            SetFrame(f1 * n + vehicle, p1, TurnAt(f1), speed1);
             _segment++;
             _filled = 0;
         }
@@ -1445,13 +1581,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             if (_weaponStage == _WEAPON_TRACK)
             {
-                if (StepTrack(count, _WEAPON_GAP, _WEAPON_YAW, -1, _WEAPON_X, false) || _failed) return;
-                if (_keptCount == 0)
+                if (StepTrack(count, _WEAPON_GAP, _WEAPON_YAW, _WEAPON_POSITION_GAP, -1, _WEAPON_X, false) || _failed) return;
+                if (_keptCount == 0 || _turnedCount == 0)
                 {
                     NextWeapon();
                     return;
                 }
                 GrowWeaponSamples(_weaponSampleCount + count);
+                StartTurns();
                 _weaponStage = _WEAPON_START;
                 _cursor = 0;
                 return;
@@ -1463,8 +1600,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 int samples = _kept[0] + 1;
                 int end = ChunkEnd(samples);
                 Vector3 position = KeptPosition(0);
-                Quaternion rotation = KeptRotation(0);
-                for (int f = _cursor; f < end; f++) SetSample(f, t, position, rotation);
+                for (int f = _cursor; f < end; f++) SetSample(f, t, position, TurnAt(f));
                 _cursor = end;
                 if (_cursor < samples) return;
                 _weaponStage = _WEAPON_SEGMENTS;
@@ -1530,10 +1666,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (k >= last)
             {
                 Vector3 lastPosition = KeptPosition(last);
-                Quaternion lastRotation = KeptRotation(last);
                 int from = _kept[last] + 1 + _filled;
                 int to = from + _FRAMES_PER_CALL < count ? from + _FRAMES_PER_CALL : count;
-                for (int f = from; f < to; f++) SetSample(f, t, lastPosition, lastRotation);
+                for (int f = from; f < to; f++) SetSample(f, t, lastPosition, TurnAt(f));
                 _filled += _FRAMES_PER_CALL;
                 if (to < count) return;
                 _weaponSampleCount += count;
@@ -1553,21 +1688,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector3 p1 = KeptPosition(k + 1);
             Vector3 m0 = Tangent(KeptPosition(before), p1, _keptTimes[before], t1, length);
             Vector3 m1 = Tangent(p0, KeptPosition(after), t0, _keptTimes[after], length);
-            Quaternion q0 = KeptRotation(k);
-            Quaternion q1 = KeptRotation(k + 1);
             int start = f0 + 1 + _filled;
             int end = start + _FRAMES_PER_CALL < f1 ? start + _FRAMES_PER_CALL : f1;
             for (int f = start; f < end; f++)
             {
                 float s = length > 0f ? (times[f] - t0) / length : 0f;
-                SetSample(f, t, Hermite(p0, p1, m0, m1, s), Quaternion.Slerp(q0, q1, s));
+                SetSample(f, t, Hermite(p0, p1, m0, m1, s), TurnAt(f));
             }
             if (end < f1)
             {
                 _filled += _FRAMES_PER_CALL;
                 return;
             }
-            SetSample(f1, t, p1, q1);
+            SetSample(f1, t, p1, TurnAt(f1));
             _segment++;
             _filled = 0;
         }
@@ -2084,8 +2217,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public DateTime PeekedStartUtc => _peekStartUtc;
         public float PeekedLength => _peekLength;
         public string PeekedRecordedBy => _peekRecordedBy;
-        /// <summary>Whether each vehicle's frame was kept, rather than rebuilt, by frame times vehicle count plus vehicle.</summary>
+        /// <summary>Whether each vehicle's position was kept, rather than rebuilt, by frame times vehicle count plus vehicle.</summary>
         public bool[] FrameKept => _frameKept;
+        /// <summary>The same for its rotations, which before version 8 are the same frames.</summary>
+        public bool[] RotationKept => _rotationKept;
         public Vector3 Gravity => _gravity;
         public int VehicleCount => _vehicleCount;
         public string[] VehicleNames => _vehicleNames;
