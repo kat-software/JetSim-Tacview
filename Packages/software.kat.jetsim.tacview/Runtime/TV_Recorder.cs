@@ -24,6 +24,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField, HideInInspector, FindObjectsOfType] private TV_VehicleRecorder[] vehicleDescriptors;
         [SerializeField, HideInInspector, FindObjectsOfType] private TV_BulletSource[] bulletSources;
         [SerializeField, HideInInspector, FindObjectsOfType] private TV_PlaybackControls[] playbackControls;
+        [SerializeField, HideInInspector, FindObjectsOfType] private TV_RecordingPanel[] recordingPanels;
         [SerializeField, HideInInspector] private TV_CompactWriter compactWriter_Singleton; // Only in worlds that share recordings.
         [SerializeField, HideInInspector] private Transform[] vehicleTransforms;
 
@@ -42,7 +43,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         [Header("Settings")]
         [SerializeField] private float framesPerSecond = 4f;
-        [Tooltip("The recording stops and exports on its own once it gets this long.")]
+        [Tooltip("The recording stops on its own once it gets this long.")]
         [SerializeField] private float maxRecordingMinutes = 30f;
 
         [Header("World")]
@@ -72,6 +73,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Rigidbody[] _vehicleBodies; // Each tracked transform's, or null.
         private bool[] _vehiclePhysics; // Whether physics moved it, as of the pending frame.
         private bool _isRecording;
+        private bool _unsaved; // The last recording hasn't been saved or exported.
         private double _recordingStartTime; // A float would be 4 ms coarse after 9 hours in the instance, which is a metre of flight.
         private DateTime _recordingStartUtc;
         private string _recordedBy = "";
@@ -208,6 +210,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_allocatedVehicles != vehicleDescriptors.Length) AllocateFrames();
 
             _isRecording = true;
+            _unsaved = false;
             enabled = true;
             _recordingTimer = 0f;
             _framePending = false;
@@ -256,6 +259,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // A new recording writes over the arrays a preview of the last one reads.
             foreach (TV_PlaybackControls controls in playbackControls)
                 controls._OnRecordingStarted();
+            UpdatePanels();
         }
 
         private void StopRecording_Internal()
@@ -264,6 +268,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             EndAllFlights();
             _isRecording = false;
+            _unsaved = true;
             _framePending = false;
             foreach (TV_BulletSource source in bulletSources)
                 source._StopRecording();
@@ -272,6 +277,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             foreach (TV_PlaybackControls controls in playbackControls)
                 controls._OnRecordingStopped();
+            UpdatePanels();
+        }
+
+        private void UpdatePanels()
+        {
+            foreach (TV_RecordingPanel panel in recordingPanels) panel._OnRecorderChanged();
+        }
+
+        /// <remarks>Called by TV_SavedRecordings once the last recording is in a save slot.</remarks>
+        internal void _MarkSaved()
+        {
+            _unsaved = false;
+            UpdatePanels();
         }
 
         /// <summary>
@@ -650,6 +668,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _chunkIndex = 0;
             _isExporting = true;
             enabled = true;
+            UpdatePanels();
             return true;
         }
 
@@ -663,6 +682,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             _compactText = null;
             _isExporting = false;
+            UpdatePanels();
         }
 
         private void StartExport()
@@ -697,6 +717,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             enabled = true;
 
             WriteHeader();
+            UpdatePanels();
         }
 
         private void WriteHeader()
@@ -1019,6 +1040,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             _isExporting = false;
+            _MarkSaved(); // The log has it.
         }
 
         #endregion // EXPORT

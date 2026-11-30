@@ -1,0 +1,160 @@
+
+using TMPro;
+using UdonSharp;
+using UnityEngine;
+using UnityEngine.UI;
+using VRC.SDK3.Components;
+
+namespace KatSoftware.JetSim.Tacview.Runtime
+{
+    /// <summary>
+    /// Starts and stops recordings, and shows whether one is running, for how long, and how long it can be.
+    /// </summary>
+    /// <remarks>
+    /// A new recording replaces the last one in memory. If that one hasn't been saved or exported, it asks first.
+    /// There can be several, such as one by the runway and one on the table. The time only updates while there's a
+    /// recording, four times a second.
+    /// </remarks>
+    [AddComponentMenu("KatSoftware/JetSim/Tacview/Recording Panel")]
+    [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
+    public class TV_RecordingPanel : UdonSharpBehaviour
+    {
+        #region VRRefAssist
+
+        [SerializeField, HideInInspector] private TV_Recorder recorder_Singleton;
+
+        #endregion // VRRefAssist
+
+        #region PRIVATE FIELDS
+
+        [Header("UI (all optional)")]
+        [Tooltip("Point its On Click at _Record.")]
+        [SerializeField] private Selectable recordButton;
+        [Tooltip("Point its On Click at _Stop.")]
+        [SerializeField] private Selectable stopButton;
+        [Tooltip("Says whether it's recording.")]
+        [SerializeField] private TextMeshProUGUI stateText;
+        [Tooltip("How long it's been recording, and how long a recording can be.")]
+        [SerializeField] private TextMeshProUGUI timeText;
+        [Tooltip("From 0 to 1: how much of the longest recording has been recorded. Not interactable.")]
+        [SerializeField] private Slider timeBar;
+        [Tooltip("Blinks while recording.")]
+        [SerializeField] private GameObject recordingLight;
+        [Tooltip("What the last recording is, and whether it's saved.")]
+        [SerializeField] private TextMeshProUGUI lastText;
+        [Tooltip("Asks before replacing a recording that isn't saved. Point its buttons at _ConfirmRecord and _CancelRecord. Without it, it goes ahead.")]
+        [SerializeField] private GameObject warningRoot;
+        [SerializeField] private TextMeshProUGUI warningText;
+
+        private const float _TICK_INTERVAL = 0.25f;
+        private const float _BUSY_INTERVAL = 0.5f;
+
+        private VRCTweenHandle _tick;
+        private bool _lit;
+
+        #endregion // PRIVATE FIELDS
+
+        ////////////////
+
+        #region UNITY
+
+        private void OnEnable()
+        {
+            if (warningRoot) warningRoot.SetActive(false);
+            Show();
+        }
+
+        private void OnDisable() => _tick.Kill();
+
+        #endregion // UNITY
+
+        #region CALLBACKS
+
+        /// <remarks>Called by TV_Recorder when a recording starts or stops, is saved, or an export starts or ends.</remarks>
+        internal void _OnRecorderChanged()
+        {
+            if (recorder_Singleton.IsRecording && warningRoot) warningRoot.SetActive(false);
+            if (gameObject.activeInHierarchy) Show();
+        }
+
+        #endregion // CALLBACKS
+
+        #region SHOWING
+
+        /// <summary>Shows how things are, again every quarter second while recording, and until the recorder is free to record.</summary>
+        private void Show()
+        {
+            _tick.Kill();
+            bool recording = recorder_Singleton.IsRecording;
+            bool ready = recorder_Singleton.CanStartRecording;
+            if (recordButton) recordButton.interactable = ready;
+            if (stopButton) stopButton.interactable = recording;
+
+            _lit = recording && !_lit;
+            if (recordingLight) recordingLight.SetActive(_lit);
+            if (stateText)
+            {
+                stateText.text = recording ? "<color=#FF5A4D>Recording</color>"
+                    : recorder_Singleton.IsExporting ? "Exporting to the log…"
+                    : ready ? "Ready to record" : "Getting the last recording ready…";
+            }
+
+            float most = recorder_Singleton.MaxRecordingSeconds;
+            float now = recording ? recorder_Singleton.RecordingSeconds : 0f;
+            if (timeText) timeText.text = TV_Utils.FormatTime(now) + " / " + TV_Utils.FormatTime(most);
+            if (timeBar) timeBar.SetValueWithoutNotify(most > 0f ? now / most : 0f);
+            if (lastText) lastText.text = LastText(recording);
+
+            if (recording) _tick = VRCTween.DelayedCall(this, nameof(_Tick), _TICK_INTERVAL);
+            else if (!ready) _tick = VRCTween.DelayedCall(this, nameof(_Tick), _BUSY_INTERVAL);
+        }
+
+        /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
+        public void _Tick() => Show();
+
+        private string LastText(bool recording)
+        {
+            if (recording) return "Stops by itself at " + TV_Utils.FormatTime(recorder_Singleton.MaxRecordingSeconds) + ".";
+            if (!recorder_Singleton.HasRecording) return "Nothing recorded yet.";
+            return "Last recording: " + TV_Utils.FormatTime(recorder_Singleton.RecordingSeconds) + ", "
+                + (recorder_Singleton.HasUnsavedRecording ? "<color=#FFC24D>not saved</color>" : "saved") + ".";
+        }
+
+        #endregion // SHOWING
+
+        #region UI EVENTS
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _Record()
+        {
+            if (!recorder_Singleton.CanStartRecording) return;
+            if (!warningRoot || !recorder_Singleton.HasUnsavedRecording)
+            {
+                recorder_Singleton.StartNewRecording();
+                return;
+            }
+            if (warningText)
+                warningText.text = "Your last recording (" + TV_Utils.FormatTime(recorder_Singleton.RecordingSeconds) + ") isn't saved. A new one replaces it for good.";
+            warningRoot.SetActive(true);
+        }
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _ConfirmRecord()
+        {
+            if (warningRoot) warningRoot.SetActive(false);
+            recorder_Singleton.StartNewRecording();
+            Show(); // In case it couldn't.
+        }
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _CancelRecord()
+        {
+            if (warningRoot) warningRoot.SetActive(false);
+        }
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _Stop() => recorder_Singleton.StopRecording();
+
+        #endregion // UI EVENTS
+    }
+}

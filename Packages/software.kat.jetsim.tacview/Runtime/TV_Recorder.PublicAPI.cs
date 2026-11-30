@@ -10,6 +10,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public bool IsRecording => _isRecording;
 
+        /// <summary>How long the recording is, or the last one was.</summary>
+        [PublicAPI]
+        public float RecordingSeconds => _isRecording ? Now() : _frameCount > 0 ? _frameTimes[_frameCount - 1] : 0f;
+
+        /// <summary>How long a recording can be. It stops by itself then.</summary>
+        [PublicAPI]
+        public float MaxRecordingSeconds => maxRecordingMinutes * 60f;
+
+        /// <summary>Whether the last recording hasn't been saved or exported, so starting a new one would lose it.</summary>
+        [PublicAPI]
+        public bool HasUnsavedRecording => _unsaved;
+
         [PublicAPI]
         public bool IsExporting => _isExporting;
 
@@ -124,6 +136,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>True airspeed in m/s.</summary>
         [PublicAPI]
         public float[] Speeds => _speeds;
+
+        /// <summary>In g, up through the cockpit, or NaN where it isn't known.</summary>
+        [PublicAPI]
+        public float[] VerticalGs => _verticalGs;
 
         /// <summary>From 0 to 1, or NaN where it isn't known.</summary>
         [PublicAPI]

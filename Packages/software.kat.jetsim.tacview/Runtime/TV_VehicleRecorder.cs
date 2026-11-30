@@ -43,7 +43,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("What the recorder follows. Leave it empty to use the Rigidbody under this object, or this object if there's none.")]
         [SerializeField] private Transform trackedTransform;
 
-        [Tooltip("The model TV_Player shows for this vehicle type on the table, in map root units. Leave it empty to use the player's fallback model.")]
+        [Tooltip("The model TV_Player shows for this vehicle type on the table, at its real size in metres. The table scales it with the map. Leave it empty to use the player's fallback model.")]
         [SerializeField] private GameObject tableModel;
 
         private int _recordingIndex = -1;
