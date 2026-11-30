@@ -78,6 +78,7 @@ In Tacview, pilots show up as pilot names, and the rest as TakenOff, Landed and 
 Drop the `Tacview Table` prefab into the world, next to the `Tacview` prefab. It has everything wired together: the table and its map root, the replay player, the playback controls with a timeline, trim handles and kill marks, playing for everyone, saved recordings, loading from a URL, and a UI for all of it.
 
 * **The map:** put your map model under **Table/Map**, and set the `TV_Table`'s **World Centre**, **Scale** (world metres per map unit, 12,500 by default, so the 1.6 m table shows 20 km) and **Map Half Size**.
+* **The zoom:** the **Zoom** slider goes from the whole map to 20×, only for whoever moves it, and follows the middle of the moving aircraft. A map model can't zoom along, so put it in the `TV_Table`'s **Map Model** to hide it while zoomed in.
 * **Models:** give each vehicle recorder a **Table Model**. Vehicles without one use the fallback model under **Player/Templates**, where the label, explosion, tracer, missile and bomb templates are too.
 * **The zone:** the table only does anything for players inside its **Zone** trigger, so resize it to where people watch from. Outside it, the UI and replay are off, and a shared recording isn't decoded until they come.
 * **The lock:** add display names to the controls' **Allow List** to let them use the controls while they're locked, besides the instance owner and the master.
