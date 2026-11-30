@@ -72,7 +72,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             GameObject tableObject = Make("Table", root.transform);
             tableObject.transform.localPosition = new Vector3(0f, 0.9f, 0f);
             var table = Add<TV_Table>(tableObject);
-            GameObject surface = Primitive("Surface", "Cube.fbx", tableObject.transform, MakeMaterial("TV_Table", "Standard", new Color(0.18f, 0.2f, 0.22f, 1f)));
+            GameObject surface = Primitive("Surface", "Cube.fbx", tableObject.transform, MakeMaterial("TV_Table", "KatSoftware/JetSim/Tacview/Table", new Color(0.18f, 0.2f, 0.22f, 1f)));
             surface.transform.localPosition = new Vector3(0f, -0.022f, 0f); // Under the terrain.
             surface.transform.localScale = new Vector3(1.6f, 0.04f, 1.6f);
             surface.AddComponent<BoxCollider>();
