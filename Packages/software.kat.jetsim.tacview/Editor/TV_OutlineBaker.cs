@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
+using Unity.Collections;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 using UdonSharpEditor;
 using VRRefAssist;
@@ -89,8 +91,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 if (!filter.sharedMesh || !renderer || !renderer.enabled || !IsShown(filter.transform, model.transform)) continue;
                 Matrix4x4 matrix = toRoot * filter.transform.localToWorldMatrix;
                 bool mirrored = matrix.determinant < 0f;
-                Vector3[] source = filter.sharedMesh.vertices;
-                int[] corners = filter.sharedMesh.triangles;
+                Read(filter.sharedMesh, out Vector3[] source, out int[] corners);
                 var welded = new int[source.Length];
                 for (int i = 0; i < source.Length; i++)
                 {
@@ -148,7 +149,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             }
 
             var mesh = new Mesh();
-            if (vertices.Count > 65535) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            if (vertices.Count > 65535) mesh.indexFormat = IndexFormat.UInt32;
             mesh.SetVertices(vertices);
             mesh.SetNormals(normals);
             mesh.SetTangents(tangents);
@@ -159,6 +160,33 @@ namespace KatSoftware.JetSim.Tacview.Editor
             mesh.SetTriangles(triangles, 1);
             mesh.bounds = bounds;
             return mesh;
+        }
+
+        /// <summary>A mesh's vertices and the corners of its triangles, also without Read/Write in its import settings.</summary>
+        /// <remarks>Mesh.vertices doesn't work on such a mesh in Unity's player loop, which is where Build &amp; Publish runs build steps.</remarks>
+        private static void Read(Mesh mesh, out Vector3[] vertices, out int[] corners)
+        {
+            using (Mesh.MeshDataArray array = MeshUtility.AcquireReadOnlyMeshData(mesh))
+            {
+                Mesh.MeshData data = array[0];
+                using (var positions = new NativeArray<Vector3>(data.vertexCount, Allocator.Temp))
+                {
+                    data.GetVertices(positions);
+                    vertices = positions.ToArray();
+                }
+                var all = new List<int>();
+                for (int i = 0; i < data.subMeshCount; i++)
+                {
+                    SubMeshDescriptor part = data.GetSubMesh(i);
+                    if (part.topology != MeshTopology.Triangles) continue;
+                    using (var indices = new NativeArray<int>(part.indexCount, Allocator.Temp))
+                    {
+                        data.GetIndices(indices, i);
+                        all.AddRange(indices);
+                    }
+                }
+                corners = all.ToArray();
+            }
         }
 
         /// <summary>Each edge, by its vertices, with the normals of the faces on it.</summary>
