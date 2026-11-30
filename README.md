@@ -90,7 +90,7 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 
 ### Preferences
 
-**Preferences** opens a list of what the labels and lines show. Each player has their own, saved in their player data and the same on every table in the world. **Declutter Level** sets everything else in the list, and changing anything else makes it Custom:
+**Preferences** opens a list of what the labels and lines show, and how big things are. Each player has their own, saved in their player data and the same on every table in the world. **Declutter Level** sets what the labels and lines show, and changing any of that makes it Custom:
 
 * **No Labels:** no labels and no lines.
 * **Names Only:** the pilot's name, and no lines.
@@ -113,7 +113,14 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 | Lift Vector Line | | Solid red, as in Tacview |
 | 3-9 Line | | Solid, in the aircraft's light colour. Tacview has none; it has this look for its course line |
 | Waterline | | Where the nose points: dashed, in the aircraft's light colour, as Tacview's heading line |
-| White Outline | | Around each aircraft, as Tacview's selected objects. On in every level |
+
+The rest has nothing to do with the declutter level:
+
+* **Text Size:** the labels', 50% to 400% of the prefab's, 150% at first.
+* **Scale:** how much bigger than real the aircraft and weapons are, 0.5x to 10x, with their explosions, trails and lines. It's on top of the player's **Model Scale**.
+* **Enlarge When Zoomed Out:** keeps them at least 1:600, so a 15 m jet is at least 25 mm on the table. Zoomed in past that, they're at the scale above. Off at first.
+* **White Outline:** around each aircraft, as Tacview's selected objects.
+* **Outline Thickness:** in pixels of a picture 1,440 pixels high, 0.5 to 8, 1.5 at first. A thicker one shows on smaller aircraft too.
 
 ---
 

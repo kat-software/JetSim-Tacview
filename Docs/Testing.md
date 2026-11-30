@@ -32,6 +32,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 ## Preferences
 
 - Open **Preferences** with a VR laser and a mouse, scroll it, and pick each **Declutter Level**. The labels and lines change straight away, only for whoever picked it. Changing one setting makes the level Custom.
+- **Text Size**, **Scale**, **Enlarge When Zoomed Out** and **Outline Thickness** change straight away, only for whoever set them, paused and playing, and leave the declutter level alone. Enlarged, zoom in slowly: aircraft keep their size, then grow with the map.
 - Rejoin: they're as they were, on every table in the world, and your saved recordings are still there.
 - In VR, in both eyes: the lift vector is solid red, the waterline dashed, and the lines stay on the aircraft while zooming and end at the table's edges.
 - The white outline in VR, in both eyes, moving your head and zooming: it doesn't shimmer, and it's the same width on every side. Turn it off and on in the preferences. A plane that's destroyed fades without turning white. A near plane keeps its line in front of a far one, and labels behind a plane are hidden by it. Lines and trails show over planes behind them, and a plane, also a taxiing one, isn't covered by its own trail.
