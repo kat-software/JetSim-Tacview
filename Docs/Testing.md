@@ -2,7 +2,7 @@
 
 The headless tests run everything in ClientSim, which has one player and doesn't sync. These checks need the VRChat client. Use a world with the `Tacview` and `Tacview Table` prefabs and a few vehicles.
 
-**Setup:** two clients, A and B, on different accounts, with A as the instance owner. Build & Test can start two clients on one PC. A third client, C, is for the late-joiner checks. Write down how long each step marked "time it" takes.
+**Setup:** two clients, A and B, on different accounts, with A as the instance owner. Build & Test can start two clients on one PC. A third client, C, is for the late-joiner checks. Everyone needs the same version of the world. Write down how long each step marked "time it" takes. Do the two-client checks first, then VR, a real dogfight against Tacview, and Quest.
 
 ## Sharing
 
@@ -29,6 +29,8 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 15. Scroll the list with a VR laser and with a mouse, with more recordings than fit.
 16. Build a world with the table and no `Tacview Player Object`. The build adds one, and saving works.
 
+- A recording saved with an earlier build (format versions 3 to 7) still loads and plays. Ones kept in player data aren't read any more.
+
 ## Preferences
 
 - Open **Preferences** with a VR laser and a mouse, scroll it, and pick each **Declutter Level**. The labels and lines change straight away, only for whoever picked it. Changing one setting makes the level Custom.
@@ -37,7 +39,17 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - In VR, in both eyes, from across the room: lines and trails stay whole and steady as you move your head, and get fainter with distance rather than broken. A trail seen edge on fades away.
 - In VR, in both eyes: the lift vector is solid red, the waterline dashed, and the lines stay on the aircraft while zooming and end at the table's edges.
 - The white outline in VR, in both eyes, moving your head and zooming: it doesn't shimmer, and it's the same width on every side. Turn it off and on in the preferences. A plane that's destroyed fades without turning white. A near plane keeps its line in front of a far one, and labels behind a plane are hidden by it. Lines and trails show over planes behind them, and a plane, also a taxiing one, isn't covered by its own trail.
+- Judge the defaults: 150% text, 1:600 when enlarged, 1.5 px outline, 95% trails.
+- **Fuel** on the label matches the cockpit gauge, in pounds with **Full Fuel Kilograms** set and percent without. In a shared and a saved recording it changes in steps of about 10 seconds. A recording from before fuel was saved has no fuel line.
 - Put a label beside the same moment in Tacview, with IAS recorded or not: the numbers are close.
+
+## Looks
+
+- A table model with an opaque material has no white inside its shape. It doesn't receive shadows.
+- A second realtime light doesn't change the models, the terrain or the table top.
+- Press **Bake Terrain**. At 96 × 96 the ground looks fine zoomed out and in.
+- Change a table model and build. Its outline follows the new shape.
+- On Quest, everything on the table shows in both eyes, the controls work, and a recording shared from PC loads and stays in step. Write down the frame rate at the table during a replay, in VR on PC too.
 
 ## Loading from a URL
 
