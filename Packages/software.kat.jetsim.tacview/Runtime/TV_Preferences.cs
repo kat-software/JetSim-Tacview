@@ -61,10 +61,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _TEXT_SHIFT = 4;
         private const int _SCALE_SHIFT = 8;
         private const int _THICKNESS_SHIFT = 12;
-        private const int _DISPLAY_DEFAULT = _OUTLINED | 4 << _TEXT_SHIFT | 2 << _SCALE_SHIFT | 2 << _THICKNESS_SHIFT;
+        private const int _OPACITY_SHIFT = 16;
+        private const int _USUAL_OPACITY = 11;
+        private const int _DISPLAY_DEFAULT = _OUTLINED | 4 << _TEXT_SHIFT | 2 << _SCALE_SHIFT | 2 << _THICKNESS_SHIFT | _USUAL_OPACITY << _OPACITY_SHIFT;
         private readonly float[] _textSizes = { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f };
         private readonly float[] _scales = { 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f, 5f, 7.5f, 10f };
         private readonly float[] _thicknesses = { 0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 4f, 5f, 6f, 8f };
+        private readonly float[] _opacities = { 0.95f, 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 0.95f, 1f }; // The first is what's saved from before there was one.
 
         #endregion // SETTINGS
 
@@ -93,6 +96,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject enlargeCheck;
         [SerializeField] private GameObject outlineCheck;
         [SerializeField] private TextMeshProUGUI thicknessText;
+        [SerializeField] private TextMeshProUGUI opacityText;
 
         private const string _KEY = "JetSimTacview-Preferences";
         private const string _DISPLAY_KEY = "JetSimTacview-Display";
@@ -152,6 +156,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!PlayerData.TryGetInt(from, _DISPLAY_KEY, out int display)) return;
             if (display >> _VERSION_SHIFT != _VERSION) return;
             display &= (1 << _VERSION_SHIFT) - 1;
+            if (((display >> _OPACITY_SHIFT) & _STEP_MASK) == 0) display |= _USUAL_OPACITY << _OPACITY_SHIFT;
             if (display == _display) return;
             _display = display;
             ApplyDisplay();
@@ -233,9 +238,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>Moves one of the steps up or down.</summary>
-        private void Step(int shift, float[] values, int by)
+        private void Step(int shift, float[] values, int lowest, int by)
         {
-            int step = Mathf.Clamp(StepOf(shift, values) + by, 0, values.Length - 1);
+            int step = Mathf.Clamp(StepOf(shift, values) + by, lowest, values.Length - 1);
             int display = _display & ~(_STEP_MASK << shift) | step << shift;
             if (display == _display) return;
             _display = display;
@@ -252,13 +257,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float thickness = _thicknesses[StepOf(_THICKNESS_SHIFT, _thicknesses)];
             bool outlined = (_display & _OUTLINED) != 0;
             bool enlarged = (_display & _ENLARGED) != 0;
-            player._SetDisplay(outlined, thickness, scale, enlarged, textSize);
+            float opacity = _opacities[StepOf(_OPACITY_SHIFT, _opacities)];
+            player._SetDisplay(outlined, thickness, scale, enlarged, textSize, opacity);
 
             if (outlineCheck) outlineCheck.SetActive(outlined);
             if (enlargeCheck) enlargeCheck.SetActive(enlarged);
             if (textSizeText) textSizeText.text = (textSize * 100f).ToString("0") + "%";
             if (scaleText) scaleText.text = scale.ToString("0.##") + "x";
             if (thicknessText) thicknessText.text = thickness.ToString("0.#");
+            if (opacityText) opacityText.text = opacity > 0f ? (opacity * 100f).ToString("0") + "%" : "Off";
         }
 
         private string Chosen(int a, string nameA, int b, string nameB, int c, string nameC)
@@ -327,12 +334,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         public void _ToggleOutline() => ToggleDisplay(_OUTLINED);
         public void _ToggleEnlarge() => ToggleDisplay(_ENLARGED);
-        public void _TextSmaller() => Step(_TEXT_SHIFT, _textSizes, -1);
-        public void _TextBigger() => Step(_TEXT_SHIFT, _textSizes, 1);
-        public void _ObjectsSmaller() => Step(_SCALE_SHIFT, _scales, -1);
-        public void _ObjectsBigger() => Step(_SCALE_SHIFT, _scales, 1);
-        public void _OutlineThinner() => Step(_THICKNESS_SHIFT, _thicknesses, -1);
-        public void _OutlineThicker() => Step(_THICKNESS_SHIFT, _thicknesses, 1);
+        public void _TextSmaller() => Step(_TEXT_SHIFT, _textSizes, 0, -1);
+        public void _TextBigger() => Step(_TEXT_SHIFT, _textSizes, 0, 1);
+        public void _ObjectsSmaller() => Step(_SCALE_SHIFT, _scales, 0, -1);
+        public void _ObjectsBigger() => Step(_SCALE_SHIFT, _scales, 0, 1);
+        public void _OutlineThinner() => Step(_THICKNESS_SHIFT, _thicknesses, 0, -1);
+        public void _OutlineThicker() => Step(_THICKNESS_SHIFT, _thicknesses, 0, 1);
+        public void _TrailsFainter() => Step(_OPACITY_SHIFT, _opacities, 1, -1);
+        public void _TrailsStronger() => Step(_OPACITY_SHIFT, _opacities, 1, 1);
 
         #endregion // UI EVENTS
     }

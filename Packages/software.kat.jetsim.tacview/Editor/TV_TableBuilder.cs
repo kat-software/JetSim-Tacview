@@ -323,6 +323,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             CheckRow(list, "3-9 Line", "3-9 Line", 0f, udon, "_ToggleWingLine", checks);
             CheckRow(list, "Waterline", "Waterline", 0f, udon, "_ToggleWaterline", checks);
             checks.Add(fuelCheck[0]); // Its bit is the last.
+            TextMeshProUGUI opacity = StepRow(list, "Trail Opacity", udon, "_TrailsFainter", "_TrailsStronger"); // Nothing to do with the declutter level either.
 
             // Not labels', and nothing to do with the declutter level.
             var displayChecks = new List<GameObject>();
@@ -333,7 +334,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI thickness = StepRow(list, "Outline Thickness", udon, "_OutlineThinner", "_OutlineThicker");
 
             Set(preferences, ("window", shade.gameObject), ("levelText", level), ("speedText", speed), ("energyText", energy), ("textSizeText", textSize),
-                ("scaleText", scale), ("enlargeCheck", displayChecks[0]), ("outlineCheck", displayChecks[1]), ("thicknessText", thickness));
+                ("scaleText", scale), ("enlargeCheck", displayChecks[0]), ("outlineCheck", displayChecks[1]), ("thicknessText", thickness), ("opacityText", opacity));
             SetArray(preferences, "levelOptions", levels);
             SetArray(preferences, "speedOptions", speeds);
             SetArray(preferences, "energyOptions", energies);

@@ -78,6 +78,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _ribbonPieces[i] = -1;
             }
             _ribbonMaterial.SetFloat("_Length", ribbonSeconds);
+            _ribbonMaterial.SetFloat("_Alpha", _trailOpacity);
             AddCutMaterial(_ribbonMaterial);
         }
 

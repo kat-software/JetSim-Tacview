@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
-    /// <remarks>How big the viewer wants things: labels, and the aircraft, weapons, explosions and trails.</remarks>
+    /// <remarks>How the viewer wants things to look: how big labels, aircraft, weapons, explosions and trails are, the outline, and how strong trails are.</remarks>
     public partial class TV_Player
     {
         #region SIZES
@@ -18,11 +18,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float _preferredScale = 1f;
         private float _outlinePixels = _USUAL_OUTLINE;
         private bool _outlined = true;
+        private float _trailOpacity = 0.95f; // Next to the aircraft. It fades from there.
         private float _objectScale = 1f; // Times real size.
 
         /// <remarks>Called by TV_Preferences.</remarks>
-        internal void _SetDisplay(bool outlined, float outlinePixels, float objectScale, bool enlarges, float labelScale)
+        internal void _SetDisplay(bool outlined, float outlinePixels, float objectScale, bool enlarges, float labelScale, float trailOpacity)
         {
+            if (trailOpacity != _trailOpacity)
+            {
+                _trailOpacity = trailOpacity;
+                if (_ribbonRoot) _ribbonMaterial.SetFloat("_Alpha", trailOpacity);
+            }
             if (outlined != _outlined)
             {
                 _outlined = outlined;
