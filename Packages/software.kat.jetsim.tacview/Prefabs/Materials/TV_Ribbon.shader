@@ -14,7 +14,7 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
 
     SubShader
     {
-        Tags { "Queue" = "Transparent-3" "IgnoreProjector" = "True" "RenderType" = "Transparent" "DisableBatching" = "True" }
+        Tags { "Queue" = "Transparent-4" "IgnoreProjector" = "True" "RenderType" = "Transparent" "DisableBatching" = "True" }
         Cull Off
         ZWrite Off
         Blend SrcAlpha OneMinusSrcAlpha

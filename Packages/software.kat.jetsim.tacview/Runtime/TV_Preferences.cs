@@ -9,8 +9,8 @@ using VRC.SDKBase;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
-    /// A window with what the local player wants to see on a table: what labels say, and which lines aircraft have. Saved
-    /// in their player data.
+    /// A window with what the local player wants to see on a table: what labels say, and which lines aircraft have.
+    /// Saved in their player data.
     /// </summary>
     /// <remarks>
     /// A declutter level is a profile: picking one sets everything else. Changing anything by itself makes the level Custom.
@@ -43,9 +43,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public const int _LIFT_LINE = 1 << 15;
         public const int _WING_LINE = 1 << 16; // 3-9.
         public const int _WATERLINE = 1 << 17;
-        private const int _ALL = (1 << 18) - 1;
+        public const int _OUTLINE = 1 << 18;
+        private const int _ALL = (1 << 19) - 1;
 
-        public const int _DEFAULT = _PILOT | _IAS | _ANGLE_OF_ATTACK | _G_FORCE | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _LIFT_LINE | _WATERLINE;
+        public const int _DEFAULT = _PILOT | _IAS | _ANGLE_OF_ATTACK | _G_FORCE | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _LIFT_LINE | _WATERLINE | _OUTLINE;
 
         private const int _LEVEL_NONE = 0;
         private const int _LEVEL_NAMES = 1;
@@ -70,7 +71,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("The chosen energies.")]
         [SerializeField] private TextMeshProUGUI energyText;
         [SerializeField] private GameObject[] energyOptions = new GameObject[0];
-        [Tooltip("The check mark of each setting, by its bit: pilot, callsign, IAS, CAS, TAS, Mach, VS, AoA, G, TRT, TRD, KE, PE, SE, distance, lift, 3-9, waterline.")]
+        [Tooltip("The check mark of each setting, by its bit: pilot, callsign, IAS, CAS, TAS, Mach, VS, AoA, G, TRT, TRD, KE, PE, SE, distance, lift, 3-9, waterline, outline.")]
         [SerializeField] private GameObject[] checks = new GameObject[0];
         [Tooltip("The check mark of each declutter level.")]
         [SerializeField] private GameObject[] levelChecks = new GameObject[0];
@@ -158,7 +159,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region CHANGING
 
-        private static int Profile(int level) => level == _LEVEL_NONE ? 0 : level == _LEVEL_NAMES ? _PILOT : _DEFAULT;
+        private static int Profile(int level) => level == _LEVEL_NONE ? _OUTLINE : level == _LEVEL_NAMES ? _PILOT | _OUTLINE : _DEFAULT;
 
         private void SetLevel(int level)
         {
@@ -253,6 +254,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _ToggleLiftLine() => Toggle(_LIFT_LINE);
         public void _ToggleWingLine() => Toggle(_WING_LINE);
         public void _ToggleWaterline() => Toggle(_WATERLINE);
+        public void _ToggleOutline() => Toggle(_OUTLINE);
 
         #endregion // UI EVENTS
     }

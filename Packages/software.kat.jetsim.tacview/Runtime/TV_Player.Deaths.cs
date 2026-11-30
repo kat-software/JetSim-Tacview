@@ -243,6 +243,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             foreach (Renderer modelRenderer in renderers)
                 modelRenderer.SetPropertyBlock(block);
+            SetOutlineAlpha(vehicle, alpha);
         }
 
         #endregion // DEATHS

@@ -110,6 +110,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject labelPrefab;
         [Tooltip("The lines out of each aircraft. Needs a MeshFilter and a MeshRenderer with the Lines shader. Leave it empty for no lines.")]
         [SerializeField] private GameObject linesPrefab;
+        [Tooltip("The line around each aircraft. Needs a MeshFilter and a MeshRenderer with the Outline shader. Leave it empty for no outlines.")]
+        [SerializeField] private GameObject outlinePrefab;
         [Tooltip("How far above its model a label sits, in map root units.")]
         [SerializeField] private float labelHeight = 0.02f;
         [Tooltip("Shown where a vehicle was destroyed, growing and fading out. A sphere 1 unit across with a transparent material. Leave it empty for no explosions.")]
@@ -391,6 +393,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     _modelFades[i] = material && material.HasProperty(fadeColorProperty);
                     _modelColors[i] = _modelFades[i] ? material.GetColor(fadeColorProperty) : Color.white;
                     _modelAlpha[i] = 1f;
+                    PrepareOutline(i, prefab);
                 }
                 _models[i].SetParent(_mapRoot, false);
                 _models[i].localScale = prefab.transform.localScale * (_inverseScale * modelScale);
@@ -444,6 +447,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             var panelRenderers = new Renderer[_vehicleCount];
             var labelSizes = new Vector2[_vehicleCount];
             var lines = new Transform[_vehicleCount];
+            var outlines = new Renderer[_vehicleCount];
             _labelPanels.CopyTo(panels, 0);
             var textPlaces = new Transform[_vehicleCount];
             _labelTextPlaces.CopyTo(textPlaces, 0);
@@ -451,10 +455,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _labelPanelRenderers.CopyTo(panelRenderers, 0);
             _labelSizes.CopyTo(labelSizes, 0);
             _lines.CopyTo(lines, 0);
+            _outlines.CopyTo(outlines, 0);
             _labelPanels = panels;
             _labelPanelRenderers = panelRenderers;
             _labelSizes = labelSizes;
             _lines = lines;
+            _outlines = outlines;
             _labelPairs = new int[_vehicleCount];
             _halfSpans = new float[_vehicleCount];
             _models = models;
