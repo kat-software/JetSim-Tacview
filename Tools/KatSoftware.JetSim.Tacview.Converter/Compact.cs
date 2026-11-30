@@ -5,15 +5,15 @@ using static KatSoftware.JetSim.Tacview.Converter.CompactCoding;
 namespace KatSoftware.JetSim.Tacview.Converter;
 
 /// <summary>
-/// The compact format, version 6: what the world shares, saves and exports. A plain header, then every value predicted
+/// The compact format, version 7: what the world shares, saves and exports. A plain header, then every value predicted
 /// from the ones before it and coded with a range coder or Huffman-coded bit lengths. See Docs/Compression.md for why, and
-/// Docs/Playback.md for the layout. Versions 3 to 5 are read here too, and versions 1 and 2
+/// Docs/Playback.md for the layout. Versions 3 to 6 are read here too, and versions 1 and 2
 /// by CompactV2.
 /// </summary>
 /// <remarks>The reference implementation. TV_CompactWriter and TV_CompactReader follow it in Udon, value for value.</remarks>
 public static class Compact
 {
-    public const int Version = 6; // 4 added bursts and said how bullets are stored; 5 added health and fuel; 6 a checksum.
+    public const int Version = 7; // 4 added bursts and said how bullets are stored; 5 health and fuel; 6 a checksum; 7 the drift, texts by number and trained statistics.
     public const float PositionTolerance = 2f; // Metres.
     public const float RotationTolerance = 2f; // Degrees.
     public const int MaxGap = 32; // Frames between kept frames, at most, unless the vehicle sits still.
@@ -97,16 +97,23 @@ public static class Compact
         header.Int(Mm(recording.Gravity.X));
         header.Int(Mm(recording.Gravity.Y));
         header.Int(Mm(recording.Gravity.Z));
-        header.Text(recording.RecordedBy);
+        var texts = new TextTable();
+        void Text(string text)
+        {
+            int reference = texts.Reference(text);
+            header.UInt(reference);
+            if (reference == TextTable.New) header.Text(text);
+        }
+        Text(recording.RecordedBy);
         header.UInt(n);
         for (int v = 0; v < n; v++)
         {
             Recording.Vehicle vehicle = recording.Vehicles[v];
-            header.Text(vehicle.Name);
-            header.Text(vehicle.ObjectType);
-            header.Text(vehicle.Color);
-            header.Text(vehicle.Callsign);
-            header.Text(Trimming.PilotAt(recording, v, shift));
+            Text(vehicle.Name);
+            Text(vehicle.ObjectType);
+            Text(vehicle.Color);
+            Text(vehicle.Callsign);
+            Text(Trimming.PilotAt(recording, v, shift));
             header.UInt((int)MathF.Round(vehicle.FullFuelKilograms));
         }
 
@@ -146,16 +153,16 @@ public static class Compact
         int lastTime = 0;
         foreach (Recording.VehicleEvent e in events)
         {
-            int time = Ms(e.Time - shift);
+            int time = Cs(e.Time - shift);
             w.Write(EventTime, time - lastTime);
             lastTime = time;
             w.Write(EventKind, (int)e.Kind);
             w.Write(EventVehicle, e.Vehicle);
             w.Write(EventOther, e.Other);
-            w.Text(e.Text);
+            w.Text(e.Text, texts);
         }
 
-        WriteWeapons(w, recording.Trimmed(trimStart, trimEnd));
+        WriteWeapons(w, recording.Trimmed(trimStart, trimEnd), texts);
         byte[] all = [.. header.ToArray(), .. w.Code(coder == Coder.Huffman)];
         var sum = new byte[_checksumBytes];
         BinaryPrimitives.WriteUInt32LittleEndian(sum, Checksum(all));
@@ -180,7 +187,7 @@ public static class Compact
             for (int i = 0; i < k; i++) w.Write(speedContext, channels[Quantized.Speed][i] - ByTime(channels[Quantized.Speed], keptTimes, i));
         int[][] steps = hasSpeed ? NoseSteps(channels, keptTimes) : null;
         for (int c = 0; c < 3; c++)
-            for (int i = 0; i < k; i++) w.Write(positionContext + c, channels[c][i] - PredictPosition(channels[c], keptTimes, steps?[c], i));
+            for (int i = 0; i < k; i++) w.Write(positionContext + c, channels[c][i] - PredictPosition(channels[c], keptTimes, steps?[c], i, true));
     }
 
     /// <summary>How far the nose and speed move a vehicle into each kept frame from the one before, by axis.</summary>
@@ -196,13 +203,18 @@ public static class Compact
     }
 
     /// <summary>
-    /// Where a kept position is predicted to be: the last one moved along the nose at the recorded speed, or without a
-    /// speed, a straight line through the two before by time. Only the axis's own earlier values are needed.
+    /// Where a kept position is predicted to be: the last one moved along the nose at the recorded speed, and from version 7
+    /// with the drift too, which is how fast the last one was off, such as from the angle of attack. Without a speed, a
+    /// straight line through the two before by time. Only the axis's own earlier values are needed.
     /// </summary>
-    static int PredictPosition(int[] axis, int[] times, int[] steps, int i)
+    static int PredictPosition(int[] axis, int[] times, int[] steps, int i, bool drift)
     {
         if (steps == null) return ByTime(axis, times, i);
-        return i == 0 ? 0 : axis[i - 1] + steps[i];
+        if (i == 0) return 0;
+        int along = axis[i - 1] + steps[i];
+        if (!drift || i == 1) return along;
+        int off = unchecked(axis[i - 1] - axis[i - 2] - steps[i - 1]);
+        return along + (int)RoundDiv((long)off * (times[i] - times[i - 1]), Math.Max(times[i - 1] - times[i - 2], 1));
     }
 
     /// <summary>
@@ -346,7 +358,7 @@ public static class Compact
     }
 
     /// <summary>Missiles and bombs. A guided weapon is stored like a vehicle without speed; a bomb is its release.</summary>
-    static void WriteWeapons(ValueWriter w, Recording range)
+    static void WriteWeapons(ValueWriter w, Recording range, TextTable texts)
     {
         w.Write(Count, range.Weapons.Length);
         for (int t = 0; t < range.Weapons.Length; t++)
@@ -361,7 +373,7 @@ public static class Compact
             w.Write(WeaponField, M(track.EndPosition.X));
             w.Write(WeaponField, M(track.EndPosition.Y));
             w.Write(WeaponField, M(track.EndPosition.Z));
-            w.Text(track.Name);
+            w.Text(track.Name, texts);
 
             if (track.Kind == Recording.WeaponKind.Bomb)
             {
@@ -471,6 +483,7 @@ public static class Compact
     /// <summary>
     /// Picks the frames to keep. A greedy pass skips as far ahead as it can, guessing the tangents. Then the frames are
     /// rebuilt from the kept ones exactly as a reader would, and any frame still out of tolerance is kept, until none is.
+    /// Then Prune takes out the ones that weren't needed after all.
     /// </summary>
     static int[] Keep(Quantized q, int[] times)
     {
@@ -507,7 +520,60 @@ public static class Compact
             });
             if (!added) break;
         }
-        return Indices(keep);
+        return Prune(q, times, Indices(keep));
+    }
+
+    /// <summary>
+    /// Takes out each kept frame the tolerance holds without, and swaps two for the one halfway between them where that
+    /// does. Goes through once, so only the two frames before and the few after one matter, and it works in place.
+    /// </summary>
+    static int[] Prune(Quantized q, int[] times, int[] kept)
+    {
+        int last = kept.Length - 1;
+        if (last < 2) return kept;
+        kept = (int[])kept.Clone();
+        int count = 1; // Kept for good, at the front.
+
+        // Whether the frames between a and b hold, with the kept frames before and after them.
+        bool Holds(int before, int a, int b, int after)
+        {
+            if (b - a < 2) return true;
+            if (b - a > MaxGap) return false; // A still stretch. Its ends stay as they are.
+            float length = times[b] - times[a];
+            Vector3 p0 = q.Position(a), p1 = q.Position(b);
+            Vector3 m0 = CompactV2.Tangent(q.Position(before), p1, times[before], times[b], length);
+            Vector3 m1 = CompactV2.Tangent(p0, q.Position(after), times[a], times[after], length);
+            Quaternion q0 = q.Rotation(a), q1 = q.Rotation(b);
+            for (int f = a + 1; f < b; f++)
+            {
+                float s = (times[f] - times[a]) / length;
+                if (Vector3.Distance(CompactV2.Hermite(p0, p1, m0, m1, s), q.Position(f)) > PositionTolerance) return false;
+                if (CompactV2.Angle(Quaternion.Slerp(q0, q1, s), q.Rotation(f)) > RotationTolerance) return false;
+            }
+            return true;
+        }
+        int At(int i) => kept[Math.Min(i, last)];
+        int Before(int back) => kept[Math.Max(count - back, 0)];
+
+        for (int r = 1; r < last; r++)
+        {
+            int frame = kept[r], previous = Before(1), next = At(r + 1), second = At(r + 2);
+            if (Holds(Before(2), previous, next, second) && Holds(Before(3), Before(2), previous, next) && Holds(previous, next, second, At(r + 3))) continue;
+
+            if (r + 1 < last)
+            {
+                int middle = (frame + next) / 2;
+                if (Holds(Before(2), previous, middle, second) && Holds(previous, middle, second, At(r + 3))
+                    && Holds(Before(3), Before(2), previous, middle) && Holds(middle, second, At(r + 3), At(r + 4)))
+                {
+                    kept[r + 1] = middle; // It's looked at next.
+                    continue;
+                }
+            }
+            kept[count++] = frame;
+        }
+        kept[count++] = kept[last];
+        return kept[..count];
     }
 
     static bool Fits(Quantized q, int[] times, int a, int b)
@@ -577,7 +643,14 @@ public static class Compact
         r.Int();
         r.Int();
         r.Int();
-        return new Summary(start, length, r.Text());
+        return new Summary(start, length, HeaderText(r, version >= 7 ? new TextTable() : null));
+    }
+
+    static string HeaderText(CompactV2.BitReader r, TextTable texts)
+    {
+        if (texts == null) return r.Text();
+        int reference = r.UInt();
+        return reference == TextTable.New ? texts.Add(r.Text()) : texts.Get(reference);
     }
 
     /// <summary>Which coder a version 3 recording uses.</summary>
@@ -629,18 +702,19 @@ public static class Compact
         DateTime start = DateTime.UnixEpoch.AddMilliseconds(r.UInt() * 1000L + r.UInt());
         r.UInt(); // The length. The frame times say it too.
         var gravity = new Vector3(r.Int() / 1000f, r.Int() / 1000f, r.Int() / 1000f);
-        string recordedBy = r.Text();
+        TextTable texts = version >= 7 ? new TextTable() : null;
+        string recordedBy = HeaderText(r, texts);
         var vehicles = new Recording.Vehicle[r.Count()];
         for (int v = 0; v < vehicles.Length; v++)
         {
-            vehicles[v] = new Recording.Vehicle(r.Text(), r.Text(), r.Text(), r.Text(), r.Text());
+            vehicles[v] = new Recording.Vehicle(HeaderText(r, texts), HeaderText(r, texts), HeaderText(r, texts), HeaderText(r, texts), HeaderText(r, texts));
             if (version >= 5) vehicles[v] = vehicles[v] with { FullFuelKilograms = r.UInt() };
         }
 
         int payload = (r.BitPosition + 7) / 8;
         IValueReader values = coder switch
         {
-            Coder.Range => new RangeReader(data, payload),
+            Coder.Range => new RangeReader(data, payload, version >= 7),
             Coder.Huffman => new HuffmanReader(new CompactV2.BitReader(data[payload..]), ContextsIn(version)),
             _ => throw new FormatException($"Unknown coder {(int)coder}."),
         };
@@ -652,7 +726,7 @@ public static class Compact
         var states = new Recording.VehicleState[frameCount, vehicles.Length];
         for (int v = 0; v < vehicles.Length; v++)
         {
-            (int[] kept, int[][] channels) = ReadTrack(values, times, Count, KeptGap, Yaw, Speed, PositionX, true);
+            (int[] kept, int[][] channels) = ReadTrack(values, times, Count, KeptGap, Yaw, Speed, PositionX, true, version >= 7);
             if (kept.Length == 0)
             {
                 if (frameCount > 0) throw new FormatException("A vehicle without frames.");
@@ -711,9 +785,9 @@ public static class Compact
             time += values.Read(EventTime);
             var kind = (Recording.EventKind)values.Read(EventKind);
             int vehicle = values.Read(EventVehicle), other = values.Read(EventOther);
-            events[i] = new Recording.VehicleEvent(time / 1000f, kind, vehicle, other, ReadText(values));
+            events[i] = new Recording.VehicleEvent(time / (version >= 7 ? 100f : 1000f), kind, vehicle, other, ReadText(values, texts));
         }
-        (Recording.WeaponTrack[] weapons, Recording.WeaponSample[] weaponSamples) = ReadWeapons(values);
+        (Recording.WeaponTrack[] weapons, Recording.WeaponSample[] weaponSamples) = ReadWeapons(values, texts);
 
         return new Recording
         {
@@ -774,7 +848,7 @@ public static class Compact
 
     /// <summary>A track's kept frames, as WriteTrack wrote them: their frame indices, and their values by channel.</summary>
     static (int[] kept, int[][] channels) ReadTrack(IValueReader r, int[] times, int countContext, int gapContext, int yawContext, int speedContext,
-        int positionContext, bool hasSpeed)
+        int positionContext, bool hasSpeed, bool drift)
     {
         int k = ReadCount(r, times.Length, countContext);
         var kept = new int[k];
@@ -788,7 +862,7 @@ public static class Compact
             for (int i = 0; i < k; i++) channels[Quantized.Speed][i] = r.Read(speedContext) + ByTime(channels[Quantized.Speed], keptTimes, i);
         int[][] steps = hasSpeed ? NoseSteps(channels, keptTimes) : null;
         for (int c = 0; c < 3; c++)
-            for (int i = 0; i < k; i++) channels[c][i] = r.Read(positionContext + c) + PredictPosition(channels[c], keptTimes, steps?[c], i);
+            for (int i = 0; i < k; i++) channels[c][i] = r.Read(positionContext + c) + PredictPosition(channels[c], keptTimes, steps?[c], i, drift);
         return (kept, channels);
     }
 
@@ -844,7 +918,7 @@ public static class Compact
         return hits;
     }
 
-    static (Recording.WeaponTrack[], Recording.WeaponSample[]) ReadWeapons(IValueReader r)
+    static (Recording.WeaponTrack[], Recording.WeaponSample[]) ReadWeapons(IValueReader r, TextTable texts)
     {
         var tracks = new Recording.WeaponTrack[ReadCount(r)];
         var samples = new List<Recording.WeaponSample>();
@@ -856,7 +930,7 @@ public static class Compact
             int end = start + r.Read(WeaponField);
             bool exploded = r.Read(WeaponField) != 0;
             var endPosition = new Vector3(r.Read(WeaponField), r.Read(WeaponField), r.Read(WeaponField));
-            string name = ReadText(r);
+            string name = ReadText(r, texts);
 
             if (kind == Recording.WeaponKind.Bomb)
             {
@@ -872,7 +946,7 @@ public static class Compact
             int count = ReadCount(r);
             var times = new int[count];
             for (int i = 0; i < count; i++) times[i] = r.Read(WeaponTime) + Linear(times, i);
-            (int[] kept, int[][] channels) = ReadTrack(r, times, Count, WeaponGap, WeaponYaw, -1, WeaponX, false);
+            (int[] kept, int[][] channels) = ReadTrack(r, times, Count, WeaponGap, WeaponYaw, -1, WeaponX, false, false);
             if (kept.Length == 0) continue;
             int track = t;
             CompactV2.Rebuild(kept, times, k => new Vector3(channels[0][k], channels[1][k], channels[2][k]),

@@ -153,6 +153,43 @@ public class BurstTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public void Version6_StillDecodes()
+    {
+        Recording[] read = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "CompactV6.txt")).Select(f => Compact.Decode(Convert.FromBase64String(f))).ToArray();
+        foreach (Recording r in read)
+        {
+            Assert.Equal((4, 2400, 3249f), (r.Vehicles.Length, r.Frames.Length, r.Vehicles[1].FullFuelKilograms));
+            Assert.Equal(read[0].Frames[^1].States[2], r.Frames[^1].States[2] with { Telemetry = read[0].Frames[^1].States[2].Telemetry });
+        }
+    }
+
+    [Theory]
+    [InlineData(Compact.Coder.Range)]
+    [InlineData(Compact.Coder.Huffman)]
+    public void Texts_AreWrittenOnce(Compact.Coder coder)
+    {
+        Recording With(string pilot, int events)
+        {
+            Recording r = Shooting();
+            return new Recording
+            {
+                ReferenceLatitude = r.ReferenceLatitude, ReferenceLongitude = r.ReferenceLongitude, SeaLevel = r.SeaLevel, StartUtc = r.StartUtc, Gravity = r.Gravity,
+                RecordedBy = pilot, Vehicles = r.Vehicles.Select(v => v with { Pilot = pilot }).ToArray(), Frames = r.Frames, Bullets = [], Hits = [],
+                Events = Enumerable.Range(0, events).Select(i => new Recording.VehicleEvent(0.01f * (i + 1), Recording.EventKind.Pilot, 0, -1, i % 2 == 0 ? pilot : "")).ToArray(),
+            };
+        }
+        const string name = "A pilot with a name that's rather long ｜◎｜";
+        int few = Compact.Encode(With(name, 2), coder: coder).Length, many = Compact.Encode(With(name, 60), coder: coder).Length;
+        Assert.True(many - few < 58 * 4, $"{many - few} bytes for 58 more events");
+
+        Recording decoded = Compact.Decode(Compact.Encode(With(name, 60), coder: coder));
+        Assert.Equal(name, decoded.RecordedBy);
+        Assert.All(decoded.Vehicles, v => Assert.Equal(name, v.Pilot));
+        Assert.Equal(name, Compact.Peek(Compact.Encode(With(name, 60), coder: coder)).RecordedBy);
+        for (int i = 0; i < 60; i++) Assert.Equal((MathF.Round(0.01f * (i + 1), 2), i % 2 == 0 ? name : ""), (MathF.Round(decoded.Events[i].Time, 2), decoded.Events[i].Text));
+    }
+
     [Theory]
     [InlineData(Compact.Coder.Range)]
     [InlineData(Compact.Coder.Huffman)]

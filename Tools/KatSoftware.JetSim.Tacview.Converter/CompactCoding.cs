@@ -1,7 +1,7 @@
 namespace KatSoftware.JetSim.Tacview.Converter;
 
 /// <summary>
-/// The coding under compact format versions 3 to 6: every value after the header is an integer with a context, coded either by
+/// The coding under compact format versions 3 to 7: every value after the header is an integer with a context, coded either by
 /// an adaptive range coder or by Huffman-coded bit lengths. TV_CompactWriter and TV_CompactReader do the same in Udon, so
 /// everything a prediction depends on is integer arithmetic that both sides get exactly the same.
 /// </summary>
@@ -33,10 +33,12 @@ public static class CompactCoding
     public const int AimCode = 45, AimYaw = 46, AimPitch = 47;
     // Version 5: health and fuel.
     public const int HealthGap = 48, HealthValue = 49, FuelGap = 50, FuelValue = 51;
-    public const int Contexts = 52;
+    // Version 7: which text it is.
+    public const int TextRef = 52;
+    public const int Contexts = 53;
 
     /// <summary>Huffman's tables come one per context, so a reader has to know how many each version had.</summary>
-    public static int ContextsIn(int version) => version == 3 ? 39 : version == 4 ? 48 : Contexts;
+    public static int ContextsIn(int version) => version == 3 ? 39 : version == 4 ? 48 : version < 7 ? 52 : Contexts;
 
     #endregion
 
@@ -123,8 +125,12 @@ public static class CompactCoding
             Values.Add(value);
         }
 
-        public void Text(string text)
+        /// <summary>A text: 0 for an empty one, 1 for a new one, or 2 and up for one there's been already.</summary>
+        public void Text(string text, TextTable texts)
         {
+            int reference = texts.Reference(text);
+            Write(TextRef, reference);
+            if (reference != TextTable.New) return;
             byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(text);
             Write(TextByte, utf8.Length);
             foreach (byte b in utf8) Write(TextByte, b);
@@ -139,7 +145,15 @@ public static class CompactCoding
         int Read(int context);
     }
 
-    public static string ReadText(IValueReader r)
+    /// <param name="texts">The texts so far, or null before version 7, which wrote each one out.</param>
+    public static string ReadText(IValueReader r, TextTable texts)
+    {
+        if (texts == null) return ReadText(r);
+        int reference = r.Read(TextRef);
+        return reference == TextTable.New ? texts.Add(ReadText(r)) : texts.Get(reference);
+    }
+
+    static string ReadText(IValueReader r)
     {
         var utf8 = new byte[r.Read(TextByte)];
         for (int i = 0; i < utf8.Length; i++) utf8[i] = (byte)r.Read(TextByte);
@@ -148,12 +162,88 @@ public static class CompactCoding
 
     #endregion
 
+    /// <summary>Every text in a recording, header and all, is written once. After that it's a number.</summary>
+    public sealed class TextTable
+    {
+        public const int New = 1;
+        readonly List<string> _texts = [];
+
+        /// <summary>What to write for a text. A new one is in the table from here on.</summary>
+        public int Reference(string text)
+        {
+            if (text == "") return 0;
+            int index = _texts.IndexOf(text);
+            if (index >= 0) return index + 2;
+            _texts.Add(text);
+            return New;
+        }
+
+        public string Add(string text)
+        {
+            _texts.Add(text);
+            return text;
+        }
+
+        public string Get(int reference)
+        {
+            if (reference == 0) return "";
+            if (reference < 2 || reference - 2 >= _texts.Count) throw new FormatException($"Unknown text {reference}.");
+            return _texts[reference - 2];
+        }
+    }
+
     #region RANGE CODER
 
     // LZMA's binary range coder, with each value's bit length as one symbol of an adaptive frequency table per context,
     // the two bits under its leading one as adaptive bits, and the rest plain in groups of up to 16.
     const int ProbBits = 11, MoveBits = 5, AdaptiveBits = 2;
     const uint Top = 1u << 24, FrequencyStep = 24, FrequencyLimit = 1 << 16;
+
+    /// <summary>
+    /// What the tracks' statistics usually are, which a range coder starts from in version 7: per context from 0 to 9, how
+    /// often each bit length comes up, from 0 to 12. Trained on real dogfights; see Docs/Compression.md. TV_CompactTables has them too.
+    /// </summary>
+    static readonly uint[] _trainedFrequencies =
+    [
+        185, 1, 2, 5, 5, 3, 2, 7, 6, 16, 30, 21, 1,
+        299, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        79, 1, 71, 100, 29, 12, 7, 1, 1, 1, 1, 1, 1,
+        70, 37, 59, 53, 43, 24, 8, 2, 1, 2, 1, 1, 1,
+        76, 38, 61, 57, 42, 20, 5, 1, 1, 1, 1, 1, 1,
+        50, 18, 27, 35, 50, 62, 43, 10, 2, 1, 1, 1, 1,
+        60, 47, 75, 76, 31, 7, 2, 1, 1, 1, 1, 1, 1,
+        44, 37, 61, 71, 54, 24, 6, 1, 1, 1, 1, 1, 1,
+        56, 40, 67, 65, 45, 21, 3, 1, 1, 1, 1, 1, 1,
+        44, 38, 63, 72, 51, 24, 5, 1, 1, 1, 1, 1, 1,
+    ];
+
+    /// <summary>The same for the two adaptive bits of each bit length.</summary>
+    static readonly ushort[] _trainedBits =
+    [
+        1024, 1024, 1024, 1024, 1025, 1024, 1024, 1029, 1026, 1026, 1024, 1027, 1022, 1024, 1018, 1016, 1023, 1018, 1014, 1019, 1051, 1046, 1055, 995, 1024, 1024,
+        1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 992, 1056, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024,
+        1024, 1024, 1024, 1024, 1920, 1024, 1343, 1920, 1355, 1228, 1085, 1027, 1100, 1073, 1025, 1027, 1025, 1023, 1025, 1025, 1024, 1024, 1024, 1024, 1024, 1024,
+        1024, 1024, 1024, 1024, 1297, 1024, 1250, 1223, 1220, 1149, 1288, 1189, 1174, 1111, 1092, 1070, 1024, 1016, 1068, 1043, 1027, 1026, 1024, 1024, 1024, 1024,
+        1024, 1024, 1024, 1024, 1277, 1024, 1229, 1237, 1306, 1145, 1283, 1181, 1185, 1108, 1049, 1040, 1021, 1032, 1025, 1023, 1024, 1024, 1024, 1024, 1024, 1024,
+        1024, 1024, 1024, 1024, 1184, 1024, 1112, 1145, 1101, 1078, 1198, 1075, 1418, 1222, 1261, 1187, 1061, 1047, 1043, 1035, 984, 988, 1037, 1037, 1024, 1024,
+        1024, 1024, 1024, 1024, 1204, 1024, 1287, 1341, 1421, 1240, 1172, 1106, 1060, 1045, 1027, 1024, 1001, 1026, 1055, 1041, 1026, 1022, 1024, 1024, 1024, 1024,
+        1024, 1024, 1024, 1024, 1181, 1024, 1183, 1230, 1315, 1216, 1381, 1195, 1169, 1103, 1062, 1036, 1035, 1033, 1027, 1024, 1024, 1026, 1024, 1024, 1023, 1025,
+        1024, 1024, 1024, 1024, 1272, 1024, 1234, 1287, 1292, 1132, 1317, 1199, 1149, 1101, 1039, 1037, 1030, 1023, 1027, 1028, 1025, 1023, 1033, 1031, 1031, 1019,
+        1024, 1024, 1024, 1024, 1193, 1024, 1205, 1198, 1314, 1192, 1358, 1212, 1136, 1100, 1055, 1042, 1032, 1025, 1023, 1030, 1027, 1027, 1026, 1026, 1022, 1024,
+    ];
+    const int TrainedContexts = 10, TrainedLengths = 13;
+
+    static Model[] Models(bool trained)
+    {
+        Model[] models = Enumerable.Range(0, Contexts).Select(_ => new Model()).ToArray();
+        for (int c = 0; trained && c < TrainedContexts; c++)
+        {
+            Array.Copy(_trainedFrequencies, c * TrainedLengths, models[c].Frequencies, 0, TrainedLengths);
+            Array.Copy(_trainedBits, c * TrainedLengths * AdaptiveBits, models[c].Bits, 0, TrainedLengths * AdaptiveBits);
+            models[c].Total = (uint)models[c].Frequencies.Sum(f => f);
+        }
+        return models;
+    }
 
     sealed class Model
     {
@@ -177,7 +267,7 @@ public static class CompactCoding
 
     static byte[] RangeCode(ValueWriter w)
     {
-        var models = Enumerable.Range(0, Contexts).Select(_ => new Model()).ToArray();
+        Model[] models = Models(true);
         var output = new List<byte>();
         ulong low = 0;
         uint range = 0xFFFFFFFF;
@@ -262,10 +352,12 @@ public static class CompactCoding
         readonly byte[] _data;
         int _position;
         uint _range = 0xFFFFFFFF, _code;
-        readonly Model[] _models = Enumerable.Range(0, Contexts).Select(_ => new Model()).ToArray();
+        readonly Model[] _models;
 
-        public RangeReader(byte[] data, int start)
+        /// <param name="trained">From version 7 on.</param>
+        public RangeReader(byte[] data, int start, bool trained)
         {
+            _models = Models(trained);
             _data = data;
             _position = start;
             for (int i = 0; i < 5; i++) _code = (_code << 8) | Next();

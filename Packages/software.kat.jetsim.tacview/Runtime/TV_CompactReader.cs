@@ -22,7 +22,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region PRIVATE FIELDS
 
         private const int _OLDEST_VERSION = 3;
-        private const int _VERSION = 6; // 4 added bursts, 5 health and fuel, 6 the checksum.
+        private const int _VERSION = 7; // 4 added bursts, 5 health and fuel, 6 the checksum, 7 the drift, texts by number and trained statistics.
         private const int _STEPS = 512; // Rotation steps per turn.
         private const float _DEGREES_PER_STEP = 360f / _STEPS;
         private const float _SPEED_UNIT = 2f;
@@ -73,7 +73,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _HEALTH_VALUE = 49;
         private const int _FUEL_GAP = 50;
         private const int _FUEL_VALUE = 51;
-        private const int _CONTEXTS = 52;
+        private const int _TEXT_REF = 52;
+        private const int _CONTEXTS = 53;
+        private const int _CONTEXTS_IN_VERSION_5 = 52; // And 6.
         private const int _CONTEXTS_IN_VERSION_3 = 39; // Huffman's tables come one per context.
         private const int _CONTEXTS_IN_VERSION_4 = 48;
         private const int _MAX_COUNT = 1 << 22; // More of anything than a recording could hold, so garbled data can't allocate gigabytes.
@@ -125,6 +127,36 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _huffman;
         private uint _range;
         private uint _code;
+        // What the tracks' statistics usually are, which the range coder starts from: per context from 0 to 9, how often each
+        // bit length from 0 to 12 comes up, then the two adaptive bits of each. The same as CompactCoding's.
+        private const int _TRAINED_CONTEXTS = 10;
+        private const int _TRAINED_LENGTHS = 13;
+        private readonly uint[] _trainedFrequencies =
+        {
+            185u, 1u, 2u, 5u, 5u, 3u, 2u, 7u, 6u, 16u, 30u, 21u, 1u,
+            299u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u,
+            79u, 1u, 71u, 100u, 29u, 12u, 7u, 1u, 1u, 1u, 1u, 1u, 1u,
+            70u, 37u, 59u, 53u, 43u, 24u, 8u, 2u, 1u, 2u, 1u, 1u, 1u,
+            76u, 38u, 61u, 57u, 42u, 20u, 5u, 1u, 1u, 1u, 1u, 1u, 1u,
+            50u, 18u, 27u, 35u, 50u, 62u, 43u, 10u, 2u, 1u, 1u, 1u, 1u,
+            60u, 47u, 75u, 76u, 31u, 7u, 2u, 1u, 1u, 1u, 1u, 1u, 1u,
+            44u, 37u, 61u, 71u, 54u, 24u, 6u, 1u, 1u, 1u, 1u, 1u, 1u,
+            56u, 40u, 67u, 65u, 45u, 21u, 3u, 1u, 1u, 1u, 1u, 1u, 1u,
+            44u, 38u, 63u, 72u, 51u, 24u, 5u, 1u, 1u, 1u, 1u, 1u, 1u,
+        };
+        private readonly uint[] _trainedBits =
+        {
+            1024u, 1024u, 1024u, 1024u, 1025u, 1024u, 1024u, 1029u, 1026u, 1026u, 1024u, 1027u, 1022u, 1024u, 1018u, 1016u, 1023u, 1018u, 1014u, 1019u, 1051u, 1046u, 1055u, 995u, 1024u, 1024u,
+            1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 992u, 1056u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u,
+            1024u, 1024u, 1024u, 1024u, 1920u, 1024u, 1343u, 1920u, 1355u, 1228u, 1085u, 1027u, 1100u, 1073u, 1025u, 1027u, 1025u, 1023u, 1025u, 1025u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u,
+            1024u, 1024u, 1024u, 1024u, 1297u, 1024u, 1250u, 1223u, 1220u, 1149u, 1288u, 1189u, 1174u, 1111u, 1092u, 1070u, 1024u, 1016u, 1068u, 1043u, 1027u, 1026u, 1024u, 1024u, 1024u, 1024u,
+            1024u, 1024u, 1024u, 1024u, 1277u, 1024u, 1229u, 1237u, 1306u, 1145u, 1283u, 1181u, 1185u, 1108u, 1049u, 1040u, 1021u, 1032u, 1025u, 1023u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u,
+            1024u, 1024u, 1024u, 1024u, 1184u, 1024u, 1112u, 1145u, 1101u, 1078u, 1198u, 1075u, 1418u, 1222u, 1261u, 1187u, 1061u, 1047u, 1043u, 1035u, 984u, 988u, 1037u, 1037u, 1024u, 1024u,
+            1024u, 1024u, 1024u, 1024u, 1204u, 1024u, 1287u, 1341u, 1421u, 1240u, 1172u, 1106u, 1060u, 1045u, 1027u, 1024u, 1001u, 1026u, 1055u, 1041u, 1026u, 1022u, 1024u, 1024u, 1024u, 1024u,
+            1024u, 1024u, 1024u, 1024u, 1181u, 1024u, 1183u, 1230u, 1315u, 1216u, 1381u, 1195u, 1169u, 1103u, 1062u, 1036u, 1035u, 1033u, 1027u, 1024u, 1024u, 1026u, 1024u, 1024u, 1023u, 1025u,
+            1024u, 1024u, 1024u, 1024u, 1272u, 1024u, 1234u, 1287u, 1292u, 1132u, 1317u, 1199u, 1149u, 1101u, 1039u, 1037u, 1030u, 1023u, 1027u, 1028u, 1025u, 1023u, 1033u, 1031u, 1031u, 1019u,
+            1024u, 1024u, 1024u, 1024u, 1193u, 1024u, 1205u, 1198u, 1314u, 1192u, 1358u, 1212u, 1136u, 1100u, 1055u, 1042u, 1032u, 1025u, 1023u, 1030u, 1027u, 1027u, 1026u, 1026u, 1022u, 1024u,
+        };
         private uint[] _frequencies = new uint[0];
         private uint[] _totals = new uint[0];
         private uint[] _probs = new uint[0];
@@ -235,6 +267,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _contexts;
         private int _peekVersion;
         private int _version;
+        private string[] _texts = new string[16]; // From version 7, the texts so far. After the first time, each is its number.
+        private int _textCount;
         private Vector3 _gravity;
 
         private int _vehicleCount;
@@ -463,7 +497,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int version = UInt();
             if (version < _OLDEST_VERSION || version > _VERSION) return false;
             _peekVersion = version;
-            _contexts = version >= 5 ? _CONTEXTS : version == 4 ? _CONTEXTS_IN_VERSION_4 : _CONTEXTS_IN_VERSION_3;
+            _textCount = 0;
+            _contexts = version >= 7 ? _CONTEXTS : version >= 5 ? _CONTEXTS_IN_VERSION_5 : version == 4 ? _CONTEXTS_IN_VERSION_4 : _CONTEXTS_IN_VERSION_3;
             int coder = UInt();
             if (coder < 0 || coder > 1) return false;
             _peekHuffman = coder == 1;
@@ -733,7 +768,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (hasSpeed)
                 {
                     int[] steps = _noseSteps[axis];
-                    for (int i = _cursor; i < end; i++) channel[i] = ReadValue(context) + (i == 0 ? 0 : channel[i - 1] + steps[i]);
+                    if (_version < 7)
+                    {
+                        for (int i = _cursor; i < end; i++) channel[i] = ReadValue(context) + (i == 0 ? 0 : channel[i - 1] + steps[i]);
+                    }
+                    else
+                    {
+                        for (int i = _cursor; i < end; i++) channel[i] = ReadValue(context) + AlongNose(channel, steps, _keptTimes, i);
+                    }
                 }
                 else
                     for (int i = _cursor; i < end; i++) channel[i] = ReadValue(context) + ByTime(channel, _keptTimes, i);
@@ -745,6 +787,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _cursor = 0;
             _field++;
             return _field <= 8;
+        }
+
+        /// <summary>
+        /// The last position moved along the nose, with the drift: how fast the last one was off, such as from the angle of
+        /// attack. As in Compact.PredictPosition.
+        /// </summary>
+        private static int AlongNose(int[] values, int[] steps, int[] times, int i)
+        {
+            if (i == 0) return 0;
+            int along = values[i - 1] + steps[i];
+            if (i == 1) return along;
+            int span = times[i - 1] - times[i - 2];
+            long off = values[i - 1] - values[i - 2] - steps[i - 1];
+            return along + RoundDiv(off * (times[i] - times[i - 1]), span > 1 ? span : 1);
         }
 
         /// <summary>
@@ -1003,7 +1059,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = _cursor; i < end; i++)
             {
                 _eventTime += ReadValue(_EVENT_TIME);
-                _eventTimes[i] = _eventTime / 1000f;
+                _eventTimes[i] = _eventTime / (_version >= 7 ? 100f : 1000f);
                 _eventKinds[i] = ReadValue(_EVENT_KIND);
                 _eventVehicles[i] = ReadValue(_EVENT_VEHICLE);
                 _eventOthers[i] = ReadValue(_EVENT_OTHER);
@@ -1612,9 +1668,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Fill(_frequencies, 1u);
             Fill(_totals, 33u);
             Fill(_probs, 1024u);
+            if (_version >= 7) StartTrained();
             _range = 0xFFFFFFFF;
             _code = 0u;
             for (int i = 0; i < 5; i++) _code = (_code << 8) | _payload[_in++];
+        }
+
+        /// <summary>The tracks' statistics start from what they usually are.</summary>
+        private void StartTrained()
+        {
+            for (int c = 0; c < _TRAINED_CONTEXTS; c++)
+            {
+                Array.Copy(_trainedFrequencies, c * _TRAINED_LENGTHS, _frequencies, c * 33, _TRAINED_LENGTHS);
+                Array.Copy(_trainedBits, c * _TRAINED_LENGTHS * _ADAPTIVE_BITS, _probs, c * 33 * _ADAPTIVE_BITS, _TRAINED_LENGTHS * _ADAPTIVE_BITS);
+                uint total = 33u - _TRAINED_LENGTHS;
+                for (int n = 0; n < _TRAINED_LENGTHS; n++) total += _trainedFrequencies[c * _TRAINED_LENGTHS + n];
+                _totals[c] = total;
+            }
         }
 
         /// <summary>Sets every value by copying twice as many each time, since a loop over them takes milliseconds.</summary>
@@ -1882,6 +1952,37 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private string ReadText()
         {
+            if (_version >= 7)
+            {
+                int reference = ReadValue(_TEXT_REF);
+                if (reference != 1) return KnownText(reference);
+            }
+            return AddText(ReadTextBytes());
+        }
+
+        /// <summary>A text there's been already, or an empty one.</summary>
+        private string KnownText(int reference)
+        {
+            if (reference == 0) return "";
+            if (reference >= 2 && reference - 2 < _textCount) return _texts[reference - 2];
+            _failed = true;
+            return "";
+        }
+
+        private string AddText(string text)
+        {
+            if (_textCount == _texts.Length)
+            {
+                var grown = new string[_textCount * 2];
+                _texts.CopyTo(grown, 0);
+                _texts = grown;
+            }
+            _texts[_textCount++] = text;
+            return text;
+        }
+
+        private string ReadTextBytes()
+        {
             int length = ReadValue(_TEXT);
             if (length < 0 || length > _payloadLength)
             {
@@ -1943,6 +2044,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         private string Text()
+        {
+            if (_peekVersion < 7) return TextBytes();
+            int reference = UInt();
+            return reference == 1 ? AddText(TextBytes()) : KnownText(reference);
+        }
+
+        private string TextBytes()
         {
             int length = UInt();
             if (_failed || length > _data.Length) return "";

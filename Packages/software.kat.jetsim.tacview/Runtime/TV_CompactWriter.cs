@@ -54,7 +54,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region PRIVATE FIELDS
 
-        private const int _VERSION = 6;
+        private const int _VERSION = 7;
         private const float _POSITION_TOLERANCE = 2f; // Metres.
         private const float _ROTATION_TOLERANCE = 2f; // Degrees.
         private const int _MAX_GAP = 32;
@@ -115,7 +115,39 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _HEALTH_VALUE = 49;
         private const int _FUEL_GAP = 50;
         private const int _FUEL_VALUE = 51;
-        private const int _CONTEXTS = 52;
+        private const int _TEXT_REF = 52;
+        private const int _CONTEXTS = 53;
+
+        // What the tracks' statistics usually are, which the range coder starts from: per context from 0 to 9, how often each
+        // bit length from 0 to 12 comes up, then the two adaptive bits of each. The same as CompactCoding's.
+        private const int _TRAINED_CONTEXTS = 10;
+        private const int _TRAINED_LENGTHS = 13;
+        private readonly uint[] _trainedFrequencies =
+        {
+            185u, 1u, 2u, 5u, 5u, 3u, 2u, 7u, 6u, 16u, 30u, 21u, 1u,
+            299u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u,
+            79u, 1u, 71u, 100u, 29u, 12u, 7u, 1u, 1u, 1u, 1u, 1u, 1u,
+            70u, 37u, 59u, 53u, 43u, 24u, 8u, 2u, 1u, 2u, 1u, 1u, 1u,
+            76u, 38u, 61u, 57u, 42u, 20u, 5u, 1u, 1u, 1u, 1u, 1u, 1u,
+            50u, 18u, 27u, 35u, 50u, 62u, 43u, 10u, 2u, 1u, 1u, 1u, 1u,
+            60u, 47u, 75u, 76u, 31u, 7u, 2u, 1u, 1u, 1u, 1u, 1u, 1u,
+            44u, 37u, 61u, 71u, 54u, 24u, 6u, 1u, 1u, 1u, 1u, 1u, 1u,
+            56u, 40u, 67u, 65u, 45u, 21u, 3u, 1u, 1u, 1u, 1u, 1u, 1u,
+            44u, 38u, 63u, 72u, 51u, 24u, 5u, 1u, 1u, 1u, 1u, 1u, 1u,
+        };
+        private readonly uint[] _trainedBits =
+        {
+            1024u, 1024u, 1024u, 1024u, 1025u, 1024u, 1024u, 1029u, 1026u, 1026u, 1024u, 1027u, 1022u, 1024u, 1018u, 1016u, 1023u, 1018u, 1014u, 1019u, 1051u, 1046u, 1055u, 995u, 1024u, 1024u,
+            1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 992u, 1056u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u,
+            1024u, 1024u, 1024u, 1024u, 1920u, 1024u, 1343u, 1920u, 1355u, 1228u, 1085u, 1027u, 1100u, 1073u, 1025u, 1027u, 1025u, 1023u, 1025u, 1025u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u,
+            1024u, 1024u, 1024u, 1024u, 1297u, 1024u, 1250u, 1223u, 1220u, 1149u, 1288u, 1189u, 1174u, 1111u, 1092u, 1070u, 1024u, 1016u, 1068u, 1043u, 1027u, 1026u, 1024u, 1024u, 1024u, 1024u,
+            1024u, 1024u, 1024u, 1024u, 1277u, 1024u, 1229u, 1237u, 1306u, 1145u, 1283u, 1181u, 1185u, 1108u, 1049u, 1040u, 1021u, 1032u, 1025u, 1023u, 1024u, 1024u, 1024u, 1024u, 1024u, 1024u,
+            1024u, 1024u, 1024u, 1024u, 1184u, 1024u, 1112u, 1145u, 1101u, 1078u, 1198u, 1075u, 1418u, 1222u, 1261u, 1187u, 1061u, 1047u, 1043u, 1035u, 984u, 988u, 1037u, 1037u, 1024u, 1024u,
+            1024u, 1024u, 1024u, 1024u, 1204u, 1024u, 1287u, 1341u, 1421u, 1240u, 1172u, 1106u, 1060u, 1045u, 1027u, 1024u, 1001u, 1026u, 1055u, 1041u, 1026u, 1022u, 1024u, 1024u, 1024u, 1024u,
+            1024u, 1024u, 1024u, 1024u, 1181u, 1024u, 1183u, 1230u, 1315u, 1216u, 1381u, 1195u, 1169u, 1103u, 1062u, 1036u, 1035u, 1033u, 1027u, 1024u, 1024u, 1026u, 1024u, 1024u, 1023u, 1025u,
+            1024u, 1024u, 1024u, 1024u, 1272u, 1024u, 1234u, 1287u, 1292u, 1132u, 1317u, 1199u, 1149u, 1101u, 1039u, 1037u, 1030u, 1023u, 1027u, 1028u, 1025u, 1023u, 1033u, 1031u, 1031u, 1019u,
+            1024u, 1024u, 1024u, 1024u, 1193u, 1024u, 1205u, 1198u, 1314u, 1192u, 1358u, 1212u, 1136u, 1100u, 1055u, 1042u, 1032u, 1025u, 1023u, 1030u, 1027u, 1027u, 1026u, 1026u, 1022u, 1024u,
+        };
 
         // Bursts, as CompactBursts in the converter.
         private const int _AIM_STEPS = 2048; // Per turn.
@@ -332,6 +364,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _STAGE_GROUP_FILL = 7;
         private const int _STAGE_NEXT_WEAPON = 8;
         private const int _STAGE_WEAPON_TIMES = 9;
+        private const int _STAGE_PRUNE = 10;
         private const int _GROUP_CHUNK = 64;
         private const int _EVENT_SCAN_CHUNK = 32;
         private const int _EVENT_CHUNK = 4;
@@ -349,6 +382,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _greedyB = -1; // How far the frame being picked has got, or -1 before it's started.
         private bool _greedyStill;
         private bool _added;
+        private int _pruned; // Kept for good, at the front of _kept.
+        private string[] _texts = new string[16]; // The texts written so far. After that, each is its number.
+        private int _textCount;
         private int _first;
         private int _frameCount;
         private int _count; // How many frames or samples the current series has.
@@ -691,6 +727,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _bits = 0;
             _bitCount = 0;
             _valueCount = 0;
+            _textCount = 0;
             if (_buffer.Length < 1024) _buffer = new byte[1024];
             if (_valueData.Length < 4096)
             {
@@ -893,7 +930,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _cursor = stop;
                 if (_cursor < count) return;
                 _stage = _collectNext;
-                _cursor = _stage == _STAGE_WRITE ? -1 : 0;
+                _cursor = _stage == _STAGE_WRITE ? -1 : _stage == _STAGE_PRUNE ? 1 : 0;
+                _pruned = 1;
                 _added = false;
                 return;
             }
@@ -936,7 +974,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     if (KeepMisses(_cursor)) _cursor++;
                     return;
                 }
-                BeginCollect(_added && ++_pass < _MAX_PASSES ? _STAGE_VERIFY : _STAGE_WRITE);
+                // A decoded recording's frames stay as they are.
+                int then = _srcFrameKept != null && !_seriesIsWeapon ? _STAGE_WRITE : _STAGE_PRUNE;
+                BeginCollect(_added && ++_pass < _MAX_PASSES ? _STAGE_VERIFY : then);
+                return;
+            }
+
+            if (_stage == _STAGE_PRUNE)
+            {
+                if (_cursor < _keptCount - 1)
+                {
+                    Prune(_cursor);
+                    _cursor++;
+                    return;
+                }
+                if (_keptCount > 1) _kept[_pruned++] = _kept[_keptCount - 1];
+                _keptCount = _pruned;
+                _stage = _STAGE_WRITE;
+                _cursor = -1;
                 return;
             }
 
@@ -1023,10 +1078,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 for (int i = start; i < end; i++)
                 {
                     values[i] = from[kept[i]];
-                    Write(context, values[i] - (weapon ? ByTime(values, keptTimes, i) : i == 0 ? 0 : values[i - 1] + steps[i]));
+                    Write(context, values[i] - (weapon ? ByTime(values, keptTimes, i) : AlongNose(values, steps, keptTimes, i)));
                 }
             }
             return end == k;
+        }
+
+        /// <summary>
+        /// The last position moved along the nose, with the drift: how fast the last one was off, such as from the angle of
+        /// attack. As in Compact.PredictPosition.
+        /// </summary>
+        private static int AlongNose(int[] values, int[] steps, int[] times, int i)
+        {
+            if (i == 0) return 0;
+            int along = values[i - 1] + steps[i];
+            if (i == 1) return along;
+            int span = times[i - 1] - times[i - 2];
+            long off = values[i - 1] - values[i - 2] - steps[i - 1];
+            return along + (int)RoundDiv(off * (times[i] - times[i - 1]), span > 1 ? span : 1);
         }
 
         /// <summary>
@@ -1331,6 +1400,64 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             _missFrame = to < f1 ? to : 0;
             return to == f1;
+        }
+
+        /// <summary>
+        /// Takes out kept frame r if the tolerance holds without it, or swaps it and the next one for the one halfway
+        /// between them if that does. Otherwise it's kept for good. As in Compact.Prune.
+        /// </summary>
+        private void Prune(int r)
+        {
+            int[] kept = _kept;
+            int last = _keptCount - 1;
+            int count = _pruned;
+            int frame = kept[r];
+            int previous = kept[count - 1];
+            int before = kept[count > 1 ? count - 2 : 0];
+            int earlier = kept[count > 2 ? count - 3 : 0];
+            int next = kept[r + 1];
+            int second = kept[r + 2 < last ? r + 2 : last];
+            int third = kept[r + 3 < last ? r + 3 : last];
+            if (Holds(before, previous, next, second) && Holds(earlier, before, previous, next) && Holds(previous, next, second, third)) return;
+
+            if (r + 1 < last)
+            {
+                int middle = (frame + next) / 2;
+                int fourth = kept[r + 4 < last ? r + 4 : last];
+                if (Holds(before, previous, middle, second) && Holds(previous, middle, second, third)
+                    && Holds(earlier, before, previous, middle) && Holds(middle, second, third, fourth))
+                {
+                    kept[r + 1] = middle; // It's looked at next.
+                    return;
+                }
+            }
+            kept[count] = frame;
+            _pruned = count + 1;
+        }
+
+        /// <summary>Whether the frames between a and b hold, with the kept frames before and after them.</summary>
+        private bool Holds(int before, int a, int b, int after)
+        {
+            if (b - a < 2) return true;
+            if (b - a > _MAX_GAP) return false; // A still stretch. Its ends stay as they are.
+            Vector3[] positions = _trackPositions;
+            Quaternion[] rotations = _trackRotations;
+            int[] times = _times;
+            int t0 = times[a];
+            float length = times[b] - t0;
+            Vector3 p0 = positions[a];
+            Vector3 p1 = positions[b];
+            Vector3 m0 = Tangent(positions[before], p1, times[before], times[b], length);
+            Vector3 m1 = Tangent(p0, positions[after], t0, times[after], length);
+            Quaternion q0 = rotations[a];
+            Quaternion q1 = rotations[b];
+            for (int f = a + 1; f < b; f++)
+            {
+                float s = length > 0f ? (times[f] - t0) / length : 0f;
+                if (Vector3.Distance(Hermite(p0, p1, m0, m1, s), positions[f]) > _POSITION_TOLERANCE) return false;
+                if (Angle(Quaternion.Slerp(q0, q1, s), rotations[f]) > _ROTATION_TOLERANCE) return false;
+            }
+            return true;
         }
 
         #endregion // ENCODING
@@ -2351,13 +2478,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private int WriteEvent(int e, float time, float shift, int lastTime)
         {
-            int ms = Ms(time - shift);
-            Write(_EVENT_TIME, ms - lastTime);
+            int cs = Cs(time - shift);
+            Write(_EVENT_TIME, cs - lastTime);
             Write(_EVENT_KIND, _srcEventKinds[e]);
             Write(_EVENT_VEHICLE, _srcEventVehicles[e]);
             Write(_EVENT_OTHER, _srcEventOthers[e]);
             WriteText(_srcEventTexts[e]);
-            return ms;
+            return cs;
         }
 
         #endregion // EVENTS
@@ -2430,9 +2557,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _valueCount++;
         }
 
-        /// <summary>A text as values: its UTF-8 length, then its bytes.</summary>
+        /// <summary>A text as values: 0 for an empty one, 1 for a new one and then its UTF-8 length and bytes, or 2 and up for one there's been already.</summary>
         private void WriteText(string text)
         {
+            int reference = TextReference(text);
+            Write(_TEXT_REF, reference);
+            if (reference != 1) return;
             byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(text);
             Write(_TEXT, utf8.Length);
             foreach (byte b in utf8) Write(_TEXT, b);
@@ -2537,6 +2667,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Fill(_frequencies, 1u);
             Fill(_totals, 33u);
             Fill(_probs, 1024u);
+            // From what they usually are.
+            for (int c = 0; c < _TRAINED_CONTEXTS; c++)
+            {
+                Array.Copy(_trainedFrequencies, c * _TRAINED_LENGTHS, _frequencies, c * 33, _TRAINED_LENGTHS);
+                Array.Copy(_trainedBits, c * _TRAINED_LENGTHS * _ADAPTIVE_BITS, _probs, c * 33 * _ADAPTIVE_BITS, _TRAINED_LENGTHS * _ADAPTIVE_BITS);
+                uint total = 33u - _TRAINED_LENGTHS;
+                for (int n = 0; n < _TRAINED_LENGTHS; n++) total += _trainedFrequencies[c * _TRAINED_LENGTHS + n];
+                _totals[c] = total;
+            }
             _low = 0UL;
             _range = 0xFFFFFFFF;
             _cache = 0;
@@ -2811,8 +2950,27 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Zigzagged without leaving an int's range on the way, where Udon's conversions throw: a longitude is up to 1.8 billion.</summary>
         private void Int(int value) => UIntBits(value >= 0 ? (uint)value << 1 : ((uint)(-(value + 1)) << 1) | 1u);
 
+        /// <summary>What to write for a text. A new one is in the table from here on.</summary>
+        private int TextReference(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return 0;
+            for (int i = 0; i < _textCount; i++)
+                if (string.Equals(_texts[i], text, StringComparison.Ordinal)) return i + 2;
+            if (_textCount == _texts.Length)
+            {
+                var grown = new string[_textCount * 2];
+                _texts.CopyTo(grown, 0);
+                _texts = grown;
+            }
+            _texts[_textCount++] = text;
+            return 1;
+        }
+
         private void Text(string text)
         {
+            int reference = TextReference(text);
+            UInt(reference);
+            if (reference != 1) return;
             byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(text);
             UInt(utf8.Length);
             foreach (byte b in utf8) Bits(b, 8);
