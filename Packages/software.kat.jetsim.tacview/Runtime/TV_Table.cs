@@ -26,6 +26,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private float scale = 2000f;
         [Tooltip("Half the map's size in world metres, along world X and Z. Models outside it are hidden.")]
         [SerializeField] private Vector2 mapHalfSize = new Vector2(10000f, 10000f);
+        [Tooltip("Hidden while the table is zoomed in, since it can't zoom with the replay. Optional.")]
+        [SerializeField] private GameObject mapModel;
 
         #endregion // PRIVATE FIELDS
 
@@ -47,6 +49,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public Vector3 WorldCentre => worldCentre;
         public float Scale => scale;
         public Vector2 MapHalfSize => mapHalfSize;
+
+        /// <remarks>Called by TV_Player as it zooms.</remarks>
+        internal void _ShowMap(bool show)
+        {
+            if (mapModel) mapModel.SetActive(show);
+        }
 
         #endregion // TABLE
 

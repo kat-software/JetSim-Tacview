@@ -256,9 +256,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_propertyBlock == null) _propertyBlock = new MaterialPropertyBlock(); // Loading can come before Start.
             _mapRoot = table.MapRoot;
             _worldCentre = table.WorldCentre;
-            _inverseScale = 1f / table.Scale;
-            Vector2 halfSize = table.MapHalfSize;
-            _mapBounds = new Bounds(Vector3.zero, new Vector3(2f * halfSize.x, _MAP_HEIGHT, 2f * halfSize.y));
+            _tableScale = table.Scale;
+            _mapHalfSize = table.MapHalfSize;
+            ApplyZoom();
 
             _duration = _frameTimes[_frameCount - 1];
             _trimStart = 0f;
@@ -449,6 +449,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void Seek_Internal(float time)
         {
             if (!_isLoaded) return;
+            if (_zoomed)
+            {
+                _focusPair = -1; // The view starts again where it should be.
+                _pair = -1;
+            }
             _time = Mathf.Clamp(time, _trimStart, _trimEnd);
             _tracersStale = true;
             ApplyTime();
@@ -484,14 +489,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             else if (pair < lastPair && _frameTimes[pair + 1] <= _time) pair++;
 
             if (pair != _pair) SetPair(pair);
+            float s = _pairLength > 0f ? Mathf.Clamp01((_time - _pairStart) / _pairLength) : 0f;
+            float s2 = s * s;
+            Vector3 powers = new Vector3(s, s2, s2 * s);
+            if (_zoomed) SetShift(_focusCurve.MultiplyPoint3x4(powers));
             ApplyEvents();
             ApplyDeaths();
             ApplyTracers();
             ApplyWeapons();
-
-            float s = _pairLength > 0f ? Mathf.Clamp01((_time - _pairStart) / _pairLength) : 0f;
-            float s2 = s * s;
-            Vector3 powers = new Vector3(s, s2, s2 * s);
 
             bool hasLabels = labelPrefab;
             Quaternion labelRotation = hasLabels ? Quaternion.Inverse(_mapRoot.rotation) * LabelRotation() : Quaternion.identity;
@@ -501,11 +506,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 float alpha = _planeAlpha[i];
                 bool visible = _onMap[i] && _present[i] && alpha > 0f;
+                Vector3 position = visible ? _curves[i].MultiplyPoint3x4(powers) : Vector3.zero;
+                if (_zoomed && visible) visible = IsOverTable(position);
                 if (_visible[i] != visible) SetVisible(i, visible);
                 if (!visible) continue;
                 if (_modelAlpha[i] != alpha) SetModelAlpha(i, alpha);
 
-                Vector3 position = _curves[i].MultiplyPoint3x4(powers);
                 _models[i].SetLocalPositionAndRotation(position, Quaternion.Slerp(_q0[i], _q1[i], s));
 
                 if (!hasLabels) continue;
@@ -564,12 +570,25 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int row1 = next * n;
             int rowAfter = after * n;
             Vector3 centre = _worldCentre;
+            Vector3 centreBefore = centre;
+            Vector3 centre0 = centre;
+            Vector3 centre1 = centre;
+            Vector3 centreAfter = centre;
+            if (_zoomed)
+            {
+                SetFocus(pair, before, next, after);
+                centreBefore = _focusBefore;
+                centre0 = _focus0;
+                centre1 = _focus1;
+                centreAfter = _focusAfter;
+                _focusCurve = new Matrix4x4(centreBefore - centre, centre0 - centre, centre1 - centre, centreAfter - centre) * basis;
+            }
             for (int i = 0; i < n; i++)
             {
-                // Relative to the world centre, so the matrices only scale. MultiplyPoint3x4 ignores their bottom row.
-                Vector3 p0 = _positions[row0 + i] - centre;
-                Vector3 p1 = _positions[row1 + i] - centre;
-                Matrix4x4 points = new Matrix4x4(_positions[rowBefore + i] - centre, p0, p1, _positions[rowAfter + i] - centre);
+                // Relative to what's in the table's middle, so the matrices only scale. MultiplyPoint3x4 ignores their bottom row.
+                Vector3 p0 = _positions[row0 + i] - centre0;
+                Vector3 p1 = _positions[row1 + i] - centre1;
+                Matrix4x4 points = new Matrix4x4(_positions[rowBefore + i] - centreBefore, p0, p1, _positions[rowAfter + i] - centreAfter);
                 _curves[i] = points * basis;
                 _q0[i] = _rotations[row0 + i];
                 _q1[i] = _rotations[row1 + i];

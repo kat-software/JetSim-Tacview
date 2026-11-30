@@ -1,0 +1,160 @@
+
+using UnityEngine;
+
+namespace KatSoftware.JetSim.Tacview.Runtime
+{
+    /// <remarks>
+    /// Zoomed in, positions spread out over the table while the models keep their size, and the table's middle follows the
+    /// middle of the aircraft. Where that is follows the same curve between frames as the aircraft do, so it's worked out
+    /// once per frame pair. Anything past the table's edge or under it is hidden. At a zoom of 1 the table shows the whole map, around
+    /// its world centre. Zoom is the viewer's own and isn't synced.
+    /// </remarks>
+    public partial class TV_Player
+    {
+        #region ZOOM
+
+        /// <summary>How far SetZoom goes.</summary>
+        public const float _MAX_ZOOM = 20f;
+
+        private const float _ZOOMED = 1.001f; // From here it counts as zoomed in.
+        private const float _FULL_WEIGHT_SPEED = 50f; // m/s. Slower aircraft count less towards the middle, so parked ones don't hold it back.
+        private const float _PARKED_WEIGHT = 0.001f; // So there's a middle when everything is parked.
+        private const float _TELEPORT_SPEED = 1000f; // m/s. Faster than this is a respawn.
+        private const float _ZOOM_LIFT = 0.08f; // Map units the lowest aircraft is kept above the table, zoomed in.
+        private const float _FOCUS_EASE = 0.35f; // Per frame pair.
+        private const float _SUNK = 0.02f; // Map units under the table that still show, zoomed in.
+
+        private float _zoom = 1f;
+        private bool _zoomed;
+        private float _tableScale = 1f;
+        private Vector2 _mapHalfSize;
+        private float _viewX; // Half the table in map units.
+        private float _viewZ;
+        private int _focusPair = -1; // The pair these are for.
+        private Vector3 _focusBefore;
+        private Vector3 _focus0;
+        private Vector3 _focus1;
+        private Vector3 _focusAfter;
+        private float[] _focusWeights = new float[0];
+        private Matrix4x4 _focusCurve;
+        private Vector3 _shift; // From the world centre to what's in the middle now, in map units. Zero at a zoom of 1.
+
+        private void SetZoom_Internal(float zoom)
+        {
+            zoom = Mathf.Clamp(zoom, 1f, _MAX_ZOOM);
+            if (zoom == _zoom) return;
+            _zoom = zoom;
+            if (!_isLoaded) return;
+
+            ApplyZoom();
+            for (int d = _burningFirst; d < _burningEnd; d++) SetExplosionActive(d, false); // They're placed again as they show.
+            SetTracerGravity();
+            _tracersStale = true;
+            _pair = -1;
+            ApplyTime();
+        }
+
+        /// <summary>The scale and the bounds for the zoom.</summary>
+        private void ApplyZoom()
+        {
+            _zoomed = _zoom > _ZOOMED;
+            float zoom = _zoomed ? _zoom : 1f;
+            _inverseScale = zoom / _tableScale;
+            _viewX = _mapHalfSize.x / _tableScale;
+            _viewZ = _mapHalfSize.y / _tableScale;
+            _mapBounds = new Bounds(Vector3.zero, new Vector3(2f * _mapHalfSize.x / zoom, _MAP_HEIGHT, 2f * _mapHalfSize.y / zoom));
+            if (_zoomed)
+            {
+                // Not under the table either.
+                float down = _SUNK / _inverseScale;
+                _mapBounds.center = new Vector3(0f, _MAP_HEIGHT / 2f - down, 0f);
+                if (_focusWeights.Length < _vehicleCount) _focusWeights = new float[_vehicleCount];
+            }
+            _focusPair = -1;
+            table._ShowMap(!_zoomed);
+            if (!_zoomed) SetShift(Vector3.zero);
+        }
+
+        /// <summary>Tracers fly in their systems' own space, so the systems move instead.</summary>
+        private void SetShift(Vector3 shift)
+        {
+            _shift = shift;
+            foreach (ParticleSystem system in _tracerSystems) system.transform.localPosition = -shift;
+        }
+
+        /// <summary>
+        /// Where the middle is at the four frames of a pair's curve. Playing on from the last pair, only the newest is new,
+        /// and it eases towards where it should be, so the view doesn't snap when someone dies. After a seek it starts there.
+        /// </summary>
+        private void SetFocus(int pair, int before, int next, int after)
+        {
+            if (_focusPair >= 0 && pair == _focusPair + 1)
+            {
+                _focusBefore = _focus0;
+                _focus0 = _focus1;
+                _focus1 = _focusAfter;
+                _focusAfter = Vector3.Lerp(_focusAfter, FocusAt(after), _FOCUS_EASE);
+            }
+            else if (pair != _focusPair)
+            {
+                _focusBefore = FocusAt(before);
+                _focus0 = FocusAt(pair);
+                _focus1 = FocusAt(next);
+                _focusAfter = FocusAt(after);
+            }
+            _focusPair = pair;
+        }
+
+        /// <summary>The world point that goes in the table's middle at a frame: the middle of the aircraft, from a little under the lowest.</summary>
+        private Vector3 FocusAt(int frame)
+        {
+            int n = _vehicleCount;
+            int last = _frameCount - 1;
+            int from = frame < last || last == 0 ? frame : frame - 1;
+            int to = from < last ? from + 1 : from;
+            float dt = _frameTimes[to] - _frameTimes[from];
+            int row = frame * n;
+            int rowFrom = from * n;
+            int rowTo = to * n;
+            Vector3 sum = Vector3.zero;
+            float total = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float speed = dt > 0f ? Vector3.Distance(_positions[rowFrom + i], _positions[rowTo + i]) / dt : 0f;
+                float weight = _PARKED_WEIGHT;
+                if (speed < _TELEPORT_SPEED) weight += Mathf.Clamp01(speed / _FULL_WEIGHT_SPEED);
+                _focusWeights[i] = weight;
+                sum += (_positions[row + i] - _worldCentre) * weight;
+                total += weight;
+            }
+            if (total <= 0f) return _worldCentre;
+
+            // Kept where the view stays on the map.
+            Vector3 focus = sum / total;
+            float share = 1f - 1f / _zoom;
+            focus.x = Mathf.Clamp(focus.x, -_mapHalfSize.x * share, _mapHalfSize.x * share);
+            focus.z = Mathf.Clamp(focus.z, -_mapHalfSize.y * share, _mapHalfSize.y * share);
+
+            // The lowest one in view and flying stays above the table, as high as without the zoom, or a little lift. One that's
+            // slow, or leaving the view, counts less and less, so this moves smoothly.
+            float viewRange = _mapHalfSize.x / _zoom;
+            float lowest = focus.y;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 place = _positions[row + i] - _worldCentre;
+                if (place.y >= lowest) continue;
+                float outside = Mathf.Max(Mathf.Abs(place.x - focus.x), Mathf.Abs(place.z - focus.z)) / viewRange;
+                float counts = Mathf.Clamp01(_focusWeights[i]) * Mathf.Clamp01(3f - 2f * outside); // All of it inside, none from 1.5 on.
+                lowest = Mathf.Min(lowest, Mathf.Lerp(focus.y, place.y, counts));
+            }
+            focus.y = lowest - Mathf.Max(lowest / _tableScale, _ZOOM_LIFT * share) / _inverseScale;
+            return _worldCentre + focus;
+        }
+
+        /// <summary>Whether a place in map units is over the table. Only asked while zoomed in.</summary>
+        private bool IsOverTable(Vector3 local) =>
+            Mathf.Abs(local.x) <= _viewX && Mathf.Abs(local.z) <= _viewZ && local.y >= -_SUNK;
+
+        #endregion // ZOOM
+    }
+}

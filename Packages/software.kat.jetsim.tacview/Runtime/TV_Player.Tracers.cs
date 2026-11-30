@@ -277,7 +277,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             copy.SetActive(_awake); // The prefab may be a turned-off object in the scene.
             Transform tracers = copy.transform;
             tracers.SetParent(_mapRoot, false);
-            tracers.localPosition = Vector3.zero;
+            tracers.localPosition = -_shift;
             tracers.localRotation = Quaternion.identity;
             ParticleSystem system = copy.GetComponent<ParticleSystem>();
             if (_awake) system.Play(); // Emitted particles only move while the system plays. Paused, its speed is 0.
@@ -343,10 +343,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector3 position = _bulletPositions[bullet] + _bulletVelocities[bullet] * since + gravity * (0.5f * since * since);
             Vector3 velocity = _bulletVelocities[bullet] + gravity * since;
 
+            float life = _bulletDeathTimes[bullet] - time;
+            Vector3 place = (position - _worldCentre) * _inverseScale;
+            if (_zoomed)
+            {
+                // Over the table, and no further than about its edge.
+                if (!IsOverTable(place - _shift)) return;
+                life = Mathf.Min(life, _viewX / Mathf.Max(velocity.magnitude * _inverseScale, 0.001f));
+            }
+
             var emit = new ParticleSystem.EmitParams();
-            emit.position = (position - _worldCentre) * _inverseScale;
+            emit.position = place;
             emit.velocity = velocity * _inverseScale;
-            emit.startLifetime = _bulletDeathTimes[bullet] - time;
+            emit.startLifetime = life;
             _tracerSystems[_bulletSystems[bullet]].Emit(emit, 1);
         }
 

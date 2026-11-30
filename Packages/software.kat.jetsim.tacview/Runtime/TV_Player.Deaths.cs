@@ -185,7 +185,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float fullScale = 2f * _EXPLOSION_RADIUS * _inverseScale; // The explosion model is a sphere 1 unit across.
             for (int d = first; d < cursor; d++)
             {
-                SetExplosionActive(d, true);
+                if (_zoomed)
+                {
+                    Vector3 place = ExplosionPlace(d);
+                    bool over = IsOverTable(place);
+                    SetExplosionActive(d, over);
+                    if (!over) continue;
+                    _explosions[d].localPosition = place;
+                }
+                else SetExplosionActive(d, true);
                 float s = (time - _deathTimes[d]) / _EXPLOSION_DURATION;
                 float grown = 1f - (1f - s) * (1f - s);
                 _explosions[d].localScale = Vector3.one * (fullScale * grown);
@@ -198,6 +206,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
         }
 
+        private Vector3 ExplosionPlace(int d) => (PositionAt(_deathVehicles[d], _deathTimes[d]) - _worldCentre) * _inverseScale - _shift;
+
         private void SetExplosionActive(int index, bool active)
         {
             if (_explosionActive[index] == active) return;
@@ -207,7 +217,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (!_explosions[index]) MakeExplosion(index);
                 Transform explosion = _explosions[index];
                 explosion.SetParent(_mapRoot, false);
-                explosion.localPosition = (PositionAt(_deathVehicles[index], _deathTimes[index]) - _worldCentre) * _inverseScale;
+                explosion.localPosition = ExplosionPlace(index);
             }
             _explosions[index].gameObject.SetActive(active);
         }

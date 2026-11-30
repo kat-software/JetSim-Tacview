@@ -75,6 +75,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void SetTrim(float start, float end) => SetTrim_Internal(start, end);
 
+        /// <summary>How far the table is zoomed in, from 1 for the whole map.</summary>
+        [PublicAPI]
+        public float Zoom => _zoom;
+
+        /// <summary>Zooms the table in on the middle of the aircraft, following it. Only for the local player.</summary>
+        /// <param name="zoom">From 1, the whole map, to <see cref="_MAX_ZOOM"/>.</param>
+        [PublicAPI]
+        public void SetZoom(float zoom) => SetZoom_Internal(zoom);
+
         /// <param name="speed">How many recorded seconds play per second, from 0.25 to 8.</param>
         [PublicAPI]
         public void SetSpeed(float speed) => SetSpeed_Internal(speed);
