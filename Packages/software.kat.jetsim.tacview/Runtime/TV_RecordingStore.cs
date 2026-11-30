@@ -8,11 +8,11 @@ using VRRefAssist;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
-    /// Saved recordings in a player object, so they persist in player object storage. Put one on an object in your
-    /// VRCPlayerObject prefab, with a VRCEnablePersistence on the same object.
+    /// Saved recordings in a player object, so they persist in player object storage. The Tacview Player Object prefab has
+    /// one. In your own VRCPlayerObject, it needs a VRCEnablePersistence on the same object.
     /// </summary>
     /// <remarks>
-    /// Holds all of a player's recordings that go in player object storage, as one list. Each player gets their own copy,
+    /// Holds all of a player's recordings, as one list. Each player gets their own copy,
     /// owned by them. Every copy keeps the scene copy's reference to TV_SavedRecordings, and registers itself there once its
     /// owner's data has loaded, so nothing has to search the player objects.
     /// </remarks>

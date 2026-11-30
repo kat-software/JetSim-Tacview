@@ -19,6 +19,22 @@ namespace KatSoftware.JetSim.Tacview.Editor
     /// </summary>
     internal static class TV_SavedRecordingsSetup
     {
+        private const string _PLAYER_OBJECT = "Packages/software.kat.jetsim.tacview/Prefabs/Tacview Player Object.prefab";
+
+        /// <summary>Recordings are saved in a player object, so a scene that saves them gets one if it has none.</summary>
+        [RunOnBuild(int.MinValue + 1000)] // Before field automation, which gives it its reference.
+        public static void AddPlayerObject()
+        {
+            TV_SavedRecordings[] savers = Object.FindObjectsOfType<TV_SavedRecordings>(true);
+            if (savers.Length == 0 || Object.FindObjectsOfType<TV_RecordingStore>(true).Length > 0) return;
+            if (savers.All(saver => new SerializedObject(saver).FindProperty("maxPlayerObjectBytes").intValue == 0)) return;
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(_PLAYER_OBJECT);
+            if (!prefab) return;
+            var added = (GameObject)PrefabUtility.InstantiatePrefab(prefab, savers[0].gameObject.scene);
+            Undo.RegisterCreatedObjectUndo(added, "Add Tacview Player Object");
+            Debug.Log("[Tacview] Added a Tacview Player Object, which recordings are saved in.", added);
+        }
+
         [RunOnBuild(1004)]
         public static void SetUpSavedRecordings()
         {
@@ -37,10 +53,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             foreach (TV_SavedRecordings saver in savers)
             {
                 var serialized = new SerializedObject(saver);
-                int playerDataBytes = serialized.FindProperty("maxPlayerDataBytes").intValue;
                 int playerObjectBytes = serialized.FindProperty("maxPlayerObjectBytes").intValue;
-                if (playerDataBytes < 0 || playerDataBytes > TV_SavedRecordings._STORE_LIMIT)
-                    Fail($"{saver.name}'s player data budget is {playerDataBytes} bytes. It has to be from 0 to {TV_SavedRecordings._STORE_LIMIT}.", saver);
                 if (playerObjectBytes < 0 || playerObjectBytes > TV_SavedRecordings._STORE_LIMIT)
                     Fail($"{saver.name}'s player object budget is {playerObjectBytes} bytes. It has to be from 0 to {TV_SavedRecordings._STORE_LIMIT}.", saver);
                 if (playerObjectBytes > 0 && stores.Length == 0)

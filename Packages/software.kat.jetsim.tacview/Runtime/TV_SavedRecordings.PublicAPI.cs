@@ -69,7 +69,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public int UsedBytes => UsedBytes_Internal();
 
-        /// <summary>How many bytes recordings may use in all: player data's budget, plus player objects' when the world has a store.</summary>
+        /// <summary>How many bytes of player object data recordings may use. 0 without a TV_RecordingStore in the world.</summary>
         [PublicAPI]
         public int BudgetBytes => BudgetBytes_Internal();
 

@@ -4,7 +4,6 @@ using TMPro;
 using UdonSharp;
 using UnityEngine;
 using UnityEngine.UI;
-using VRC.SDK3.Persistence;
 using VRC.SDKBase;
 using VRRefAssist;
 
@@ -12,8 +11,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
     /// Saves recordings in the compact format to a named list in persistence, within a storage budget, and loads them
-    /// back onto the table. The list lives in player data, and in a player object too when the world has a
-    /// TV_RecordingStore.
+    /// back onto the table. The list lives in a player object, in a TV_RecordingStore.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -23,7 +21,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// while they're in the instance.
     /// </para>
     /// <para>
-    /// Each store holds one array, since player data keys can't be deleted: "JSTL", a version byte, then for each
+    /// A player's store holds one array: "JSTL", a version byte, then for each
     /// recording its name's UTF-8 byte count as 1 byte, the name, its length as 4 bytes, lowest first, and its compact
     /// bytes. An empty array is an empty list.
     /// </para>
@@ -50,10 +48,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TV_CompactReader detailsReader;
 
         [Header("Storage")]
-        [Tooltip("How many bytes of player data recordings may use, of the 100,000 each player has in this world. The rest is left for whatever else the world saves.")]
-        [SerializeField] private int maxPlayerDataBytes = 50000;
-        [Tooltip("How many bytes of player object data recordings may use, of the 100,000 each player has. Needs a TV_RecordingStore in the player object prefab.")]
-        [SerializeField] private int maxPlayerObjectBytes;
+        [Tooltip("How many bytes of player object data recordings may use, of the 100,000 each player has in this world. The rest is left for whatever else the world saves there.")]
+        [SerializeField] private int maxPlayerObjectBytes = 50000;
 
         [Header("List (optional)")]
         [Tooltip("The scroll view's content, which the rows go in, such as one with a Vertical Layout Group.")]
@@ -95,51 +91,45 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("The confirm button's label, such as Delete or Replace. Point the confirm button's On Click at _ModalConfirm, and the cancel button's at _ModalCancel.")]
         [SerializeField] private TextMeshProUGUI modalConfirmText;
 
-        /// <summary>Each store's size per player, from HappyRobot's VRChat Data Sizes Calculator.</summary>
+        /// <summary>How much player object data each player has, from HappyRobot's VRChat Data Sizes Calculator.</summary>
         public const int _STORE_LIMIT = 100000;
         /// <summary>The most characters a recording's name can have.</summary>
         public const int _MAX_NAME = 32;
-        private const string _KEY = "JetSimTacview-Recordings";
         private const int _HEADER = 5; // "JSTL" and the version.
         private const byte _LIST_VERSION = 1;
-        private const int _MAX_LISTED = 200; // Per store, the newest. Damage could look like thousands of empty ones.
+        private const int _MAX_LISTED = 200; // The newest. Damage could look like thousands of empty ones.
         private const int _ACTION_NONE = 0;
         private const int _ACTION_SAVE = 1; // As a new recording, named _pendingName.
-        private const int _ACTION_OVERWRITE = 2; // Over _targetStore and _targetOrdinal, named _pendingName.
+        private const int _ACTION_OVERWRITE = 2; // Over _targetOrdinal, named _pendingName.
         private const int _ACTION_DELETE = 3;
         private const int _EVENT_PILOT = 0; // Event kinds, as TV_Recorder stores them.
         private const int _EVENT_DESTROYED = 1;
 
         private VRCPlayerApi _localPlayer;
         private bool _stale; // Something changed while the local player was away from the table.
-        private bool _restored; // The local player's player data has loaded, so it's safe to write.
+        private bool _restored; // The local player's data has loaded, so it's safe to write.
         private int _browsedId = -1; // The player whose recordings are shown, by player ID, or -1 for the local player.
         private int _selected = -1; // In the shown list, newest first.
         private int _encodingAction; // What the table's recording is being encoded for.
         private int _modalAction;
         private string _pendingName = "";
-        private int _targetStore = -1;
         private int _targetOrdinal = -1;
         private byte[] _loadingData = new byte[0];
         private bool _loadingOwn;
-        private int _loadingStore = -1;
         private int _loadingOrdinal = -1;
         private string _loadingName = "";
-        private int _loadedStore = -1; // The local player's recording the preview was loaded from, by store and place in it.
-        private int _loadedOrdinal = -1;
+        private int _loadedOrdinal = -1; // The local player's recording the preview was loaded from, by its place in their list.
         private string _loadedName = "";
         private string _status = "";
         private bool _savingOwn; // What's being saved is the local player's own new recording.
         private string _detailsHead = ""; // What the list already knows about the selected recording.
         private bool _detailsWanted; // The selection changed while the details reader was busy.
 
-        // One player's recordings, newest first, read from their two stores.
+        // One player's recordings, newest first, read from their store.
         private int _listOwnerId = -2;
         private int _entryCount;
-        private byte[] _listPlayerData = new byte[0];
-        private byte[] _listPlayerObject = new byte[0];
-        private int[] _entryStores = new int[0]; // 0 for player data, 1 for the player object.
-        private int[] _entryOrdinals = new int[0]; // Its place in its store.
+        private byte[] _listData = new byte[0];
+        private int[] _entryOrdinals = new int[0]; // Its place in the list as it's saved.
         private int[] _entryOffsets = new int[0]; // Where its compact bytes start.
         private int[] _entryLengths = new int[0];
         private string[] _entryNames = new string[0];
@@ -161,7 +151,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 #if UNITY_EDITOR
         private void OnValidate()
         {
-            maxPlayerDataBytes = Mathf.Clamp(maxPlayerDataBytes, 0, _STORE_LIMIT);
             maxPlayerObjectBytes = Mathf.Clamp(maxPlayerObjectBytes, 0, _STORE_LIMIT);
         }
 #endif
@@ -189,8 +178,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (player.isLocal) _restored = true;
             OnListChanged();
         }
-
-        public override void OnPlayerDataUpdated(VRCPlayerApi player, PlayerData.Info[] infos) => OnListChanged();
 
         public override void OnPlayerLeft(VRCPlayerApi player)
         {
@@ -229,9 +216,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region STORES
 
-        private bool HasPlayerObjects() => hasPlayerObjectStore && maxPlayerObjectBytes > 0;
-
-        private int BudgetBytes_Internal() => maxPlayerDataBytes + (HasPlayerObjects() ? maxPlayerObjectBytes : 0);
+        private int BudgetBytes_Internal() => hasPlayerObjectStore ? maxPlayerObjectBytes : 0;
 
         private TV_RecordingStore FindStore(VRCPlayerApi player)
         {
@@ -241,37 +226,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return null;
         }
 
-        /// <summary>A player's list in one store, or an empty array before it has loaded.</summary>
-        private byte[] StoreData(VRCPlayerApi player, int store)
+        /// <summary>A player's list, or an empty array before it has loaded.</summary>
+        private byte[] StoreData(VRCPlayerApi player)
         {
             if (!Utilities.IsValid(player)) return new byte[0];
-            if (store == 0)
-            {
-                if (PlayerData.TryGetBytes(player, _KEY, out byte[] data) && data != null) return data;
-                return new byte[0];
-            }
-            if (!HasPlayerObjects()) return new byte[0];
             TV_RecordingStore playerStore = FindStore(player);
             if (!playerStore || !playerStore._IsRestored()) return new byte[0];
             return playerStore._GetData();
         }
 
-        private int StoreBudget(int store) => store == 0 ? maxPlayerDataBytes : HasPlayerObjects() ? maxPlayerObjectBytes : 0;
-
-        /// <summary>Writes the local player's list in one store. Player data sends the player's whole player data to everyone.</summary>
-        private bool WriteStore(int store, byte[] data)
+        /// <summary>Writes the local player's list, which sends it to everyone.</summary>
+        private bool WriteStore(byte[] data)
         {
             if (!_restored) return false;
-            if (store == 0)
-            {
-                PlayerData.SetBytes(_KEY, data);
-                return true;
-            }
             TV_RecordingStore playerStore = FindStore(_localPlayer);
             return playerStore && playerStore._Write(data);
         }
 
-        private int UsedBytes_Internal() => StoreData(_localPlayer, 0).Length + StoreData(_localPlayer, 1).Length;
+        private int UsedBytes_Internal() => StoreData(_localPlayer).Length;
 
         #endregion // STORES
 
@@ -412,15 +384,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return list;
         }
 
-        /// <summary>Reads a player's two stores into the list, newest first, peeking at each recording's header.</summary>
+        /// <summary>Reads a player's store into the list, newest first, peeking at each recording's header.</summary>
         private void ReadList(VRCPlayerApi player)
         {
             _listOwnerId = Utilities.IsValid(player) ? player.playerId : -2;
-            _listPlayerData = StoreData(player, 0);
-            _listPlayerObject = StoreData(player, 1);
+            _listData = StoreData(player);
             _entryCount = 0;
-            ReadStore(_listPlayerData, 0);
-            ReadStore(_listPlayerObject, 1);
+            ReadStore(_listData);
 
             // Newest first. They're saved oldest first, so turned around, an insertion sort has little left to do.
             for (int a = 0, b = _entryCount - 1; a < b; a++, b--) SwapEntries(a, b);
@@ -428,7 +398,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 for (int j = i; j > 0 && _entryTicks[j] > _entryTicks[j - 1]; j--) SwapEntries(j, j - 1);
         }
 
-        private void ReadStore(byte[] data, int store)
+        private void ReadStore(byte[] data)
         {
             if (!IsList(data)) return;
             int at = _HEADER;
@@ -450,7 +420,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
                 GrowEntries(_entryCount + 1);
                 int i = _entryCount++;
-                _entryStores[i] = store;
                 _entryOrdinals[i] = ordinal;
                 _entryOffsets[i] = offset;
                 _entryLengths[i] = size - 1 - nameLength - 4;
@@ -465,9 +434,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void GrowEntries(int needed)
         {
-            if (_entryStores.Length >= needed) return;
-            int capacity = Mathf.Max(8, _entryStores.Length * 2);
-            _entryStores = GrowInts(_entryStores, capacity);
+            if (_entryOrdinals.Length >= needed) return;
+            int capacity = Mathf.Max(8, _entryOrdinals.Length * 2);
             _entryOrdinals = GrowInts(_entryOrdinals, capacity);
             _entryOffsets = GrowInts(_entryOffsets, capacity);
             _entryLengths = GrowInts(_entryLengths, capacity);
@@ -497,9 +465,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void SwapEntries(int a, int b)
         {
-            int store = _entryStores[a];
-            _entryStores[a] = _entryStores[b];
-            _entryStores[b] = store;
             int ordinal = _entryOrdinals[a];
             _entryOrdinals[a] = _entryOrdinals[b];
             _entryOrdinals[b] = ordinal;
@@ -533,7 +498,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private byte[] EntryData(int entry)
         {
             var data = new byte[_entryLengths[entry]];
-            Array.Copy(_entryStores[entry] == 0 ? _listPlayerData : _listPlayerObject, _entryOffsets[entry], data, 0, data.Length);
+            Array.Copy(_listData, _entryOffsets[entry], data, 0, data.Length);
             return data;
         }
 
@@ -582,12 +547,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int action = _encodingAction;
             _encodingAction = _ACTION_NONE;
             byte[] data = controls._GetTableEncoded();
-            bool saved = action == _ACTION_OVERWRITE ? Overwrite(_targetStore, _targetOrdinal, _pendingName, data) : SaveRecording_Internal(_pendingName, data);
+            bool saved = action == _ACTION_OVERWRITE ? Overwrite(_targetOrdinal, _pendingName, data) : SaveRecording_Internal(_pendingName, data);
             // A slot only has room for the compact version, so the full one goes to the log.
             if (saved && _savingOwn) controls._OnOwnSaved();
         }
 
-        /// <summary>Adds a named recording to the local player's list: to player data while it fits there, then to the player object.</summary>
+        /// <summary>Adds a named recording to the local player's list, if it fits.</summary>
         private bool SaveRecording_Internal(string name, byte[] data)
         {
             if (data == null || data.Length == 0) return false;
@@ -597,58 +562,47 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return false;
             }
             byte[] entry = Entry(name, data);
-            bool newer = false;
-            for (int store = 0; store < 2; store++)
+            byte[] list = StoreData(_localPlayer);
+            if (IsNewer(list))
             {
-                byte[] list = StoreData(_localPlayer, store);
-                if (IsNewer(list))
-                {
-                    newer = true;
-                    continue;
-                }
-                if (LengthWith(list, entry.Length) > StoreBudget(store)) continue;
-                if (!WriteStore(store, Append(list, entry))) continue;
+                SetStatus("Your recordings were saved by a newer version of this table, so nothing's written over them.");
+                return false;
+            }
+            if (LengthWith(list, entry.Length) <= BudgetBytes_Internal() && WriteStore(Append(list, entry)))
+            {
                 _listOwnerId = -2;
                 RefreshList();
                 SetStatus("Saved \"" + CleanName(name) + "\": " + Kilobytes(data.Length) + ".");
                 return true;
             }
-            if (newer)
-            {
-                SetStatus("Your recordings were saved by a newer version of this table, so nothing's written over them.");
-                return false;
-            }
             SetStatus("Too big to save: " + Kilobytes(data.Length) + ", and the most room left is " + Kilobytes(LargestRoom()) + ". Trim it shorter, or delete a recording.");
             return false;
         }
 
-        /// <summary>The biggest recording one of the local player's stores still has room for.</summary>
+        /// <summary>The biggest recording the local player's store still has room for.</summary>
         private int LargestRoom()
         {
-            int room = 0;
-            for (int store = 0; store < 2; store++)
-                if (!IsNewer(StoreData(_localPlayer, store))) room = Mathf.Max(room, StoreBudget(store) - LengthWith(StoreData(_localPlayer, store), 1 + _MAX_NAME + 4));
-            return Mathf.Max(0, room);
+            byte[] list = StoreData(_localPlayer);
+            return IsNewer(list) ? 0 : Mathf.Max(0, BudgetBytes_Internal() - LengthWith(list, 1 + _MAX_NAME + 4));
         }
 
-        /// <summary>Writes a recording over one of the local player's, keeping its place in its store.</summary>
-        private bool Overwrite(int store, int ordinal, string name, byte[] data)
+        /// <summary>Writes a recording over one of the local player's, keeping its place in the list.</summary>
+        private bool Overwrite(int ordinal, string name, byte[] data)
         {
-            if (store < 0 || data == null || data.Length == 0) return false;
-            byte[] list = StoreData(_localPlayer, store);
+            if (ordinal < 0 || data == null || data.Length == 0) return false;
+            byte[] list = StoreData(_localPlayer);
             if (EntryAt(list, ordinal) < 0)
             {
                 SetStatus("The recording to save over is gone.");
                 return false;
             }
             byte[] replaced = Swap(list, ordinal, Entry(name, data));
-            if (replaced.Length > StoreBudget(store))
+            if (replaced.Length > BudgetBytes_Internal())
             {
                 SetStatus("Too big to save over it: " + Kilobytes(data.Length) + ". Trim it shorter.");
                 return false;
             }
-            if (!WriteStore(store, replaced)) return false;
-            _loadedStore = store;
+            if (!WriteStore(replaced)) return false;
             _loadedOrdinal = ordinal;
             _loadedName = CleanName(name);
             _listOwnerId = -2;
@@ -662,17 +616,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             ListFor(_localPlayer);
             if (index < 0 || index >= _entryCount) return false;
-            int store = _entryStores[index];
             int ordinal = _entryOrdinals[index];
             string name = _entryNames[index];
-            if (!WriteStore(store, Swap(StoreData(_localPlayer, store), ordinal, new byte[0]))) return false;
+            if (!WriteStore(Swap(StoreData(_localPlayer), ordinal, new byte[0]))) return false;
 
-            // Later ones in that store moved up one.
-            if (_loadedStore == store)
-            {
-                if (_loadedOrdinal == ordinal) _loadedStore = -1;
-                else if (_loadedOrdinal > ordinal) _loadedOrdinal--;
-            }
+            // Later ones moved up one.
+            if (_loadedOrdinal == ordinal) _loadedOrdinal = -1;
+            else if (_loadedOrdinal > ordinal) _loadedOrdinal--;
             _selected = -1;
             _listOwnerId = -2;
             RefreshList();
@@ -697,7 +647,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (index < 0 || index >= _entryCount || reader.IsDecoding) return false;
             _loadingData = EntryData(index);
             _loadingOwn = owner.isLocal;
-            _loadingStore = _entryStores[index];
             _loadingOrdinal = _entryOrdinals[index];
             _loadingName = _entryNames[index];
             SetStatus("Loading \"" + _loadingName + "\"…");
@@ -715,8 +664,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 RefreshList();
                 return;
             }
-            _loadedStore = _loadingOwn ? _loadingStore : -1;
-            _loadedOrdinal = _loadingOrdinal;
+            _loadedOrdinal = _loadingOwn ? _loadingOrdinal : -1;
             _loadedName = _loadingName;
             controls._OpenDecodedPreview(reader, _loadingData);
             SetStatus("");
@@ -724,7 +672,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>Whether the preview shows one of the local player's own recordings, loaded from here, so Save can write over it.</summary>
-        private bool CanOverwrite() => _restored && _loadedStore >= 0 && controls._IsPreviewingFrom(reader);
+        private bool CanOverwrite() => _restored && _loadedOrdinal >= 0 && controls._IsPreviewingFrom(reader);
 
         /// <summary>A name for a new recording: the loaded one's, or one made from the date.</summary>
         private string SuggestedName()
@@ -752,7 +700,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return;
             }
             _pendingName = _loadedName;
-            _targetStore = _loadedStore;
             _targetOrdinal = _loadedOrdinal;
             EncodeTable(_ACTION_OVERWRITE);
         }
@@ -790,7 +737,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 EncodeTable(_ACTION_SAVE);
                 return;
             }
-            _targetStore = _entryStores[existing];
             _targetOrdinal = _entryOrdinals[existing];
             Ask(_ACTION_OVERWRITE, "You already have a recording called \"" + _entryNames[existing] + "\" (" + Describe(existing) + "). Replace it? The old one can't be brought back.", "Replace");
         }
