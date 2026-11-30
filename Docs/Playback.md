@@ -315,7 +315,7 @@ Each vehicle's health and how full its tank is, in whole percent, on every frame
 
 - **Size:** the harness's 10-minute dogfight of 4 jets, with each tank burned in about 6 minutes at a rate that changes, refuelled when empty, and a hit every 40 s or so, goes from 9,017 to 9,246 bytes.
 - **Tacview** gets `Health`, and `FuelWeight` for a vehicle with **Full Fuel Kilograms** set, since ACMI has no fuel fraction.
-- **The table doesn't show them.** They're there for a world's own display to read.
+- **The table's labels** show the fuel, as `_fuels` at the frame before the clock, in pounds or percent. Health is there for a world's own display to read.
 - **Tested headless:** health within half a percent and fuel as the rule above says, unknown where they were, in both coders, sliced, and trimmed after decoding. The C# and Udon readers read each other's files the same. A version 4 recording loads without them, and trims into a version 5 one.
 
 ### Layout, version 8
