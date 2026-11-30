@@ -129,6 +129,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _loadedOrdinal = -1;
         private string _loadedName = "";
         private string _status = "";
+        private bool _savingOwn; // What's being saved is the local player's own new recording.
         private string _detailsHead = ""; // What the list already knows about the selected recording.
         private bool _detailsWanted; // The selection changed while the details reader was busy.
 
@@ -567,6 +568,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (!_restored || _encodingAction != _ACTION_NONE || !controls._CanEncodeTable()) return false;
             _encodingAction = action;
+            _savingOwn = controls._IsPreviewingOwn();
             SetStatus("Getting the recording ready to save…");
             if (controls._StartTableEncode(this, nameof(_OnTableEncoded))) return true;
             _encodingAction = _ACTION_NONE;
@@ -580,8 +582,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int action = _encodingAction;
             _encodingAction = _ACTION_NONE;
             byte[] data = controls._GetTableEncoded();
-            if (action == _ACTION_OVERWRITE) Overwrite(_targetStore, _targetOrdinal, _pendingName, data);
-            else SaveRecording_Internal(_pendingName, data);
+            bool saved = action == _ACTION_OVERWRITE ? Overwrite(_targetStore, _targetOrdinal, _pendingName, data) : SaveRecording_Internal(_pendingName, data);
+            // A slot only has room for the compact version, so the full one goes to the log.
+            if (saved && _savingOwn) controls._OnOwnSaved();
         }
 
         /// <summary>Adds a named recording to the local player's list: to player data while it fits there, then to the player object.</summary>
@@ -629,28 +632,29 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>Writes a recording over one of the local player's, keeping its place in its store.</summary>
-        private void Overwrite(int store, int ordinal, string name, byte[] data)
+        private bool Overwrite(int store, int ordinal, string name, byte[] data)
         {
-            if (store < 0 || data == null || data.Length == 0) return;
+            if (store < 0 || data == null || data.Length == 0) return false;
             byte[] list = StoreData(_localPlayer, store);
             if (EntryAt(list, ordinal) < 0)
             {
                 SetStatus("The recording to save over is gone.");
-                return;
+                return false;
             }
             byte[] replaced = Swap(list, ordinal, Entry(name, data));
             if (replaced.Length > StoreBudget(store))
             {
                 SetStatus("Too big to save over it: " + Kilobytes(data.Length) + ". Trim it shorter.");
-                return;
+                return false;
             }
-            if (!WriteStore(store, replaced)) return;
+            if (!WriteStore(store, replaced)) return false;
             _loadedStore = store;
             _loadedOrdinal = ordinal;
             _loadedName = CleanName(name);
             _listOwnerId = -2;
             RefreshList();
             SetStatus("Saved \"" + CleanName(name) + "\": " + Kilobytes(data.Length) + ".");
+            return true;
         }
 
         /// <summary>Deletes one of the local player's recordings, by its place in their list, newest first.</summary>

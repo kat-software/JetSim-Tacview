@@ -62,6 +62,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("Zooms the table, just for you, from 0 for the whole map to 1. Point its On Value Changed at _OnZoomChanged.")]
         [SerializeField] private Slider zoomSlider;
         [SerializeField] private TextMeshProUGUI zoomText;
+        [Tooltip("Says whether the zoomed in view follows the aircraft's height, such as the text of a button whose On Click is _ToggleFollowHeight.")]
+        [SerializeField] private TextMeshProUGUI followHeightText;
         [Tooltip("Greyed out for players who can't use the controls while they're locked.")]
         [SerializeField] private Selectable[] lockedSelectables = new Selectable[0];
         [Tooltip("Shown while locked.")]
@@ -80,6 +82,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private Slider trimEndSlider;
         [Tooltip("Shown only while previewing, such as the parent of the trim sliders.")]
         [SerializeField] private GameObject trimHandles;
+        [Tooltip("The kept part on the trim bar. Stretched between the handles.")]
+        [SerializeField] private RectTransform trimKept;
+        [Tooltip("Darken the timeline and the trim bar before the kept part. Stretched from their left edge.")]
+        [SerializeField] private RectTransform[] trimShadesBefore = new RectTransform[0];
+        [Tooltip("Darken the timeline and the trim bar after the kept part. Stretched to their right edge.")]
+        [SerializeField] private RectTransform[] trimShadesAfter = new RectTransform[0];
         [Tooltip("How long the kept part is.")]
         [SerializeField] private TextMeshProUGUI trimText;
 
@@ -128,6 +136,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private UdonSharpBehaviour _tableListener;
         private string _tableEvent;
         private byte[] _tableEncoded = new byte[0];
+        private float _encodedStart; // The part of the preview that was encoded.
+        private float _encodedEnd;
         private string _status = "";
         private const float _PROGRESS_INTERVAL = 0.1f;
         private const float _KILL_LEAD = 2f; // Seconds before a kill that jumping to it lands, to see it coming.
@@ -176,6 +186,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 RequestSerialization();
             }
             if (!_IsNear()) Sleep();
+            UpdateFollowHeightUI();
             ApplyState();
         }
 
@@ -432,6 +443,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (recorder_Singleton.ExportCompact(_tableEncoded, id)) StartProgress();
         }
 
+        /// <summary>Whether the preview shows the local player's own new recording.</summary>
+        /// <remarks>Called by TV_SavedRecordings.</remarks>
+        internal bool _IsPreviewingOwn() => _previewing && !_previewSaved;
+
+        /// <summary>The preview was saved to a slot: exports the same part of it at full quality. It's under way already if it was exported right before.</summary>
+        /// <remarks>Called by TV_SavedRecordings.</remarks>
+        internal void _OnOwnSaved()
+        {
+            recorder_Singleton._MarkSaved();
+            if (recorder_Singleton.ExportLastRecording(_encodedStart, _encodedEnd)) StartProgress();
+        }
+
         private bool CanExport() => !recorder_Singleton.IsExporting && !_tableEncoding && _CanEncodeTable();
 
         /// <summary>Puts a decoded saved recording on the table, just for the local player, paused at the start.</summary>
@@ -481,6 +504,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 : compactWriter_Singleton.StartEncode(player.TrimStart, player.TrimEnd, this, nameof(_OnTableEncoded));
             if (!started) return false;
             _tableEncoding = true;
+            _encodedStart = player.TrimStart;
+            _encodedEnd = player.TrimEnd;
             _tableListener = listener;
             _tableEvent = doneEvent;
             StartProgress();
@@ -830,7 +855,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             float duration = player.IsLoaded ? player.Duration : 0f;
             float time = player.IsLoaded ? player.CurrentTime : 0f;
-            if (timeText) timeText.text = FormatTime(time) + " / " + FormatTime(duration);
+            if (timeText) timeText.text = TV_Utils.FormatTime(time) + " / " + TV_Utils.FormatTime(duration);
             if (speedText) speedText.text = (_previewing ? player.Speed : _syncedSpeed).ToString("0.##") + "×";
         }
 
@@ -866,18 +891,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void UpdateTrimUI()
         {
             if (trimHandles) trimHandles.SetActive(_previewing);
+            float duration = _previewing ? player.Duration : 0f;
+            float start = duration > 0f ? player.TrimStart / duration : 0f;
+            float end = duration > 0f ? player.TrimEnd / duration : 1f;
+            foreach (RectTransform shade in trimShadesBefore) shade.anchorMax = new Vector2(start, 1f);
+            foreach (RectTransform shade in trimShadesAfter) shade.anchorMin = new Vector2(end, 0f);
             if (!_previewing) return;
 
-            float duration = player.Duration;
-            if (trimStartSlider) trimStartSlider.SetValueWithoutNotify(duration > 0f ? player.TrimStart / duration : 0f);
-            if (trimEndSlider) trimEndSlider.SetValueWithoutNotify(duration > 0f ? player.TrimEnd / duration : 1f);
-            if (trimText) trimText.text = "Keeping " + FormatTime(player.TrimEnd - player.TrimStart);
-        }
-
-        private static string FormatTime(float seconds)
-        {
-            int whole = Mathf.FloorToInt(seconds);
-            return (whole / 60) + ":" + (whole % 60).ToString("00");
+            if (trimStartSlider) trimStartSlider.SetValueWithoutNotify(start);
+            if (trimEndSlider) trimEndSlider.SetValueWithoutNotify(end);
+            if (trimKept)
+            {
+                trimKept.anchorMin = new Vector2(start, 0f);
+                trimKept.anchorMax = new Vector2(end, 1f);
+            }
+            if (trimText) trimText.text = "Keeping " + TV_Utils.FormatTime(player.TrimStart) + " to " + TV_Utils.FormatTime(player.TrimEnd) + " (" + TV_Utils.FormatTime(player.TrimEnd - player.TrimStart) + ")";
         }
 
         #endregion // UI
@@ -904,6 +932,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // Each step along the slider zooms by the same factor.
             player.SetZoom(Mathf.Pow(TV_Player._MAX_ZOOM, zoomSlider.value));
             if (zoomText) zoomText.text = player.Zoom.ToString("0.#") + "×";
+        }
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _ToggleFollowHeight()
+        {
+            player.SetFollowHeight(!player.FollowsHeight);
+            UpdateFollowHeightUI();
+        }
+
+        private void UpdateFollowHeightUI()
+        {
+            if (followHeightText) followHeightText.text = player.FollowsHeight ? "Following Height" : "Follow Height";
         }
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>

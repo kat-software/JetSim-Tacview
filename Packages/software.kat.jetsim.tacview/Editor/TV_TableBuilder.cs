@@ -71,11 +71,13 @@ namespace KatSoftware.JetSim.Tacview.Editor
             tableObject.transform.localPosition = new Vector3(0f, 0.9f, 0f);
             var table = Add<TV_Table>(tableObject);
             GameObject surface = Primitive("Surface", "Cube.fbx", tableObject.transform, MakeMaterial("TV_Table", "Standard", new Color(0.18f, 0.2f, 0.22f, 1f)));
-            surface.transform.localPosition = new Vector3(0f, -0.02f, 0f);
+            surface.transform.localPosition = new Vector3(0f, -0.022f, 0f); // Under the terrain.
             surface.transform.localScale = new Vector3(1.6f, 0.04f, 1.6f);
             surface.AddComponent<BoxCollider>();
             GameObject map = Make("Map", tableObject.transform);
-            Set(table, ("mapRoot", map.transform), ("scale", 12500f), ("mapHalfSize", new Vector2(10000f, 10000f)));
+            GameObject mapContent = Make("Map Content", map.transform);
+            mapContent.transform.localScale = Vector3.one / 12500f;
+            Set(table, ("mapRoot", map.transform), ("mapContent", mapContent.transform), ("scale", 12500f), ("mapHalfSize", new Vector2(10000f, 10000f)));
 
             // The player, with the things it copies for each vehicle, missile, explosion and tracer system.
             GameObject playerObject = Make("Player", root.transform);
@@ -87,17 +89,15 @@ namespace KatSoftware.JetSim.Tacview.Editor
             modelMaterial.renderQueue = 2999;
             Material explosionMaterial = MakeMaterial("TV_Explosion", "KatSoftware/JetSim/Tacview/Fade", new Color(1f, 0.55f, 0.1f, 1f));
             explosionMaterial.enableInstancing = true;
-            GameObject fallback = Template(Primitive("Fallback Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.024f, 0.004f, 0.03f));
-            GameObject missile = Template(Primitive("Missile Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.003f, 0.003f, 0.012f));
-            GameObject bomb = Template(Primitive("Bomb Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.004f, 0.004f, 0.008f));
+            GameObject fallback = Template(Primitive("Fallback Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(12f, 2f, 15f));
+            GameObject missile = Template(Primitive("Missile Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.5f, 0.5f, 3.7f));
+            GameObject bomb = Template(Primitive("Bomb Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.5f, 0.5f, 2.2f));
             GameObject explosion = Template(Primitive("Explosion", "Sphere.fbx", templates.transform,
                 explosionMaterial), Vector3.one);
-            GameObject label = Make("Label", templates.transform);
-            var labelText = label.AddComponent<TextMeshPro>();
-            labelText.fontSize = 0.12f;
-            labelText.alignment = TextAlignmentOptions.Center;
-            labelText.rectTransform.sizeDelta = new Vector2(0.2f, 0.04f);
-            label.SetActive(false);
+            GameObject label = MakeLabel(templates.transform);
+            GameObject ribbon = MakeRibbon(templates.transform);
+            ParticleSystem flares = MakeDecoys("Flares", templates.transform, 0.006f, new Color(1f, 0.7f, 0.25f, 1f));
+            ParticleSystem chaff = MakeDecoys("Chaff", templates.transform, 0.004f, new Color(0.85f, 0.9f, 1f, 0.8f));
             ParticleSystem tracers = Tracers(templates.transform);
             GameObject feed = Make("Kill Feed", root.transform);
             feed.transform.localPosition = new Vector3(0f, 1.35f, 0.85f);
@@ -106,7 +106,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             feedText.alignment = TextAlignmentOptions.Bottom;
             feedText.rectTransform.sizeDelta = new Vector2(1.6f, 0.4f);
             Set(player, ("table", table), ("fallbackModel", fallback), ("labelPrefab", label), ("labelHeight", 0.015f), ("explosionPrefab", explosion),
-                ("tracerPrefab", tracers), ("missileModel", missile), ("bombModel", bomb), ("killFeedText", feedText));
+                ("tracerPrefab", tracers), ("missileModel", missile), ("bombModel", bomb), ("ribbonPrefab", ribbon), ("flarePrefab", flares), ("chaffPrefab", chaff), ("killFeedText", feedText));
 
             // Encoding, sharing, saving and loading.
             GameObject writerObject = Make("Compact Writer", root.transform);
@@ -172,16 +172,25 @@ namespace KatSoftware.JetSim.Tacview.Editor
             _locked.Add(timeline);
             var marks = (RectTransform)Make("Marks", timeline.transform, typeof(RectTransform)).transform;
             Stretch(marks);
+            RectTransform timelineBefore = Shade(marks, "Cut Before");
+            RectTransform timelineAfter = Shade(marks, "Cut After");
             GameObject killMark = Mark(marks, "Kill Mark", new Color(0.95f, 0.25f, 0.2f, 1f));
             GameObject takeOffMark = Mark(marks, "Take-off Mark", new Color(0.3f, 0.8f, 0.4f, 1f));
             GameObject landingMark = Mark(marks, "Landing Mark", new Color(0.3f, 0.6f, 0.95f, 1f));
 
             var trimHandles = Make("Trim", c, typeof(RectTransform));
             Stretch((RectTransform)trimHandles.transform);
-            Slider trimStart = MakeSlider(trimHandles.transform, "Trim Start", 20f, 112f, 740f, 22f, playback, "_OnTrimChanged", true);
-            Slider trimEnd = MakeSlider(trimHandles.transform, "Trim End", 20f, 140f, 740f, 22f, playback, "_OnTrimChanged", true);
-            trimEnd.SetValueWithoutNotify(1f);
-            TextMeshProUGUI trimText = MakeText(trimHandles.transform, "Trim Text", "", 20f, 166f, 740f, 30f, 22f);
+            // One bar with two sliders on it, each only taking its own handle.
+            Image trimBar = MakeImage(trimHandles.transform, "Trim Bar", 20f, 104f, 740f, 34f, new Color(0.18f, 0.2f, 0.22f, 1f));
+            trimBar.raycastTarget = false;
+            Image kept = MakeImage(trimBar.transform, "Kept", 0f, 0f, 0f, 0f, new Color(0.95f, 0.72f, 0.2f, 0.55f));
+            Stretch(kept.rectTransform);
+            kept.raycastTarget = false;
+            RectTransform barBefore = Shade(trimBar.rectTransform, "Cut Before");
+            RectTransform barAfter = Shade(trimBar.rectTransform, "Cut After");
+            Slider trimStart = TrimSlider(trimBar.transform, "Trim Start", playback, true);
+            Slider trimEnd = TrimSlider(trimBar.transform, "Trim End", playback, false);
+            TextMeshProUGUI trimText = MakeText(trimHandles.transform, "Trim Text", "", 20f, 144f, 740f, 30f, 22f);
 
             string[] firstRow = { "Restart", "Play / Pause", "Slower", "Faster", "Previous Kill", "Next Kill" };
             string[] firstEvents = { "_Restart", "_TogglePlay", "_Slower", "_Faster", "_PreviousKill", "_NextKill" };
@@ -202,14 +211,20 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Slider progressBar = MakeSlider(progress.transform, "Progress Bar", 20f, 434f, 740f, 22f, null, null, false);
 
             MakeText(c, "Zoom Label", "Zoom", 20f, 480f, 90f, 40f, 26f);
-            Slider zoom = MakeSlider(c, "Zoom", 110f, 485f, 550f, 30f, playback, "_OnZoomChanged", true);
-            TextMeshProUGUI zoomText = MakeText(c, "Zoom Text", "1×", 680f, 480f, 80f, 40f, 26f);
+            Slider zoom = MakeSlider(c, "Zoom", 110f, 485f, 370f, 30f, playback, "_OnZoomChanged", true);
+            TextMeshProUGUI zoomText = MakeText(c, "Zoom Text", "1×", 495f, 480f, 80f, 40f, 26f);
+            Button followHeight = MakeButton(c, "Follow Height", 570f, 476f, 190f, 48f, playback, "_ToggleFollowHeight");
 
-            Set(controls, ("timeline", timeline), ("timeText", time), ("speedText", speed), ("zoomSlider", zoom), ("zoomText", zoomText), ("lockedIndicator", lockedText), ("unlockedIndicator", unlockedText),
+            Set(controls, ("timeline", timeline), ("timeText", time), ("speedText", speed), ("zoomSlider", zoom), ("zoomText", zoomText), ("followHeightText", followHeight.GetComponentInChildren<TextMeshProUGUI>()), ("lockedIndicator", lockedText), ("unlockedIndicator", unlockedText),
                 ("previewIndicator", previewText), ("previewButton", preview), ("trimStartSlider", trimStart), ("trimEndSlider", trimEnd),
-                ("trimHandles", trimHandles), ("trimText", trimText), ("playForEveryoneButton", playForEveryone), ("statusText", status),
+                ("trimHandles", trimHandles), ("trimKept", kept.rectTransform), ("trimText", trimText), ("playForEveryoneButton", playForEveryone), ("statusText", status),
                 ("marksRoot", marks), ("killMark", killMark), ("takeOffMark", takeOffMark), ("landingMark", landingMark), ("exportButton", export),
                 ("progressBar", progressBar), ("progressRoot", progress), ("progressText", progressText));
+
+            SetArray(controls, "trimShadesBefore", new List<RectTransform> { timelineBefore, barBefore });
+            SetArray(controls, "trimShadesAfter", new List<RectTransform> { timelineAfter, barAfter });
+
+            BuildRecordingPanel(Make("Recording", c, typeof(RectTransform)), 20f, 534f);
 
             // Saved recordings: whose, a scrolling list of them beside the selected one's details, and what to do with it.
             UdonBehaviour saving = Udon(saved);
@@ -245,6 +260,85 @@ namespace KatSoftware.JetSim.Tacview.Editor
 
             foreach (Transform t in canvasObject.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = _UI_LAYER;
             return canvasObject;
+        }
+
+        public const float _PANEL_WIDTH = 740f;
+        public const float _PANEL_HEIGHT = 150f;
+
+        /// <summary>Starts and stops recordings, with how long it's been going. Its warning covers it while it asks.</summary>
+        public static TV_RecordingPanel BuildRecordingPanel(GameObject go, float x, float y)
+        {
+            Place((RectTransform)go.transform, x, y, _PANEL_WIDTH, _PANEL_HEIGHT);
+            var panel = Add<TV_RecordingPanel>(go);
+            UdonBehaviour udon = Udon(panel);
+            Transform p = go.transform;
+            MakeImage(p, "Background", 0f, 0f, _PANEL_WIDTH, _PANEL_HEIGHT, new Color(0.11f, 0.12f, 0.14f, 1f)).raycastTarget = false;
+            Image light = MakeImage(p, "Recording Light", 16f, 18f, 22f, 22f, new Color(0.95f, 0.2f, 0.15f, 1f));
+            light.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
+            light.raycastTarget = false;
+            TextMeshProUGUI state = MakeText(p, "State", "Ready to record", 48f, 8f, 360f, 42f, 28f);
+            TextMeshProUGUI time = MakeText(p, "Time", "0:00 / 30:00", 410f, 8f, 316f, 42f, 34f);
+            time.alignment = TextAlignmentOptions.MidlineRight;
+            Slider bar = MakeSlider(p, "Time Bar", 14f, 56f, _PANEL_WIDTH - 28f, 14f, null, null, false);
+            bar.fillRect.GetComponent<Image>().color = new Color(0.95f, 0.2f, 0.15f, 1f);
+            TextMeshProUGUI last = MakeText(p, "Last Recording", "", 16f, 80f, 380f, 60f, 22f);
+            last.enableWordWrapping = true;
+            Button record = MakeButton(p, "Record", 410f, 82f, 150f, 56f, udon, "_Record");
+            record.GetComponent<Image>().color = new Color(0.55f, 0.16f, 0.14f, 1f);
+            Button stop = MakeButton(p, "Stop", 576f, 82f, 150f, 56f, udon, "_Stop");
+
+            Image warning = MakeImage(p, "Warning", 0f, 0f, _PANEL_WIDTH, _PANEL_HEIGHT, new Color(0.2f, 0.12f, 0.06f, 1f)); // Blocks clicks behind it.
+            TextMeshProUGUI warningText = MakeText(warning.transform, "Warning Text", "", 16f, 6f, _PANEL_WIDTH - 32f, 72f, 24f);
+            warningText.alignment = TextAlignmentOptions.Center;
+            warningText.enableWordWrapping = true;
+            MakeButton(warning.transform, "Cancel", 150f, 82f, 210f, 56f, udon, "_CancelRecord");
+            Button replace = MakeButton(warning.transform, "Record Anyway", 380f, 82f, 210f, 56f, udon, "_ConfirmRecord");
+            replace.GetComponent<Image>().color = new Color(0.55f, 0.2f, 0.18f, 1f);
+            warning.gameObject.SetActive(false);
+
+            Set(panel, ("recordButton", record), ("stopButton", stop), ("stateText", state), ("timeText", time), ("timeBar", bar), ("recordingLight", light.gameObject),
+                ("lastText", last), ("warningRoot", warning.gameObject), ("warningText", warningText));
+            return panel;
+        }
+
+        /// <summary>Covers part of a bar that isn't kept. Starts with no width.</summary>
+        private static RectTransform Shade(RectTransform parent, string name)
+        {
+            Image image = MakeImage(parent, name, 0f, 0f, 0f, 0f, new Color(0f, 0f, 0f, 0.65f));
+            image.raycastTarget = false;
+            bool before = name == "Cut Before";
+            RectTransform rect = image.rectTransform;
+            rect.anchorMin = new Vector2(before ? 0f : 1f, 0f);
+            rect.anchorMax = new Vector2(before ? 0f : 1f, 1f);
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            return rect;
+        }
+
+        /// <summary>A slider that's only a handle, over the whole bar. The start's handle is left of its place and the end's right of it, so both can always be grabbed.</summary>
+        private static Slider TrimSlider(Transform bar, string name, UdonBehaviour target, bool start)
+        {
+            GameObject go = Make(name, bar, typeof(RectTransform), typeof(Slider));
+            Stretch((RectTransform)go.transform);
+            var area = (RectTransform)Make("Handle Slide Area", go.transform, typeof(RectTransform)).transform;
+            Stretch(area);
+            Image handle = MakeImage(area, "Handle", 0f, 0f, 0f, 0f, new Color(1f, 0.82f, 0.35f, 1f));
+            handle.rectTransform.anchorMin = new Vector2(0f, 0f);
+            handle.rectTransform.anchorMax = new Vector2(0f, 1f);
+            handle.rectTransform.pivot = new Vector2(start ? 1f : 0f, 0.5f);
+            handle.rectTransform.sizeDelta = new Vector2(20f, 6f);
+            handle.rectTransform.anchoredPosition = Vector2.zero;
+            MakeText(handle.transform, "Grip", start ? "[" : "]", 0f, 0f, 20f, 34f, 26f).color = Color.black;
+            var grip = handle.GetComponentInChildren<TextMeshProUGUI>();
+            Stretch(grip.rectTransform);
+            grip.alignment = TextAlignmentOptions.Center;
+
+            var slider = go.GetComponent<Slider>();
+            slider.handleRect = handle.rectTransform;
+            slider.targetGraphic = handle;
+            slider.SetValueWithoutNotify(start ? 0f : 1f);
+            UnityEventTools.AddStringPersistentListener(slider.onValueChanged, target.SendCustomEvent, "_OnTrimChanged");
+            return slider;
         }
 
         /// <summary>A scroll view with a vertical scrollbar. Returns its content, which grows with its rows.</summary>
@@ -565,7 +659,89 @@ namespace KatSoftware.JetSim.Tacview.Editor
             emission.enabled = false;
             ParticleSystem.ShapeModule shape = system.shape;
             shape.enabled = false;
-            go.GetComponent<ParticleSystemRenderer>().sharedMaterial = MakeMaterial("TV_Tracer", "Sprites/Default", Color.white);
+            Stretched(go.GetComponent<ParticleSystemRenderer>());
+            go.SetActive(false);
+            return system;
+        }
+
+        /// <summary>Ten times as long as they're wide, like SaccFlight's tracers.</summary>
+        public static void Stretched(ParticleSystemRenderer renderer)
+        {
+            renderer.sharedMaterial = MakeMaterial("TV_Tracer", "Sprites/Default", Color.white);
+            renderer.renderMode = ParticleSystemRenderMode.Stretch;
+            renderer.lengthScale = 10f;
+            renderer.velocityScale = 0f;
+            renderer.cameraVelocityScale = 0f;
+        }
+
+        /// <summary>A panel with six lines of text in front of it, both from the label's place up.</summary>
+        public static GameObject MakeLabel(Transform parent)
+        {
+            const float width = 0.1f;
+            const float height = 0.07f;
+            GameObject label = Make("Label", parent);
+            GameObject panel = Primitive("Panel", "Quad.fbx", label.transform, MakeMaterial("TV_Label", "KatSoftware/JetSim/Tacview/Label", Color.white));
+            panel.GetComponent<MeshRenderer>().sharedMaterial.enableInstancing = true;
+            panel.transform.localPosition = new Vector3(0f, height / 2f, 0.0005f);
+            panel.transform.localScale = new Vector3(width, height, 1f);
+            GameObject textObject = Make("Text", label.transform);
+            var text = textObject.AddComponent<TextMeshPro>();
+            text.fontSize = 0.085f;
+            text.color = Color.black;
+            text.alignment = TextAlignmentOptions.Center;
+            text.enableWordWrapping = false;
+            text.overflowMode = TextOverflowModes.Overflow;
+            text.rectTransform.sizeDelta = new Vector2(width, height);
+            text.transform.localPosition = new Vector3(0f, height / 2f, 0f);
+            textObject.GetComponent<MeshRenderer>().sortingOrder = 1; // After every panel.
+            label.SetActive(false);
+            return label;
+        }
+
+        public static GameObject MakeRibbon(Transform parent)
+        {
+            GameObject go = Make("Trails", parent, typeof(MeshFilter), typeof(MeshRenderer));
+            var renderer = go.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = MakeMaterial("TV_Ribbon", "KatSoftware/JetSim/Tacview/Ribbon", Color.white);
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            go.SetActive(false);
+            return go;
+        }
+
+        /// <summary>Local space, emitting nothing by itself, slowed by the air: the player emits each flare or chaff bundle.</summary>
+        public static ParticleSystem MakeDecoys(string name, Transform parent, float size, Color color)
+        {
+            GameObject go = Make(name, parent, typeof(ParticleSystem));
+            var system = go.GetComponent<ParticleSystem>();
+            system.Stop();
+            ParticleSystem.MainModule main = system.main;
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+            main.playOnAwake = false;
+            main.maxParticles = 500;
+            main.startSize = size;
+            main.startSpeed = 0f;
+            main.startColor = color;
+            ParticleSystem.EmissionModule emission = system.emission;
+            emission.enabled = false;
+            ParticleSystem.ShapeModule shape = system.shape;
+            shape.enabled = false;
+            ParticleSystem.LimitVelocityOverLifetimeModule air = system.limitVelocityOverLifetime;
+            air.enabled = true;
+            air.limit = 1e6f;
+            air.dampen = 0f;
+            air.drag = 1.5f;
+            air.multiplyDragByParticleSize = false;
+            air.multiplyDragByParticleVelocity = false;
+            ParticleSystem.ColorOverLifetimeModule fade = system.colorOverLifetime;
+            fade.enabled = true;
+            var gradient = new Gradient();
+            gradient.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.6f), new GradientAlphaKey(0f, 1f) });
+            fade.color = gradient;
+            Material material = MakeMaterial("TV_Decoy", "Sprites/Default", Color.white);
+            if (!material.mainTexture) material.mainTexture = AssetDatabase.GetBuiltinExtraResource<Texture2D>("Default-Particle.psd");
+            go.GetComponent<ParticleSystemRenderer>().sharedMaterial = material;
             go.SetActive(false);
             return system;
         }
@@ -577,7 +753,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (existing) return existing;
             if (!AssetDatabase.IsValidFolder(_FOLDER + "Materials")) AssetDatabase.CreateFolder(_FOLDER.TrimEnd('/'), "Materials");
-            var material = new Material(Shader.Find(shader)) { color = color };
+            var material = new Material(Shader.Find(shader));
+            if (material.HasProperty("_Color")) material.color = color;
             AssetDatabase.CreateAsset(material, path);
             return material;
         }
