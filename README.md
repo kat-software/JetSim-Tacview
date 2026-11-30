@@ -81,11 +81,38 @@ Drop the `Tacview Table` prefab into the world, next to the `Tacview` prefab. It
 
 * **The map:** set the `TV_Table`'s **World Centre** (its height should be the ground's), **Scale** (world metres per map unit, 12,500 by default, so the 1.6 m table shows 20 km) and **Map Half Size**. The terrain is made from the world's colliders and a picture from above, on build if there's none yet; press **Bake Terrain** on the `TV_Table` after changing the world. Anything else for the map goes under **Table/Map/Map Content** in world coordinates at its real size, with the `KatSoftware/JetSim/Tacview/Map` shader, which cuts it off at the table's edges. Turn off **Bake Terrain** if you bring your own terrain.
 * **The zoom:** the **Zoom** slider goes from the whole map to 100×, only for whoever moves it. The map, the aircraft and everything else get bigger together, and the view follows the middle of the moving aircraft sideways. **Follow Height** keeps the lowest aircraft just over the table too, so the ground sinks under it.
-* **Models:** give each vehicle recorder a **Table Model** at its real size in metres; the table scales it with the map. Vehicles without one use the fallback model under **Player/Templates**, where the label, trail, explosion, tracer, flare, missile and bomb templates are too. At 1× a 15 m aircraft is 1.2 mm on the table, so **Model Scale** on the player can make them bigger than real. Models, trails and label borders have the vehicle recorder's colour.
+* **Models:** give each vehicle recorder a **Table Model** at its real size in metres; the table scales it with the map. Vehicles without one use the fallback model under **Player/Templates**, where the label, line, trail, explosion, tracer, flare, missile and bomb templates are too. At 1× a 15 m aircraft is 1.2 mm on the table, so **Model Scale** on the player can make them bigger than real. Models, trails and label borders have the vehicle recorder's colour.
+* **Preferences:** a window with what each player's own labels and lines show. See below.
 * **The zone:** the table only does anything for players inside its **Zone** trigger, so resize it to where people watch from. Outside it, the UI and replay are off, and a shared recording isn't decoded until they come.
 * **The lock:** add display names to the controls' **Allow List** to let them use the controls while they're locked, besides the instance owner and the master.
 
 The UI is a plain starting point; restyle or replace it, keeping the buttons' events. **KatSoftware/JetSim/Tacview/Rebuild Table Prefab** rebuilds the prefab from code.
+
+### Preferences
+
+**Preferences** opens a list of what the labels and lines show. Each player has their own, saved in their player data and the same on every table in the world. **Declutter Level** sets everything else in the list, and changing anything else makes it Custom:
+
+* **No Labels:** no labels and no lines.
+* **Names Only:** the pilot's name, and no lines.
+* **Default:** the pilot's name, IAS, AoA, G, turn rate and turn radius, with the lift vector and waterline lines.
+* **Custom:** keeps everything as it is.
+
+| Setting | In the label | |
+|---|---|---|
+| Pilot Name | The name, or Unoccupied | |
+| Callsign and Type | Both, on a line | |
+| Speed | IAS, CAS, TAS | Knots. Any of the three. IAS and CAS are the same here, since no aircraft has an instrument error |
+| Mach | Mach | |
+| Vertical Speed | VS | Feet per minute |
+| Angle of Attack | AoA | Degrees |
+| G-Force | G | |
+| Turn Rate | TRT | Degrees per second |
+| Turn Radius | TRD | Feet |
+| Energy | KE, PE, SE | Feet. Kinetic, potential and specific energy, any of the three |
+| Distance to Bandit | DTB | Nautical miles, to the nearest living aircraft of another colour |
+| Lift Vector Line | | Solid red, as in Tacview |
+| 3-9 Line | | Solid, in the aircraft's light colour. Tacview has none; it has this look for its course line |
+| Waterline | | Where the nose points: dashed, in the aircraft's light colour, as Tacview's heading line |
 
 ---
 
@@ -101,12 +128,9 @@ A `TV_SavedRecordings` keeps a named list of each player's saved recordings, so 
 
 Each row shows the name, when it was recorded, how long it is, and its size on the right. Selecting one shows more beside the list: who recorded it, how many aircraft and kills, and every pilot who flew in it.
 
-Each player has 100,000 bytes of player data and another 100,000 of player object data in a world. Recordings share them with everything else the world saves, so set how much they may use. The list can hold as many recordings as fit in the two together:
+Recordings are saved in a player object. Each player has 100,000 bytes of player object data in a world, shared with everything else the world saves there, and **Max Player Object Bytes** is how much of it recordings may use, 50,000 by default. A recording that doesn't fit isn't saved; the status says how big it is and the most room left. The build fails if the budget is over 100,000 bytes, or the store can't persist.
 
-* **Max Player Data Bytes**, 50,000 by default.
-* **Max Player Object Bytes**, 0 by default. To use it, put one `TV_RecordingStore` on an object in your `VRCPlayerObject` prefab, with a `VRCEnablePersistence` on the same object. Each player's copy registers itself once that player's data has loaded.
-
-A save goes to player data while it fits there, then to the player object. One that doesn't fit isn't saved; the status says how big it is and the most room left. The build fails if a budget is over 100,000 bytes, or the store can't persist.
+The `Tacview Player Object` prefab is the store, and building adds it to a scene that has none. To use a player object of your own instead, put one `TV_RecordingStore` on an object in it, with a `VRCEnablePersistence` on the same object. Recordings saved in player data by versions before this aren't read any more.
 
 The UI is optional: a scroll view's content and a row template for the list, a details text with a second `TV_CompactReader` for it, texts for the owner, the storage used and the status, buttons on `_Save`, `_SaveAs`, `_Load`, `_Delete` and `_Copy`, `_PreviousOwner` and `_NextOwner` to pick whose recordings to show, a Save As window with a `TMP_InputField` and buttons on `_SaveAsConfirm` and `_SaveAsCancel`, and a confirmation window with buttons on `_ModalConfirm` and `_ModalCancel`.
 

@@ -17,7 +17,7 @@ This is the plan, not the build. Things to check before building on them are und
 | Export | A button exports the recording on the table to the log for the converter |
 | Saving | A separate flow saves recordings to a list in persistence, in the compact format |
 | Older recordings | Loaded from the saved list or a VRCUrl |
-| Storage | Saved recordings may use up to a set budget across player data and player objects (100,000 bytes each), 50 KB of player data by default |
+| Storage | Saved recordings may use up to a set budget of each player's 100,000 bytes of player object data, 50 KB by default |
 
 ## What we already have
 
@@ -76,7 +76,7 @@ Built (`TV_SharedRecording`, with `TV_RecordingChunk` children and a `TV_Compact
 - **`TV_Player`:** the replay clock and the reading of the recording. One `Update` moves every model, and it turns itself off while paused.
 - **`TV_PlaybackControls`:** play, pause, scrub, speed (0.25× to 8×), and the lock. It syncs the clock state.
 - **Models:** `TV_VehicleRecorder` has a `tableModel` prefab field, filled in by the world creator. A build step on `TV_Player` collects one model per vehicle type, because saved recordings only keep the type names. Types without one get the player's fallback model. Each vehicle slot keeps its model between recordings and replaces it only when the type's model changes.
-- **Labels:** an optional label prefab with a TextMeshPro, shown above each model with the callsign, type, pilot (or Unoccupied), TAS, Mach, vertical speed, angle of attack, G, turn rate, turn radius and specific energy as a height. They're worked out from the frames within a second, as Tacview documents, except TAS and, in your own new recording, G, which are recorded. A label's text is rebuilt once per frame pair, one label a frame. Every label gets the same upright rotation facing away from the viewer's head, so it costs one extern per label. While paused, Update stays on only to turn the labels. VRChat names often use full-width and other uncommon characters, so the label's font needs fallback fonts that cover them.
+- **Labels:** an optional label prefab with a TextMeshPro, shown above each model with a line for each thing the viewer's preferences turn on, under Tacview's names and without units, as Tacview writes them. They're worked out from the frames within a second, as Tacview documents, except TAS and, in your own new recording, G, which are recorded. CAS is worked out from TAS and the standard atmosphere with Tacview's documented formula, and IAS is the same, since nothing says an aircraft's instruments are off. The panel is sized from the number of lines and the longest one's characters, because Udon can't ask a text its size. DTB is to the nearest aircraft of another colour that's present and alive. A label's text is rebuilt once per frame pair, one label a frame. Every label gets the same upright rotation facing away from the viewer's head, so it costs one extern per label. While paused, Update stays on only to turn the labels. VRChat names often use full-width and other uncommon characters, so the label's font needs fallback fonts that cover them.
 
 ## Moving the models
 
@@ -105,6 +105,14 @@ Built (`TV_Player.Tracers.cs`), with a `tracerPrefab` particle system on the pla
 - **The prefab:** simulates in local space, emits nothing by itself, and has room for every bullet in the air at once.
 - **Not yet:** bullets don't stop at hits on the table the way the converter ends them in Tacview, and bullets off the map still show.
 - **Tested headless:** a system per gravity scale, the gravity modifier, positions after a seek (exact), dead bullets cleared, emitting while playing, and the speed following play and pause.
+
+## Preferences and lines
+
+- `TV_Preferences` has a bit per setting in one whole number. A declutter level is a profile that sets all of them; changing one makes the level Custom. A saved level other than Custom loads as what that profile is now, so changing a profile in an update reaches everyone who chose it.
+- **Saving:** one int in player data, `JetSimTacview-Preferences`, with a version and the level, a second after the last change or when the window closes. Nothing is written before the player's data has loaded, and a change made before then wins over what was saved. Every table hears about it through `OnPlayerDataUpdated`, so all of them show the same.
+- **The window** is buttons in a scroll view. The menus open in place, as rows under theirs, since TextMeshPro's multi-select dropdown isn't in the version VRChat's Unity 2022 has.
+- **Lines:** the lift vector solid red, the waterline (where the nose points, Tacview's heading line) dashed in the side's light colour, and the 3-9 line solid in the light colour. Tacview has no 3-9 line. They're one mesh of three quads, a child of each model scaled to keep its length on the table, 6 cm for the lift vector, until 60 m at the map's scale is longer. Nothing moves them in Udon; `TV_Lines.shader` turns each quad towards the viewer, dashes the waterline, cuts them at the table's edges, and leaves out the ones that are off.
+- **Tested headless:** every row, the menus, the profiles, Custom, saving and loading again, and changes reaching the labels and lines. At zooms of 1, 14 and 100 the lines are as long as they should be, along the model's own axes. CAS for an aircraft in a test recording is 354 against 353.6 from the formula Tacview documents.
 
 ## Trails
 
@@ -351,25 +359,22 @@ Saving is its own flow on the table, separate from sharing and exporting. It's f
 
 From [VRChat's persistence docs](https://creators.vrchat.com/worlds/udon/persistence/):
 
-- Each world gets 100 KB of player data and a separate 100 KB of player object data per player, so 200 KB in all. HappyRobot's calculator puts each limit at 100,000 bytes, so the budget checks use that.
-- Player data stores a `byte[]` with `SetBytes`. Player objects persist the synced variables of their persistent behaviours, so recordings there are a synced `byte[]` on a behaviour in the player object. Both can hold recordings. Like every synced array, the player object's starts as an empty array, never null, or it fails to sync. The limit counts VRChat's compressed size, and a save that would go over it fails with a logged error.
-- Player data stores `byte[]` directly with `SetBytes`, so recordings need no base64 there.
-- Keys can never be deleted, so all of a player's recordings go in one key, as a list (see "Built" below).
-- Setting any key sends the player's whole player data to everyone in the instance. Save once when a recording stops, never during it.
-- Player data is readable by everyone in the instance, so a late joiner receives the recorder's saved recordings without a separate download.
+- Each world gets 100 KB of player data and a separate 100 KB of player object data per player, so 200 KB in all. HappyRobot's calculator puts each limit at 100,000 bytes, so the budget check uses that.
+- Player objects persist the synced variables of their persistent behaviours, so recordings are a synced `byte[]` on a behaviour in the player object, and player data only has the preferences. Like every synced array, it starts as an empty array, never null, or it fails to sync. The limit counts VRChat's compressed size, and a save that would go over it fails with a logged error.
+- Setting any player data key sends the player's whole player data to everyone in the instance, which is why recordings aren't there: saving a preference would send them all again. Saving a recording sends the player object's array instead.
+- Player object data is readable by everyone in the instance, so a late joiner receives the recorder's saved recordings without a separate download.
 - Only the local player can write their own data, so whoever recorded the session saves it. It has to be saved before they leave, since `OnPlayerLeft` is too late.
-- `GetPlayerDataStorageUsage` and `OnPlayerDataStorageWarning` show how close a player is to the limit.
+- `GetPlayerObjectStorageUsage` and `OnPlayerObjectStorageWarning` show how close a player is to the limit.
 
 ### Storage budget
 
-Both stores are shared with everything else the world saves, so the world creator sets how much of each recordings may use:
+Player object data is shared with everything else the world saves there, so the world creator sets how much of it recordings may use:
 
-- **`maxPlayerDataBytes`** and **`maxPlayerObjectBytes`** on the component that saves recordings, 50,000 bytes and 0 by default. A build check fails if either is above 100,000 bytes. A world that saves nothing else can give recordings up to 200,000 bytes across the two.
-- Recordings are saved only while the bytes of every saved slot together fit in the budget. The format's size is known before saving, so the check needs no round trip to VRChat.
+- **`maxPlayerObjectBytes`** on the component that saves recordings, 50,000 bytes by default. A build check fails if it's above 100,000 bytes.
+- Recordings are saved only while the whole list fits in the budget. The format's size is known before saving, so the check needs no round trip to VRChat.
 - When a recording doesn't fit, the save panel shows its size and the space left, and offers to trim it or to overwrite older recordings.
-- Overwriting a slot with an empty array frees its space, since keys can't be deleted. Never write null.
 
-At about 27 KB per 10 minutes of 4 jets, 50 KB holds about 18 minutes of flying, and 200,000 bytes about 74 minutes.
+At about 27 KB per 10 minutes of 4 jets, 50 KB holds about 18 minutes of flying, and 100,000 bytes about 37 minutes.
 
 ### Trimming
 
@@ -377,30 +382,31 @@ Players trim a recording in the preview before sharing or saving it, and can tri
 
 - The timeline gets start and end handles. Playback stays inside them, and the save panel shows the trimmed size as the handles move.
 - Encoding a trimmed recording, to share, save or export it, keeps the frames, bullets, hits and events between the handles, and moves their times so the recording starts at 0. The REF start time moves by the same amount, so the Tacview export still has the right time of day.
-- Trimming a saved recording decodes it, trims it and encodes it into the same slot. Frames already dropped stay dropped, so the tolerances don't add up.
+- Trimming a saved recording decodes it, trims it and encodes it into the same place in the list. Frames already dropped stay dropped, so the tolerances don't add up.
 - The encoder starts each vehicle's predictions over at the new start, so it writes the trimmed frames as they are and doesn't need the cut-off part.
 - Each vehicle's state at the new start (pilot, alive or destroyed, present or left) is written as events at time 0, so the trimmed recording still begins in the right state.
-- Players can only trim recordings in their own storage, since only they can write their player data. To trim someone else's, save a copy first.
-- Trimming isn't synced. Others see the trimmed recording once it's shared, or once it's saved, through player data.
+- Players can only trim recordings in their own storage, since only they can write their player object. To trim someone else's, save a copy first.
+- Trimming isn't synced. Others see the trimmed recording once it's shared, or once it's saved, through the player object.
 
 ### Saving someone else's recording
 
 Any player can copy a recording into their own storage:
 
-- Everyone can read everyone's player data, so a copy is the other player's slot bytes written into one of your own slots. Nothing is decoded or re-encoded, so a copy costs exactly what the original does.
+- Everyone can read everyone's player object data, so a copy is the other player's bytes written into your own list. Nothing is decoded or re-encoded, so a copy costs exactly what the original does.
 - A shared recording counts too. Everyone received its bytes, so anyone can save it without the sender.
 - The copy has to fit in your own budget; if it doesn't, the save panel offers to trim it or to overwrite your older recordings, as for your own.
-- It works only while the other player is in the instance, because their player data leaves with them.
+- It works only while the other player is in the instance, because their player object leaves with them.
 - Each saved recording keeps the name of the player who recorded it, so a copy still says whose it was.
 
 ### Built
 
 `TV_SavedRecordings`, with a `TV_CompactReader` on the same object, and a `TV_RecordingStore` in the player object prefab:
 
-- **A named list, not slots:** each store holds one array, since player data keys can't be deleted: `JSTL`, a version byte, then for each recording its name's UTF-8 byte count as 1 byte, the name (at most 32 characters), its length as 4 bytes, and its compact bytes. Player data keeps it under `JetSimTacview-Recordings`; the player object keeps it in the store's one synced array. Version 2's header has who recorded each recording, when, and how long it is, so the list reads each header in place (`PeekAt`) and decodes nothing. The list shows both stores together, newest first.
-- **Damage:** an entry that doesn't fit in its list ends it. The recordings before it still show, and the next save goes over what's after it. A list from a newer version isn't read or written over. At most 200 recordings a store are listed, the newest.
+- **A named list, not slots:** the store holds one array: `JSTL`, a version byte, then for each recording its name's UTF-8 byte count as 1 byte, the name (at most 32 characters), its length as 4 bytes, and its compact bytes. It's the store's one synced array. Version 2's header has who recorded each recording, when, and how long it is, so the list reads each header in place (`PeekAt`) and decodes nothing. The list shows the newest first.
+- **Damage:** an entry that doesn't fit in its list ends it. The recordings before it still show, and the next save goes over what's after it. A list from a newer version isn't read or written over. At most 200 recordings are listed, the newest.
 - **Finding the player object store:** nothing searches the player objects. Every player's copy of the `TV_RecordingStore` keeps the scene copy's VRRefAssist reference to `TV_SavedRecordings`, and registers itself once its owner's data has loaded. A player leaving takes their entry with them. This is how JetSim-FloatingOrigin's player stations reach the manager.
-- **Budget:** `maxPlayerDataBytes` (50,000) and `maxPlayerObjectBytes` (0), each counting that store's array, with 9 bytes of bookkeeping for the first recording and 4 for each after. The UI shows the two together. A save goes to player data while it fits, then to the player object; one that fits in neither isn't written, and the status says how big it is and the most room left.
+- **The prefab:** building adds `Tacview Player Object` to a scene that saves recordings and has no `TV_RecordingStore`, before field automation, which gives the store its reference.
+- **Budget:** `maxPlayerObjectBytes` (50,000), counting the store's array, with 9 bytes of bookkeeping for the first recording and 4 for each after, plus their names. A recording that doesn't fit isn't written, and the status says how big it is and the most room left.
 - **Saving** takes what's on the table, through the controls' table encode, which sharing and exporting use too: your own preview is encoded at its trim; a saved one in the preview is used as it is if it isn't trimmed, or encoded from its reader if it is; the shared recording is used as it was sent.
 - **Loading** a recording, yours or anyone's, decodes it and opens it in the preview. From there it can be trimmed, played for everyone, exported (with `-saved`), or saved again. A new recording doesn't close a saved preview, since it doesn't read the recorder's arrays.
 - **Save and Save As,** like an image editor: Save writes over your recording the preview was loaded from, without asking. Anything else on the table goes to Save As, which asks for a name, suggesting the loaded one's or one made from the date, and asks before replacing a recording of yours with the same name, ignoring case. Copying another player's recording keeps its name, with a number after it if you have one called that.
@@ -408,14 +414,14 @@ Any player can copy a recording into their own storage:
 - **Writing over a recording:** `TV_CompactWriter.StartEncodeDecoded` encodes a decoded recording: each vehicle keeps the frames the reader kept, and the check pass adds only frames the cut moved past the tolerance, near the new ends.
 - **Deleting** asks first too, naming the recording. Without a confirmation window in the scene, deleting and replacing go ahead straight away; without a Save As window, Save As uses a name made from the date.
 - **Copying** adds another player's recording to your list, byte for byte, so it costs what the original does.
-- **Writes:** player data with `SetBytes`; an empty list is an empty array. The player object store waits while the network is clogged before it serializes, and tries again a second after a failed serialization, like the chunks. Nothing is written before the local player's data has loaded.
-- **Build checks:** each budget from 0 to 100,000 bytes, at most one store, in a `VRCPlayerObject` with a `VRCEnablePersistence` on its own object, the controls set, and a store present if there's a player object budget.
-- **Tested headless in ClientSim,** with 30,000 bytes of player data and 25,000 of player object data: the 10-minute recording of 4 jets (20.8 KB) saves to player data byte for byte, a second copy goes to the player object, and a third is refused. The list reads who recorded each and how long it is. Loading, replacing with a trimmed version, deleting, copying, saving the shared recording, and playing an untrimmed saved one for everyone without encoding all work. Trimming the saved one to 1 to 3 minutes gives 3.0 KB; it keeps 355 frames where the recording had 349 in that range, 6 of them new, and stays within 2.12 m of the original, so the error didn't add up. The build refuses a store without persistence, a second store, and a budget over 100,000. In the prefab, through its buttons: Save As with a typed name, the row showing the name and the size on the right, the details with the aircraft and pilots, a taken name asking before replacing (and cancelling), Save writing over the loaded one without asking, and deleting after confirming.
+- **Writes:** an empty list is an empty array. The store waits while the network is clogged before it serializes, and tries again a second after a failed serialization, like the chunks. Nothing is written before the local player's data has loaded.
+- **Build checks:** the budget from 0 to 100,000 bytes, at most one store, in a `VRCPlayerObject` with a `VRCEnablePersistence` on its own object, the controls set, and a store present if there's a budget.
+- **Tested headless in ClientSim,** with a budget that holds two: the 10-minute recording of 4 jets saves byte for byte, a second copy goes after it, and a third is refused. The list reads who recorded each and how long it is. Loading, replacing with a trimmed version, deleting, copying, saving the shared recording, and playing an untrimmed saved one for everyone without encoding all work. Trimming the saved one to 1 to 3 minutes gives 3.0 KB; it keeps 355 frames where the recording had 349 in that range, 6 of them new, and stays within 2.12 m of the original, so the error didn't add up. The build refuses a store without persistence, a second store, and a budget over 100,000. In the prefab, through its buttons: Save As with a typed name, the row showing the name and the size on the right, the details with the aircraft and pilots, a taken name asking before replacing (and cancelling), Save writing over the loaded one without asking, and deleting after confirming.
 
 ### Still to check
 
-- Two real clients: another player's player data and player object slots arriving, copying from them, and a slot leaving with its player.
-- How long a 50 KB player data save takes to reach the others, since setting a key sends the player's whole player data.
+- Two real clients: another player's recordings arriving, copying from them, and their leaving with their player.
+- How long a 50 KB save takes to reach the others.
 - Whether VRChat's compressed size, which the real limit counts, is much below the raw bytes the budget counts. The compact format is close to random bits, so probably not.
 - The save panel doesn't show a trimmed size as the handles move; it shows the size once it's encoded for saving.
 - How the list scrolls with a VR laser and with a mouse.
@@ -451,14 +457,14 @@ A recording hosted somewhere VRChat can load strings from. The converter writes 
 
 ## The prefab
 
-`Tacview Table` holds the table, the player and its templates, the controls, the compact writer, the shared recording with one 200,000-byte chunk, saved recordings with a list of up to 50,000 bytes in player data, and the URL loader, with one world-space canvas wired to them. `TV_TableBuilder` builds it from code in a temporary scene, so the open scene isn't touched; it's built in Unity 2022.3, the oldest version the package supports.
+`Tacview Table` holds the table, the player and its templates, the controls, the compact writer, the shared recording with one 200,000-byte chunk, saved recordings with a list of up to 50,000 bytes, the preferences, and the URL loader, with one world-space canvas wired to them. `TV_TableBuilder` builds it from code in a temporary scene, so the open scene isn't touched; it's built in Unity 2022.3, the oldest version the package supports.
 
 - **Tested headless on Unity 6** with the `Tacview` prefab and three jets, using only the prefab's buttons: preview, play, play for everyone, save, load, export and the slot buttons all work, and the recorder finds the table's writer.
 - **Two real clients:** see Testing.md for the checks that need the VRChat client.
 
 ## To verify before building on it
 
-1. **Persistence:** how long 100 KB of player data or player object data takes to reach the other players (at the measured 8 KB a second, about 12 s), and whether a late joiner gets it before they open the table. ClientSim doesn't sync, so this needs two real clients.
+1. **Persistence:** how long 100 KB of player object data takes to reach the other players (at the measured 8 KB a second, about 12 s), and whether a late joiner gets it before they open the table. ClientSim doesn't sync, so this needs two real clients.
 2. **String loading:** which domains `VRCStringDownloader` allows, how often it can be called, and whether players have to paste URLs into a `VRCUrlInputField`.
 3. **Decoding in Udon:** bit-unpacking is measured (see "Compact format"). A VRCUrl download comes back as bytes, so there's nothing else to decode.
 4. **Real noise:** run the encoder over a real recording to set the drop tolerances.

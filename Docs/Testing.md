@@ -27,7 +27,14 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 13. A loads one of their recordings, trims it, and clicks **Save**. It's written over without asking, smaller, and it plays the same over the part that was kept. **Save As…** with the same name asks first, and **Cancel** leaves it alone.
 14. A selects a recording and clicks **Delete**. The window names it; confirming removes it.
 15. Scroll the list with a VR laser and with a mouse, with more recordings than fit.
-16. If the world has a player object store: save past the player data budget, and check the next one lands there and B sees it.
+16. Build a world with the table and no `Tacview Player Object`. The build adds one, and saving works.
+
+## Preferences
+
+- Open **Preferences** with a VR laser and a mouse, scroll it, and pick each **Declutter Level**. The labels and lines change straight away, only for whoever picked it. Changing one setting makes the level Custom.
+- Rejoin: they're as they were, on every table in the world, and your saved recordings are still there.
+- In VR, in both eyes: the lift vector is solid red, the waterline dashed, and the lines stay on the aircraft while zooming and end at the table's edges.
+- Put a label beside the same moment in Tacview, with IAS recorded or not: the numbers are close.
 
 ## Loading from a URL
 
