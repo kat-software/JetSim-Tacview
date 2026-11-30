@@ -116,13 +116,22 @@ Built (`TV_Player.Tracers.cs`), with a `tracerPrefab` particle system on the pla
 - **The window** is buttons in a scroll view. The menus open in place, as rows under theirs, since TextMeshPro's multi-select dropdown isn't in the version VRChat's Unity 2022 has.
 - **Lines:** the lift vector solid red, the waterline (where the nose points, Tacview's heading line) dashed in the side's light colour, and the 3-9 line solid in the light colour. Tacview has no 3-9 line. They're one mesh of three quads, a child of each model scaled to keep its length on the table, 6 cm for the lift vector, until 60 m at the map's scale is longer. Nothing moves them in Udon; `TV_Lines.shader` turns each quad towards the viewer, dashes the waterline, cuts them at the table's edges, and leaves out the ones that are off.
 - **Tested headless:** every row, the menus, the profiles, Custom, saving and loading again, and changes reaching the labels and lines. At zooms of 1, 14 and 100 the lines are as long as they should be, along the model's own axes. CAS for an aircraft in a test recording is 354 against 353.6 from the formula Tacview documents.
-- **Outlines:** a white line around each aircraft, as Tacview draws around selected objects: about a pixel wide in its pictures, whatever the distance, and only around the outside. `TV_OutlineBaker` makes a mesh per model on build, with the model's parts as one and each vertex's normal averaged over its faces by angle. `TV_Outline.shader` pushes that out along those normals in pixels and draws only its back, before the model, which covers all but the edge. It's a child of the model, so nothing moves it in Udon. It's 1.5 pixels wide at 1440 pixels high and grows with the resolution, but never more than 12% of half the model's length, so a small aircraft keeps its colour. Both follow the viewer's thickness.
-- **Why this way:** measured on a 1,000 triangle model in 40 poses at zooms of 3 to 100, with a 2 pixel line. Pushing out the model's own normals left 25 to 40% of the outline missing, because they split at hard edges, and scaling it from its centre 57 to 61%. Baked normals left 0 to 1.2%. Two kinds that mask the model with a stencil, 8 shifted copies of it and quads on its silhouette's edges, were about as complete for 4 to 9 times the triangles, and stencil bits can clash with other shaders in the world.
+- **Outlines:** a white line around each aircraft, as Tacview draws around selected objects: about a pixel wide in its pictures, whatever the distance, and only around the outside. `TV_OutlineBaker` makes a mesh per model on build: a quad for each edge of the model, with its two faces' normals, then the model as one with smooth normals. `TV_Outline.shader` draws a line along the edges where one face is towards the viewer and the other away, and the model is drawn after it, so only the outer half shows. It's a child of the model, so nothing moves it in Udon. It's 1.5 pixels wide at 1440 pixels high and grows with the resolution, but never more than 12% of half the model's length, so a small aircraft keeps its colour. Both follow the viewer's thickness.
+- **Anti-aliased** as the lines and trails are. Where edges are short, many lines lie over each other, so each is fainter. Against the model's shape grown by the line's width, with 36 samples a pixel, the hull used before to this, for the SF-1 in 24 places at each zoom:
+
+| Zoom | Error, no MSAA | Error, 4x MSAA | Brightness |
+|---|---|---|---|
+| 100 | 41.1% to 21.0% | 24.2% to 10.7% | 84% to 101% |
+| 30 | 38.0% to 22.5% | 20.8% to 13.0% | 88% to 97% |
+| 10 | 38.9% to 25.5% | 18.2% to 15.7% | 94% to 95% |
+| 4 | 86.0% to 60.5% | 28.7% to 32.4% | 100% to 120% |
+
+- **Before:** the hull was the model pushed out along baked smooth normals. It was thinner than it should be between those, and its edge had nothing to fade by. Other ways that were measured: pushing out the model's own normals left 25 to 40% of the outline missing, and scaling it from its centre 57 to 61%. Eight shifted copies with a stencil were as complete, for 9 times the triangles, and stencil bits can clash with other shaders in the world.
 - **Over other aircraft:** a second material, `TV_OutlineDepth.shader`, writes the outline's depth before the models, so a jet further away isn't drawn over the line. It's half the aircraft's length further back than the outline; at the outline's own depth a wing's line would also be drawn over the fuselage behind it. Measured over 27 overlapping pairs: 2.5% of the line missing, where it was all missing without, and 0.05% of a jet's own pixels white, where the true depth gave 5.5%. So aircraft within about half a length of each other may get no line between them, nor do ones that close to the ground. The colour isn't moved back, or parked aircraft's outlines would be under the ground.
 - **Models write depth:** `TV_Fade.shader` is the Lambert lighting written out, since a surface shader that blends never writes depth. Against the surface shader it replaces, on a box under a directional, a pixel and a vertex light, with and without fog and fading, no pixel differed. A jet's parts that were drawn in the wrong order went from 0.70% of its pixels to 0.01%. Labels, tracers and explosions behind a model are hidden by it now. Explosions have **Write depth** off, so they don't hide what's in them.
 - **Drawing order:** the outlines (2994), their depth (2995), the models (2996), the trails (2997) and the lines (2998), then labels, tracers and explosions (3000), so each shows where it's nearer. A trail starts in the middle of its aircraft, so its last 0.3 seconds are drawn 1.3 half widths further back, easing off by 0.8 seconds, and the aircraft covers it. Trails are nearly opaque, so one hides an aircraft behind it. Tested on the table with the SF-1 at 60 m/s: the lift line shows over its jet in all 62 places where it's nearer, where none did before, a trail covers a jet 5 cm below it, and from six sides a jet's own trail covers no more of it than before (3.5% at most, at its edge).
-- **Limits:** a model with an opaque material of its own gets some lines over its own further parts (5.5% of its pixels on the SF-1), since it's drawn before its outline. A dying aircraft's outline is gone a fifth of the way through its fade, since it would show through.
-- **Outlines tested headless:** the package's shader and baker against the prototype, where the line is at its full width: the same gaps at zooms of 100 and 30 (1.2% and 0.2%), and 0.7% at 10, where it's already a little thinner. On the table: each model has its outline, of the model's own size, and the preference turns them off and on.
+- **Limits:** a model with an opaque material of its own gets some lines over its own further parts (9.9% of its pixels on the SF-1), since it's drawn before its outline. A dying aircraft's outline is gone a fifth of the way through its fade, since it would show through.
+- **Outlines tested headless:** each model has its outline, of the model's own size, white appears around the jet with it, and the preferences turn it off and on and change its width.
 
 ## Anti-aliasing
 
@@ -147,17 +156,17 @@ Error is the sum of the differences over the light in the reference, and flicker
 
 ## GPU cost
 
-Timed by RenderDoc, headless on an RTX 3090 with 4x MSAA, with 16 jets using the 1,000 triangle SF-1, all in view at a zoom of 1: 0.43 ms at 2560x1440, and 0.47 ms for a 2064x2272 VR eye. At a zoom of 14 with 3 jets in view it's 0.21 ms.
+Timed by RenderDoc, headless on an RTX 3090 with 4x MSAA, with 16 jets using the 1,000 triangle SF-1, all in view at a zoom of 1: 0.38 ms at 2560x1440, and 0.43 ms for a 2064x2272 VR eye. At a zoom of 14 with 3 jets in view it's 0.21 ms.
 
 | Part | 1440p | VR eye |
 |---|---|---|
-| Terrain, 50,562 triangles | 115 µs | 126 µs |
+| Terrain, 18,050 triangles | 85 µs | 94 µs |
 | Labels, 14 draws | 121 µs | 118 µs |
 | Models and weapons, 9 draws | 56 µs | 58 µs |
 | Table top | 37 µs | 42 µs |
 | UI | 33 µs | 55 µs |
 | Trails | 18 µs | 17 µs |
-| Outlines | 16 µs | 15 µs |
+| Outlines | 23 µs | 23 µs |
 | Lines | 8 µs | 7 µs |
 
 RenderDoc adds a few µs a draw, so parts with many draws cost less than it says. A lower **Terrain Resolution** on the `TV_Table` is fewer triangles.
