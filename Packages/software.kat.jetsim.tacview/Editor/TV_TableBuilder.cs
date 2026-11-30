@@ -869,7 +869,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Material depth = MakeMaterial("TV_OutlineDepth", "KatSoftware/JetSim/Tacview/Outline Depth", Color.white);
             color.enableInstancing = true;
             depth.enableInstancing = true;
-            renderer.sharedMaterials = new[] { color, depth }; // The mesh has one part, so it's drawn with both.
+            renderer.sharedMaterials = new[] { color, depth }; // A part of the mesh each.
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             go.SetActive(false);

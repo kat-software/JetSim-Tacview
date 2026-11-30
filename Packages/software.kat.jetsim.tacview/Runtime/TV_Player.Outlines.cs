@@ -4,9 +4,9 @@ using UnityEngine;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <remarks>
-    /// A white line around each aircraft, as Tacview draws. It's a child of the model with a mesh of its own, made on build
-    /// with smooth normals. Its shader pushes that out and shows only its back, behind the model. A second material writes
-    /// its depth, so it also shows over aircraft further away.
+    /// A white line around each aircraft, as Tacview draws. It's a child of the model with a mesh of its own, made on build:
+    /// the model's edges, which its shader draws where they're the outline, and the model with smooth normals, which a second
+    /// material pushes out to write the line's depth, so it also shows over aircraft further away.
     /// </remarks>
     public partial class TV_Player
     {

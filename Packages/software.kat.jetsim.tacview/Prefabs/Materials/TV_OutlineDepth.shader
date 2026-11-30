@@ -27,6 +27,13 @@ Shader "KatSoftware/JetSim/Tacview/Outline Depth"
 
             float _Back;
 
+            struct v2f
+            {
+                float4 pos : SV_POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
             v2f vert(appdata v)
             {
                 v2f o;

@@ -1,4 +1,5 @@
-// Where an outline's mesh goes, for its colour and its depth.
+// What an outline's colour and depth share. The mesh has two parts: a quad per edge of the model, for the colour, and the
+// model with smooth normals, for the depth.
 #ifndef TV_OUTLINE_INCLUDED
 #define TV_OUTLINE_INCLUDED
 
@@ -14,20 +15,23 @@ struct appdata
 {
     float4 vertex : POSITION;
     float3 normal : NORMAL;
-    float2 uv : TEXCOORD0; // Half the model's longest side.
+    float4 tangent : TANGENT; // An edge's other face's normal, and whether there's one other.
+    float2 uv : TEXCOORD0; // Half the model's longest side, and an edge's side, times 2 at its end.
+    float3 other : TEXCOORD1; // An edge's other end.
     UNITY_VERTEX_INPUT_INSTANCE_ID
-};
-
-struct v2f
-{
-    float4 pos : SV_POSITION;
-    UNITY_VERTEX_INPUT_INSTANCE_ID
-    UNITY_VERTEX_OUTPUT_STEREO
 };
 
 // Half the model's length in the world.
 float HalfLength(appdata v) { return v.uv.x * length(unity_ObjectToWorld._m00_m10_m20); }
 
+// As wide in any resolution, at least a pixel and a half unless it's meant to be less, and never much of a small model.
+float OutlinePixels(appdata v, float w)
+{
+    float pixels = max(_Pixels * _ScreenParams.y / 1440.0, min(_Pixels, 1.5));
+    return min(pixels, _Most * HalfLength(v) / WorldPerPixel(w));
+}
+
+// The smooth model's, that much bigger.
 float4 OutlinePosition(appdata v)
 {
     float4 pos = UnityObjectToClipPos(v.vertex);
@@ -41,11 +45,7 @@ float4 OutlinePosition(appdata v)
     float2 way = (along.xy * pos.w - pos.xy * along.w) * perNdc;
     way /= max(length(way), 1e-6);
 
-    // As wide in any resolution, at least a pixel and a half unless it's meant to be less, and never much of a small model.
-    float pixels = max(_Pixels * _ScreenParams.y / 1440.0, min(_Pixels, 1.5));
-    float halfLength = HalfLength(v) / WorldPerPixel(pos.w);
-    pixels = min(pixels, _Most * halfLength);
-    pos.xy += way * (pixels / perNdc) * pos.w;
+    pos.xy += way * (OutlinePixels(v, pos.w) / perNdc) * pos.w;
     return pos;
 }
 

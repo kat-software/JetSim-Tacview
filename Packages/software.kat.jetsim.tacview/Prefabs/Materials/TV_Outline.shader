@@ -1,5 +1,6 @@
-// A white line around an aircraft, like Tacview's: the back of the model, pushed out a little along its smooth normals. The
-// model is drawn over it, so only what's outside shows. TV_OutlineBaker makes the meshes.
+// A white line around an aircraft, like Tacview's: a soft line along each edge of the model where it turns from facing the
+// viewer to facing away. The model is drawn over it, so only what's outside shows. TV_OutlineBaker makes the meshes, and
+// TV_Pixels.cginc has the anti-aliasing.
 Shader "KatSoftware/JetSim/Tacview/Outline"
 {
     Properties
@@ -12,9 +13,10 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
     SubShader
     {
         Tags { "Queue" = "Transparent-6" "IgnoreProjector" = "True" "RenderType" = "Transparent" "DisableBatching" = "True" }
-        Cull Front
+        Cull Off
         ZWrite Off
         Blend SrcAlpha OneMinusSrcAlpha
+        ColorMask RGB
 
         Pass
         {
@@ -24,6 +26,17 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
             #pragma multi_compile_instancing
             #include "TV_Outline.cginc"
 
+            static const float _SHORT = 1.2; // How many lines over each other are as strong as one.
+
+            struct v2f
+            {
+                float4 pos : SV_POSITION;
+                float3 place : TEXCOORD0; // Pixels along the edge and across it, and 1, times w, so they're straight on the screen.
+                nointerpolation float3 size : TEXCOORD1; // The edge's length, half the line's width, and how strong it is.
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
             v2f vert(appdata v)
             {
                 v2f o;
@@ -31,14 +44,48 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
                 UNITY_INITIALIZE_OUTPUT(v2f, o);
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                o.pos = OutlinePosition(v);
+
+                bool atEnd = abs(v.uv.y) > 1.5;
+                float4 here = UnityObjectToClipPos(v.vertex);
+                float4 there = UnityObjectToClipPos(float4(v.other, 1));
+                float4 start = atEnd ? there : here;
+                float4 end = atEnd ? here : there;
+                // Not where both faces face the same way. An edge with only one face, or with several, is always drawn; what's
+                // inside the model is covered by it.
+                float3 view = mul(unity_WorldToObject, float4(_WorldSpaceCameraPos, 1)).xyz - v.vertex.xyz;
+                bool hidden = v.tangent.w > 0.5 && dot(view, v.normal) * dot(view, v.tangent.xyz) > 0;
+                if (hidden || min(start.w, end.w) < 1e-3)
+                {
+                    o.pos = float4(0, 0, 0, 1);
+                    return o;
+                }
+
+                float2 perNdc = PixelsPerNdc();
+                float2 from = start.xy / start.w * perNdc;
+                float2 along = end.xy / end.w * perNdc - from;
+                float edgeLength = length(along);
+                along = edgeLength > 1e-4 ? along / edgeLength : float2(1, 0);
+                float halfWidth = OutlinePixels(v, 0.5 * (start.w + end.w));
+                float grown = DrawnHalf(halfWidth) + _GROWN;
+                float2 place = float2(atEnd ? edgeLength + grown : -grown, (v.uv.y > 0 ? 1 : -1) * grown);
+                o.pos = float4((from + along * place.x + float2(-along.y, along.x) * place.y) / perNdc * here.w, here.zw);
+                o.place = float3(place, 1) * here.w;
+                // Short edges' lines lie over each other, so each is fainter, or fine details would be too bright.
+                o.size = float3(edgeLength, halfWidth, saturate(_SHORT / (1 + 2 * DrawnHalf(halfWidth) / max(edgeLength, 1e-4))));
                 return o;
             }
 
             fixed4 frag(v2f i) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
-                return UNITY_ACCESS_INSTANCED_PROP(Props, _Color);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                float2 place = i.place.xy / i.place.z;
+                // Round ends, so the lines of two edges meet.
+                float past = max(max(-place.x, place.x - i.size.x), 0);
+                fixed4 c = UNITY_ACCESS_INSTANCED_PROP(Props, _Color);
+                c.a *= Coverage(i.size.y, length(float2(past, place.y))) * i.size.z;
+                clip(c.a - 0.002);
+                return c;
             }
             ENDCG
         }

@@ -20,6 +20,7 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
         Cull Off
         ZWrite Off
         Blend SrcAlpha OneMinusSrcAlpha
+        ColorMask RGB
 
         Pass
         {
