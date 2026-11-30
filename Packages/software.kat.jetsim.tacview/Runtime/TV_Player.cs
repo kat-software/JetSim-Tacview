@@ -269,6 +269,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _colorNames = recorder_Singleton.VehicleColors;
             _speeds = recorder_Singleton.Speeds;
             _verticalGs = recorder_Singleton.VerticalGs;
+            _fuels = recorder_Singleton.Fuels;
+            _fullFuels = recorder_Singleton.VehicleFullFuels;
             _seaLevel = recorder_Singleton.SeaLevel;
             _eventCount = recorder_Singleton.EventCount;
             _eventTimes = recorder_Singleton.EventTimes;
@@ -302,6 +304,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _colorNames = reader.VehicleColors;
             _speeds = reader.Speeds;
             _verticalGs = null;
+            _fuels = reader.Fuels;
+            _fullFuels = reader.VehicleFullFuels;
             _seaLevel = reader.SeaLevel;
             _eventCount = reader.EventCount;
             _eventTimes = reader.EventTimes;

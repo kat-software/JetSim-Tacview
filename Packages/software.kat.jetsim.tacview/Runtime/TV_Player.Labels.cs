@@ -30,13 +30,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _SLOW = 15f; // m/s. Below it, angles mean nothing.
         private const float _STRAIGHT = 0.5f; // Degrees a second. Below it, there's no turn to have a radius.
         private const float _MAX_ACCELERATION = 400f; // m/s². Beyond it, it's a teleport.
-        private const int _ANY_LABEL = (TV_Preferences._BANDIT_DISTANCE << 1) - 1;
+        private const float _POUNDS = 2.204623f; // From kg.
+        private const int _ANY_LABEL = (TV_Preferences._BANDIT_DISTANCE << 1) - 1 | TV_Preferences._FUEL;
         private const int _ANY_DATA = _ANY_LABEL & ~(TV_Preferences._PILOT | TV_Preferences._CALLSIGN);
         private const int _ANY_MOTION = TV_Preferences._VERTICAL_SPEED | TV_Preferences._ANGLE_OF_ATTACK | TV_Preferences._G_FORCE | TV_Preferences._TURN_RATE | TV_Preferences._TURN_RADIUS;
 
         private int _shown = TV_Preferences._DEFAULT; // The viewer's preferences, a bit each.
         private float[] _speeds;
         private float[] _verticalGs; // Null when the recording has none.
+        private float[] _fuels; // Parts of a full tank. NaN where it isn't known, and none at all in older recordings.
+        private float[] _fullFuels; // In kg, 0 where it isn't known.
         private float _seaLevel;
         private int[] _labelPairs = new int[0]; // The frame pair each label's text is for.
         private Transform[] _labelPanels = new Transform[0];
@@ -155,9 +158,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if ((shown & TV_Preferences._KINETIC_ENERGY) != 0) AddLabelLine("KE " + (kinetic * _FEET).ToString("0"));
             if ((shown & TV_Preferences._POTENTIAL_ENERGY) != 0) AddLabelLine("PE " + (altitude * _FEET).ToString("0"));
             if ((shown & TV_Preferences._SPECIFIC_ENERGY) != 0) AddLabelLine("SE " + ((altitude + kinetic) * _FEET).ToString("0"));
+            if ((shown & TV_Preferences._FUEL) != 0) AddFuel(vehicle, slot);
             if ((shown & TV_Preferences._BANDIT_DISTANCE) == 0) return;
             float distance = BanditDistance(vehicle, here);
             AddLabelLine("DTB " + (distance >= 0f ? (distance / _NAUTICAL_MILE).ToString("0.0") : "–"));
+        }
+
+        /// <summary>In pounds, as Tacview shows it, or percent where a full tank's weight isn't known. Nothing where the fuel isn't.</summary>
+        private void AddFuel(int vehicle, int slot)
+        {
+            if (slot >= _fuels.Length) return;
+            float fuel = _fuels[slot];
+            if (float.IsNaN(fuel)) return;
+            float full = _fullFuels[vehicle];
+            AddLabelLine(full > 0f ? "Fuel " + (fuel * full * _POUNDS).ToString("0") : "Fuel " + (fuel * 100f).ToString("0") + "%");
         }
 
         private void AddMotion(int vehicle, int slot, Vector3 here)

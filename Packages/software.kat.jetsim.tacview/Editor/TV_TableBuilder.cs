@@ -315,11 +315,14 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 CheckRow(list, "PE", "Potential Energy (PE)", 40f, udon, "_TogglePotentialEnergy", checks),
                 CheckRow(list, "SE", "Specific Energy (SE)", 40f, udon, "_ToggleSpecificEnergy", checks),
             };
+            var fuelCheck = new List<GameObject>();
+            CheckRow(list, "Fuel", "Fuel (lb, or percent)", 0f, udon, "_ToggleFuel", fuelCheck);
             CheckRow(list, "DTB", "Distance to Bandit (DTB, nm)", 0f, udon, "_ToggleBanditDistance", checks);
             HeadingRow(list, "Lines");
             CheckRow(list, "Lift Line", "Lift Vector Line", 0f, udon, "_ToggleLiftLine", checks);
             CheckRow(list, "3-9 Line", "3-9 Line", 0f, udon, "_ToggleWingLine", checks);
             CheckRow(list, "Waterline", "Waterline", 0f, udon, "_ToggleWaterline", checks);
+            checks.Add(fuelCheck[0]); // Its bit is the last.
 
             // Not labels', and nothing to do with the declutter level.
             var displayChecks = new List<GameObject>();
