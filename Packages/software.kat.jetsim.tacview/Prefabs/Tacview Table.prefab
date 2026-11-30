@@ -50111,7 +50111,7 @@ MonoBehaviour:
   terrainLayers:
     serializedVersion: 2
     m_Bits: 2049
-  terrainResolution: 160
+  terrainResolution: 96
   terrainTextureSize: 2048
 --- !u!114 &3343037668366136511
 MonoBehaviour:

@@ -35,7 +35,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("The layers with the ground. Things with a Rigidbody are left out.")]
         [SerializeField] private LayerMask terrainLayers = 1 | 1 << 11;
         [Tooltip("Heights along each side. 160 is about 50 000 triangles.")]
-        [SerializeField] private int terrainResolution = 160;
+        [SerializeField] private int terrainResolution = 96;
         [Tooltip("Pixels along each side of the picture on it.")]
         [SerializeField] private int terrainTextureSize = 2048;
 
