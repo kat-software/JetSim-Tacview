@@ -53,6 +53,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             {
                 GameObject root = BuildTable();
                 PrefabUtility.SaveAsPrefabAsset(root, _PREFAB_PATH);
+                if (!AssetDatabase.LoadAssetAtPath<GameObject>(_FOLDER + "Tacview Player Object.prefab"))
+                    PrefabUtility.SaveAsPrefabAsset(MakePlayerObject(), _FOLDER + "Tacview Player Object.prefab");
                 Debug.Log("[Tacview] Built " + _PREFAB_PATH);
             }
             finally
@@ -96,6 +98,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 explosionMaterial), Vector3.one);
             GameObject label = MakeLabel(templates.transform);
             GameObject ribbon = MakeRibbon(templates.transform);
+            GameObject lines = MakeLines(templates.transform);
             ParticleSystem flares = MakeDecoys("Flares", templates.transform, 0.006f, new Color(1f, 0.7f, 0.25f, 1f));
             ParticleSystem chaff = MakeDecoys("Chaff", templates.transform, 0.004f, new Color(0.85f, 0.9f, 1f, 0.8f));
             ParticleSystem tracers = Tracers(templates.transform);
@@ -106,7 +109,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             feedText.alignment = TextAlignmentOptions.Bottom;
             feedText.rectTransform.sizeDelta = new Vector2(1.6f, 0.4f);
             Set(player, ("table", table), ("fallbackModel", fallback), ("labelPrefab", label), ("labelHeight", 0.015f), ("explosionPrefab", explosion),
-                ("tracerPrefab", tracers), ("missileModel", missile), ("bombModel", bomb), ("ribbonPrefab", ribbon), ("flarePrefab", flares), ("chaffPrefab", chaff), ("killFeedText", feedText));
+                ("tracerPrefab", tracers), ("missileModel", missile), ("bombModel", bomb), ("ribbonPrefab", ribbon), ("linesPrefab", lines), ("flarePrefab", flares), ("chaffPrefab", chaff), ("killFeedText", feedText));
 
             // Encoding, sharing, saving and loading.
             GameObject writerObject = Make("Compact Writer", root.transform);
@@ -125,7 +128,10 @@ namespace KatSoftware.JetSim.Tacview.Editor
             GameObject controlsObject = Make("Controls", root.transform);
             var controls = Add<TV_PlaybackControls>(controlsObject);
 
-            GameObject canvas = BuildUI(root.transform, controls, saved, loader);
+            var preferences = Add<TV_Preferences>(Make("Preferences", root.transform));
+            Set(preferences, ("player", player));
+
+            GameObject canvas = BuildUI(root.transform, controls, saved, loader, preferences);
 
             // Around the table. Away from it, the table does nothing, and the UI is off until someone comes.
             GameObject zoneObject = Make("Zone", root.transform);
@@ -147,7 +153,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
 
         #region UI
 
-        private static GameObject BuildUI(Transform root, TV_PlaybackControls controls, TV_SavedRecordings saved, TV_UrlLoader loader)
+        private static GameObject BuildUI(Transform root, TV_PlaybackControls controls, TV_SavedRecordings saved, TV_UrlLoader loader, TV_Preferences preferences)
         {
             // One canvas at the table's near edge, leaning back: playback on the left, saving and loading on the right.
             GameObject canvasObject = Make("Table UI", root, typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster), typeof(VRCUiShape));
@@ -228,7 +234,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
 
             // Saved recordings: whose, a scrolling list of them beside the selected one's details, and what to do with it.
             UdonBehaviour saving = Udon(saved);
-            TextMeshProUGUI owner = MakeText(c, "Owner", "Your recordings", 790f, 20f, 690f, 40f, 28f);
+            TextMeshProUGUI owner = MakeText(c, "Owner", "Your recordings", 790f, 20f, 500f, 40f, 28f);
+            MakeButton(c, "Preferences", 1300f, 16f, 180f, 44f, Udon(preferences), "_Open");
             MakeButton(c, "< Player", 790f, 64f, 190f, 44f, saving, "_PreviousOwner");
             MakeButton(c, "Player >", 990f, 64f, 190f, 44f, saving, "_NextOwner");
             RectTransform listContent = MakeList(c, "Recordings", 790f, 116f, 380f, 330f);
@@ -257,9 +264,104 @@ namespace KatSoftware.JetSim.Tacview.Editor
             // Last, so it covers everything else while it asks.
             MakeSaveAs(c, saved, saving, 1500f, 700f);
             MakeModal(c, saved, saving, 1500f, 700f);
+            BuildPreferences(c, preferences, 1500f, 700f);
 
             foreach (Transform t in canvasObject.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = _UI_LAYER;
             return canvasObject;
+        }
+
+        private const float _ROW_HEIGHT = 46f;
+
+        /// <summary>A window over the whole UI with the preferences, a row each in a scrolling list.</summary>
+        public static void BuildPreferences(Transform parent, TV_Preferences preferences, float width, float height)
+        {
+            UdonBehaviour udon = Udon(preferences);
+            Image shade = MakeImage(parent, "Preferences Window", 0f, 0f, width, height, new Color(0f, 0f, 0f, 0.7f)); // Blocks clicks behind it.
+            Image panel = MakeImage(shade.transform, "Preferences Panel", (width - 760f) / 2f, 20f, 760f, height - 40f, new Color(0.14f, 0.15f, 0.17f, 1f));
+            MakeText(panel.transform, "Title", "Preferences", 30f, 14f, 500f, 44f, 30f);
+            MakeButton(panel.transform, "Close", 600f, 14f, 130f, 44f, udon, "_Close");
+            RectTransform list = MakeList(panel.transform, "Preferences List", 20f, 72f, 720f, height - 132f);
+            var checks = new List<GameObject>();
+
+            // The rows, in the settings' bit order, so their check marks are too.
+            TextMeshProUGUI level = MenuRow(list, "Declutter", "Declutter Level", udon, "_LevelMenu");
+            var levelChecks = new List<GameObject>();
+            var levels = new List<GameObject>();
+            string[] levelNames = { "No Labels", "Names Only", "Default", "Custom" };
+            string[] levelEvents = { "_LevelNone", "_LevelNames", "_LevelDefault", "_LevelCustom" };
+            for (int i = 0; i < 4; i++) levels.Add(CheckRow(list, levelNames[i], levelNames[i], 40f, udon, levelEvents[i], levelChecks));
+            CheckRow(list, "Pilot Name", "Pilot Name", 0f, udon, "_TogglePilot", checks);
+            CheckRow(list, "Callsign", "Callsign and Type", 0f, udon, "_ToggleCallsign", checks);
+            TextMeshProUGUI speed = MenuRow(list, "Speed", "Speed (knots)", udon, "_SpeedMenu");
+            var speeds = new List<GameObject>
+            {
+                CheckRow(list, "IAS", "Indicated Airspeed (IAS)", 40f, udon, "_ToggleIas", checks),
+                CheckRow(list, "CAS", "Calibrated Airspeed (CAS)", 40f, udon, "_ToggleCas", checks),
+                CheckRow(list, "TAS", "True Airspeed (TAS)", 40f, udon, "_ToggleTas", checks),
+            };
+            CheckRow(list, "Mach", "Mach", 0f, udon, "_ToggleMach", checks);
+            CheckRow(list, "VS", "Vertical Speed (VS, ft/min)", 0f, udon, "_ToggleVerticalSpeed", checks);
+            CheckRow(list, "AoA", "Angle of Attack (AoA, degrees)", 0f, udon, "_ToggleAngleOfAttack", checks);
+            CheckRow(list, "G", "G-Force (G)", 0f, udon, "_ToggleGForce", checks);
+            CheckRow(list, "TRT", "Turn Rate (TRT, degrees per second)", 0f, udon, "_ToggleTurnRate", checks);
+            CheckRow(list, "TRD", "Turn Radius (TRD, ft)", 0f, udon, "_ToggleTurnRadius", checks);
+            TextMeshProUGUI energy = MenuRow(list, "Energy", "Energy (ft)", udon, "_EnergyMenu");
+            var energies = new List<GameObject>
+            {
+                CheckRow(list, "KE", "Kinetic Energy (KE)", 40f, udon, "_ToggleKineticEnergy", checks),
+                CheckRow(list, "PE", "Potential Energy (PE)", 40f, udon, "_TogglePotentialEnergy", checks),
+                CheckRow(list, "SE", "Specific Energy (SE)", 40f, udon, "_ToggleSpecificEnergy", checks),
+            };
+            CheckRow(list, "DTB", "Distance to Bandit (DTB, nm)", 0f, udon, "_ToggleBanditDistance", checks);
+            CheckRow(list, "Lift Line", "Lift Vector Line", 0f, udon, "_ToggleLiftLine", checks);
+            CheckRow(list, "3-9 Line", "3-9 Line", 0f, udon, "_ToggleWingLine", checks);
+            CheckRow(list, "Waterline", "Waterline", 0f, udon, "_ToggleWaterline", checks);
+
+            Set(preferences, ("window", shade.gameObject), ("levelText", level), ("speedText", speed), ("energyText", energy));
+            SetArray(preferences, "levelOptions", levels);
+            SetArray(preferences, "speedOptions", speeds);
+            SetArray(preferences, "energyOptions", energies);
+            SetArray(preferences, "checks", checks);
+            SetArray(preferences, "levelChecks", levelChecks);
+            foreach (GameObject option in levels) option.SetActive(false);
+            foreach (GameObject option in speeds) option.SetActive(false);
+            foreach (GameObject option in energies) option.SetActive(false);
+            shade.gameObject.SetActive(false);
+        }
+
+        private static GameObject Row(RectTransform list, string name, Color color, UdonBehaviour target, string eventName)
+        {
+            GameObject go = Make(name, list, typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
+            go.GetComponent<LayoutElement>().preferredHeight = _ROW_HEIGHT;
+            go.GetComponent<Image>().color = color;
+            UnityEventTools.AddStringPersistentListener(go.GetComponent<Button>().onClick, target.SendCustomEvent, eventName);
+            return go;
+        }
+
+        /// <summary>Opens the rows after it, like a dropdown. Returns the text that says what's chosen.</summary>
+        private static TextMeshProUGUI MenuRow(RectTransform list, string name, string label, UdonBehaviour target, string eventName)
+        {
+            GameObject go = Row(list, name, new Color(0.16f, 0.18f, 0.2f, 1f), target, eventName);
+            MakeText(go.transform, "Label", label, 16f, 3f, 320f, 40f, 24f);
+            Image box = MakeImage(go.transform, "Box", 350f, 5f, 316f, 36f, new Color(0.08f, 0.09f, 0.1f, 1f));
+            box.raycastTarget = false;
+            TextMeshProUGUI chosen = MakeText(box.transform, "Chosen", "", 12f, 0f, 260f, 36f, 22f);
+            MakeText(box.transform, "Arrow", "v", 284f, 0f, 24f, 34f, 22f);
+            return chosen;
+        }
+
+        /// <summary>A setting with a check box, indented when it's in a menu.</summary>
+        private static GameObject CheckRow(RectTransform list, string name, string label, float indent, UdonBehaviour target, string eventName, List<GameObject> checks)
+        {
+            bool inMenu = indent > 0f;
+            GameObject go = Row(list, name, inMenu ? new Color(0.1f, 0.11f, 0.13f, 1f) : new Color(0.16f, 0.18f, 0.2f, 1f), target, eventName);
+            MakeText(go.transform, "Label", label, 16f + indent, 3f, 560f - indent, 40f, inMenu ? 22f : 24f);
+            Image box = MakeImage(go.transform, "Box", 636f, 8f, 30f, 30f, new Color(0.08f, 0.09f, 0.1f, 1f));
+            box.raycastTarget = false;
+            Image check = MakeImage(box.transform, "Check", 5f, 5f, 20f, 20f, new Color(0.35f, 0.65f, 0.95f, 1f));
+            check.raycastTarget = false;
+            checks.Add(check.gameObject);
+            return go;
         }
 
         public const float _PANEL_WIDTH = 740f;
@@ -696,6 +798,27 @@ namespace KatSoftware.JetSim.Tacview.Editor
             textObject.GetComponent<MeshRenderer>().sortingOrder = 1; // After every panel.
             label.SetActive(false);
             return label;
+        }
+
+        public static GameObject MakeLines(Transform parent)
+        {
+            GameObject go = Make("Lines", parent, typeof(MeshFilter), typeof(MeshRenderer));
+            var renderer = go.GetComponent<MeshRenderer>();
+            Material material = MakeMaterial("TV_Lines", "KatSoftware/JetSim/Tacview/Lines", Color.white);
+            material.enableInstancing = true;
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            go.SetActive(false);
+            return go;
+        }
+
+        /// <summary>The player object that recordings are saved in, as its own prefab, since it has to be in the scene by itself.</summary>
+        public static GameObject MakePlayerObject()
+        {
+            GameObject go = Make("Tacview Player Object", null, typeof(VRCPlayerObject), typeof(VRCEnablePersistence));
+            Add<TV_RecordingStore>(go);
+            return go;
         }
 
         public static GameObject MakeRibbon(Transform parent)
