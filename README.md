@@ -94,7 +94,7 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 
 * **No Labels:** no labels and no lines.
 * **Names Only:** the pilot's name, and no lines.
-* **Default:** the pilot's name, IAS, AoA, G, turn rate and turn radius, with the lift vector and waterline lines.
+* **Default:** the pilot's name, IAS, AoA, G, turn rate, turn radius and specific energy, with the lift vector and waterline lines.
 * **Custom:** keeps everything as it is.
 
 | Setting | In the label | |

@@ -45,7 +45,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public const int _WATERLINE = 1 << 17;
         private const int _ALL = (1 << 18) - 1;
 
-        public const int _DEFAULT = _PILOT | _IAS | _ANGLE_OF_ATTACK | _G_FORCE | _TURN_RATE | _TURN_RADIUS | _LIFT_LINE | _WATERLINE;
+        public const int _DEFAULT = _PILOT | _IAS | _ANGLE_OF_ATTACK | _G_FORCE | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _LIFT_LINE | _WATERLINE;
 
         private const int _LEVEL_NONE = 0;
         private const int _LEVEL_NAMES = 1;
