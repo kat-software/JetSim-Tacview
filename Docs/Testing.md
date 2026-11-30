@@ -34,6 +34,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - Open **Preferences** with a VR laser and a mouse, scroll it, and pick each **Declutter Level**. The labels and lines change straight away, only for whoever picked it. Changing one setting makes the level Custom.
 - Rejoin: they're as they were, on every table in the world, and your saved recordings are still there.
 - In VR, in both eyes: the lift vector is solid red, the waterline dashed, and the lines stay on the aircraft while zooming and end at the table's edges.
+- The white outline in VR, in both eyes, moving your head and zooming: it doesn't shimmer, and it's the same width on every side. Turn it off and on in the preferences. A plane that's destroyed fades without turning white.
 - Put a label beside the same moment in Tacview, with IAS recorded or not: the numbers are close.
 
 ## Loading from a URL
