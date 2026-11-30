@@ -34,6 +34,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
     {
         private const string _FOLDER = "Packages/software.kat.jetsim.tacview/Prefabs/";
         public const string _PREFAB_PATH = _FOLDER + "Tacview Table.prefab";
+        private const string _UI_MATERIAL = "Packages/com.vrchat.worlds/Editor/VRCSDK/SDK3/VRCSuperSampledUIMaterial.mat";
         private const int _UI_LAYER = 17; // As the Tacview prefab's menu, so players' hands reach it.
         private const float _UI_SCALE = 0.001f; // A millimetre a pixel.
         private const int _ZONE_LAYER = 2; // Ignore Raycast, so it isn't in the way of hands and lasers.
@@ -149,6 +150,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Set(loader, ("controls", controls));
             Set(controls, ("player", player), ("share", share), ("savedRecordings", saved), ("zone", zone), ("uiRoot", canvas));
             SetArray(controls, "lockedSelectables", _locked);
+            AvoidAlerts(root);
             return root;
         }
 
@@ -743,6 +745,18 @@ namespace KatSoftware.JetSim.Tacview.Editor
             return image.gameObject;
         }
 
+        /// <summary>Takes graphics off Unity's UI shader, which the SDK's Build Panel warns about.</summary>
+        /// <remarks>Text in the world is drawn with its font's material whatever this is, but the warning is about it too.</remarks>
+        private static void AvoidAlerts(GameObject root)
+        {
+            var superSampled = AssetDatabase.LoadAssetAtPath<Material>(_UI_MATERIAL);
+            foreach (Graphic graphic in root.GetComponentsInChildren<Graphic>(true))
+            {
+                if (graphic is TextMeshProUGUI) continue;
+                graphic.material = graphic is TextMeshPro text ? text.fontSharedMaterial : superSampled;
+            }
+        }
+
         /// <summary>Places a rect by its top-left corner, in pixels from the parent's top-left.</summary>
         private static void Place(RectTransform rect, float x, float y, float width, float height)
         {
@@ -927,7 +941,9 @@ namespace KatSoftware.JetSim.Tacview.Editor
             fade.color = gradient;
             Material material = MakeMaterial("TV_Decoy", "Sprites/Default", Color.white);
             if (!material.mainTexture) material.mainTexture = AssetDatabase.GetBuiltinExtraResource<Texture2D>("Default-Particle.psd");
-            go.GetComponent<ParticleSystemRenderer>().sharedMaterial = material;
+            var renderer = go.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.allowRoll = false; // The SDK's Build Panel warns about it, since it looks odd in VR.
             go.SetActive(false);
             return system;
         }
