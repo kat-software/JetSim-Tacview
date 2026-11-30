@@ -35,10 +35,12 @@ public static class CompactCoding
     public const int HealthGap = 48, HealthValue = 49, FuelGap = 50, FuelValue = 51;
     // Version 7: which text it is.
     public const int TextRef = 52;
-    public const int Contexts = 53;
+    /// <summary>Gaps between the frames positions are kept on, which from version 8 aren't the ones rotations are.</summary>
+    public const int PositionGap = 53, WeaponPositionGap = 54;
+    public const int Contexts = 55;
 
     /// <summary>Huffman's tables come one per context, so a reader has to know how many each version had.</summary>
-    public static int ContextsIn(int version) => version == 3 ? 39 : version == 4 ? 48 : version < 7 ? 52 : Contexts;
+    public static int ContextsIn(int version) => version == 3 ? 39 : version == 4 ? 48 : version < 7 ? 52 : version == 7 ? 53 : Contexts;
 
     #endregion
 

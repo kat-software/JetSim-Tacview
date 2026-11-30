@@ -153,10 +153,12 @@ public class BurstTests(ITestOutputHelper output)
         }
     }
 
-    [Fact]
-    public void Version6_StillDecodes()
+    [Theory]
+    [InlineData("CompactV6.txt")]
+    [InlineData("CompactV7.txt")]
+    public void Versions6And7_StillDecode(string file)
     {
-        Recording[] read = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "CompactV6.txt")).Select(f => Compact.Decode(Convert.FromBase64String(f))).ToArray();
+        Recording[] read = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, file)).Select(f => Compact.Decode(Convert.FromBase64String(f))).ToArray();
         foreach (Recording r in read)
         {
             Assert.Equal((4, 2400, 3249f), (r.Vehicles.Length, r.Frames.Length, r.Vehicles[1].FullFuelKilograms));

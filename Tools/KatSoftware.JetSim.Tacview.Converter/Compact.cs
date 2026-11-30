@@ -5,15 +5,17 @@ using static KatSoftware.JetSim.Tacview.Converter.CompactCoding;
 namespace KatSoftware.JetSim.Tacview.Converter;
 
 /// <summary>
-/// The compact format, version 7: what the world shares, saves and exports. A plain header, then every value predicted
+/// The compact format, version 8: what the world shares, saves and exports. A plain header, then every value predicted
 /// from the ones before it and coded with a range coder or Huffman-coded bit lengths. See Docs/Compression.md for why, and
-/// Docs/Playback.md for the layout. Versions 3 to 6 are read here too, and versions 1 and 2
+/// Docs/Playback.md for the layout. Versions 3 to 7 are read here too, and versions 1 and 2
 /// by CompactV2.
 /// </summary>
 /// <remarks>The reference implementation. TV_CompactWriter and TV_CompactReader follow it in Udon, value for value.</remarks>
 public static class Compact
 {
-    public const int Version = 7; // 4 added bursts and said how bullets are stored; 5 health and fuel; 6 a checksum; 7 the drift, texts by number and trained statistics.
+    // 4 added bursts and said how bullets are stored; 5 health and fuel; 6 a checksum; 7 the drift, texts by number and
+    // trained statistics; 8 keeps rotations and positions on frames of their own.
+    public const int Version = 8;
     public const float PositionTolerance = 2f; // Metres.
     public const float RotationTolerance = 2f; // Degrees.
     public const int MaxGap = 32; // Frames between kept frames, at most, unless the vehicle sits still.
@@ -125,13 +127,11 @@ public static class Compact
         w.Write(Count, frameCount);
         for (int f = 0; f < frameCount; f++) w.Write(FrameTime, times[f] - Linear(times, f));
 
-        // Each vehicle's kept frames: the gaps between them, then yaw, pitch, roll and speed by time, then positions
-        // along the nose.
+        // Each vehicle's kept rotations, by time, then its kept positions, along the nose.
         for (int v = 0; v < n; v++)
         {
             Quantized q = Quantize(frames.Select(f => f.States[v]).ToArray());
-            int[] kept = Keep(q, times);
-            WriteTrack(w, q, kept, times, Count, KeptGap, Yaw, Speed, PositionX, true);
+            WriteTrack(w, q, times, KeptGap, Yaw, PositionGap, Speed, PositionX, true);
         }
 
         for (int v = 0; v < n; v++)
@@ -170,24 +170,62 @@ public static class Compact
     }
 
     /// <summary>
-    /// A track's kept frames: their count and gaps, then yaw, pitch and roll by time, then speed by time, then positions:
-    /// along the nose when there's a speed, else by time.
+    /// A track's kept rotations: their count and gaps, then yaw, pitch and roll by time. Then its kept positions: their count
+    /// and gaps, then speed by time, then x, y and z: along the nose when there's a speed, else by time.
     /// </summary>
-    static void WriteTrack(ValueWriter w, Quantized q, int[] kept, int[] times, int countContext, int gapContext, int yawContext, int speedContext,
+    static void WriteTrack(ValueWriter w, Quantized q, int[] times, int rotationGapContext, int yawContext, int positionGapContext, int speedContext,
         int positionContext, bool hasSpeed)
     {
-        int k = kept.Length;
-        w.Write(countContext, k);
-        for (int i = 0; i < k; i++) w.Write(gapContext, i == 0 ? kept[0] : kept[i] - kept[i - 1] - 1);
-        int[] keptTimes = kept.Select(f => times[f]).ToArray();
-        int[][] channels = q.Values.Select(c => kept.Select(f => c[f]).ToArray()).ToArray();
+        (int[] turned, int[] turnedTimes) = WriteKept(w, Keep(q, times, Part.Rotation), times, rotationGapContext);
+        int[][] angles = q.Values[Quantized.Yaw..(Quantized.Roll + 1)].Select(c => turned.Select(f => c[f]).ToArray()).ToArray();
         for (int c = 0; c < 3; c++)
-            for (int i = 0; i < k; i++) w.Write(yawContext + c, channels[Quantized.Yaw + c][i] - ByTime(channels[Quantized.Yaw + c], keptTimes, i));
-        if (hasSpeed)
-            for (int i = 0; i < k; i++) w.Write(speedContext, channels[Quantized.Speed][i] - ByTime(channels[Quantized.Speed], keptTimes, i));
-        int[][] steps = hasSpeed ? NoseSteps(channels, keptTimes) : null;
+            for (int i = 0; i < turned.Length; i++) w.Write(yawContext + c, angles[c][i] - ByTime(angles[c], turnedTimes, i));
+
+        (int[] moved, int[] movedTimes) = WriteKept(w, Keep(q, times, Part.Position), times, positionGapContext);
+        int[] speeds = hasSpeed ? moved.Select(f => q.Values[Quantized.Speed][f]).ToArray() : null;
+        for (int i = 0; hasSpeed && i < moved.Length; i++) w.Write(speedContext, speeds[i] - ByTime(speeds, movedTimes, i));
+        int[][] steps = hasSpeed ? NoseSteps(angles, turnedTimes, speeds, movedTimes) : null;
         for (int c = 0; c < 3; c++)
-            for (int i = 0; i < k; i++) w.Write(positionContext + c, channels[c][i] - PredictPosition(channels[c], keptTimes, steps?[c], i, true));
+        {
+            int[] axis = moved.Select(f => q.Values[c][f]).ToArray();
+            for (int i = 0; i < moved.Length; i++) w.Write(positionContext + c, axis[i] - PredictPosition(axis, movedTimes, steps?[c], i, true));
+        }
+    }
+
+    static (int[] kept, int[] times) WriteKept(ValueWriter w, int[] kept, int[] times, int gapContext)
+    {
+        w.Write(Count, kept.Length);
+        for (int i = 0; i < kept.Length; i++) w.Write(gapContext, i == 0 ? kept[0] : kept[i] - kept[i - 1] - 1);
+        return (kept, kept.Select(f => times[f]).ToArray());
+    }
+
+    /// <summary>
+    /// As the other, with rotations kept at times of their own: the nose at each kept position is on a line by time between
+    /// the kept rotations around it.
+    /// </summary>
+    static int[][] NoseSteps(int[][] angles, int[] turnedTimes, int[] speeds, int[] times)
+    {
+        int k = times.Length;
+        var yaws = new int[k];
+        var pitches = new int[k];
+        for (int i = 0, r = 0; i < k; i++)
+        {
+            while (r + 1 < turnedTimes.Length && turnedTimes[r + 1] <= times[i]) r++;
+            yaws[i] = Between(angles[0], turnedTimes, r, times[i]);
+            pitches[i] = Between(angles[1], turnedTimes, r, times[i]);
+        }
+        int[][] steps = [new int[k], new int[k], new int[k]];
+        for (int i = 1; i < k; i++)
+            NoseStep(yaws[i - 1], pitches[i - 1], speeds[i - 1], yaws[i], pitches[i], speeds[i], times[i] - times[i - 1], out steps[0][i], out steps[1][i], out steps[2][i]);
+        return steps;
+    }
+
+    /// <summary>A value on the line by time from the one at r to the next. It holds before the first and after the last.</summary>
+    static int Between(int[] values, int[] times, int r, int time)
+    {
+        if (values.Length == 0) return 0;
+        if (r + 1 >= values.Length || time <= times[r]) return values[r];
+        return unchecked(values[r] + (int)RoundDiv((long)(values[r + 1] - values[r]) * (time - times[r]), Math.Max(times[r + 1] - times[r], 1)));
     }
 
     /// <summary>How far the nose and speed move a vehicle into each kept frame from the one before, by axis.</summary>
@@ -394,7 +432,7 @@ public static class Compact
             w.Write(Count, samples.Length);
             for (int i = 0; i < times.Length; i++) w.Write(WeaponTime, times[i] - Linear(times, i));
             Quantized q = Quantize(samples.Select(x => new Recording.VehicleState(x.Position, x.Rotation, 0f)).ToArray(), hasSpeed: false);
-            WriteTrack(w, q, Keep(q, times), times, Count, WeaponGap, WeaponYaw, -1, WeaponX, false);
+            WriteTrack(w, q, times, WeaponGap, WeaponYaw, WeaponPositionGap, -1, WeaponX, false);
         }
     }
 
@@ -485,7 +523,7 @@ public static class Compact
     /// rebuilt from the kept ones exactly as a reader would, and any frame still out of tolerance is kept, until none is.
     /// Then Prune takes out the ones that weren't needed after all.
     /// </summary>
-    static int[] Keep(Quantized q, int[] times)
+    static int[] Keep(Quantized q, int[] times, Part part)
     {
         int count = times.Length;
         if (count <= 2) return Enumerable.Range(0, count).ToArray();
@@ -495,11 +533,11 @@ public static class Compact
         while (a < count - 1)
         {
             int b = a + 1;
-            bool still = Same(q, a, b);
+            bool still = Same(q, part, a, b);
             while (b + 1 < count)
             {
-                still = still && Same(q, a, b + 1);
-                if (!still && (b + 1 - a > MaxGap || !Fits(q, times, a, b + 1))) break;
+                still = still && Same(q, part, a, b + 1);
+                if (!still && (b + 1 - a > MaxGap || !Fits(q, times, part, a, b + 1))) break;
                 b++;
             }
             keep[b] = true;
@@ -512,7 +550,7 @@ public static class Compact
             CompactV2.Rebuild(kept, times, k => q.Position(kept[k]), k => q.Rotation(kept[k]), (f, position, rotation) =>
             {
                 if (keep[f]) return;
-                if (Vector3.Distance(position, q.Position(f)) > PositionTolerance || CompactV2.Angle(rotation, q.Rotation(f)) > RotationTolerance)
+                if (part == Part.Position ? Vector3.Distance(position, q.Position(f)) > PositionTolerance : CompactV2.Angle(rotation, q.Rotation(f)) > RotationTolerance)
                 {
                     keep[f] = true;
                     added = true;
@@ -520,14 +558,14 @@ public static class Compact
             });
             if (!added) break;
         }
-        return Prune(q, times, Indices(keep));
+        return Prune(q, times, part, Indices(keep));
     }
 
     /// <summary>
     /// Takes out each kept frame the tolerance holds without, and swaps two for the one halfway between them where that
     /// does. Goes through once, so only the two frames before and the few after one matter, and it works in place.
     /// </summary>
-    static int[] Prune(Quantized q, int[] times, int[] kept)
+    static int[] Prune(Quantized q, int[] times, Part part, int[] kept)
     {
         int last = kept.Length - 1;
         if (last < 2) return kept;
@@ -539,18 +577,7 @@ public static class Compact
         {
             if (b - a < 2) return true;
             if (b - a > MaxGap) return false; // A still stretch. Its ends stay as they are.
-            float length = times[b] - times[a];
-            Vector3 p0 = q.Position(a), p1 = q.Position(b);
-            Vector3 m0 = CompactV2.Tangent(q.Position(before), p1, times[before], times[b], length);
-            Vector3 m1 = CompactV2.Tangent(p0, q.Position(after), times[a], times[after], length);
-            Quaternion q0 = q.Rotation(a), q1 = q.Rotation(b);
-            for (int f = a + 1; f < b; f++)
-            {
-                float s = (times[f] - times[a]) / length;
-                if (Vector3.Distance(CompactV2.Hermite(p0, p1, m0, m1, s), q.Position(f)) > PositionTolerance) return false;
-                if (CompactV2.Angle(Quaternion.Slerp(q0, q1, s), q.Rotation(f)) > RotationTolerance) return false;
-            }
-            return true;
+            return part == Part.Position ? PositionsFit(q, times, before, a, b, after) : RotationsFit(q, times, a, b);
         }
         int At(int i) => kept[Math.Min(i, last)];
         int Before(int back) => kept[Math.Max(count - back, 0)];
@@ -576,27 +603,40 @@ public static class Compact
         return kept[..count];
     }
 
-    static bool Fits(Quantized q, int[] times, int a, int b)
+    /// <summary>What's kept on frames of its own.</summary>
+    enum Part
     {
-        int before = Math.Max(a - 1, 0), after = Math.Min(b + 1, times.Length - 1);
+        Position, // And the speed.
+        Rotation,
+    }
+
+    static bool Fits(Quantized q, int[] times, Part part, int a, int b) =>
+        part == Part.Position ? PositionsFit(q, times, Math.Max(a - 1, 0), a, b, Math.Min(b + 1, times.Length - 1)) : RotationsFit(q, times, a, b);
+
+    static bool PositionsFit(Quantized q, int[] times, int before, int a, int b, int after)
+    {
         Vector3 p0 = q.Position(a), p1 = q.Position(b);
         float length = times[b] - times[a];
         Vector3 m0 = CompactV2.Tangent(q.Position(before), p1, times[before], times[b], length);
         Vector3 m1 = CompactV2.Tangent(p0, q.Position(after), times[a], times[after], length);
-        Quaternion q0 = q.Rotation(a), q1 = q.Rotation(b);
         for (int f = a + 1; f < b; f++)
-        {
-            float s = (times[f] - times[a]) / length;
-            if (Vector3.Distance(CompactV2.Hermite(p0, p1, m0, m1, s), q.Position(f)) > PositionTolerance) return false;
-            if (CompactV2.Angle(Quaternion.Slerp(q0, q1, s), q.Rotation(f)) > RotationTolerance) return false;
-        }
+            if (Vector3.Distance(CompactV2.Hermite(p0, p1, m0, m1, (times[f] - times[a]) / length), q.Position(f)) > PositionTolerance) return false;
         return true;
     }
 
-    static bool Same(Quantized q, int a, int b)
+    static bool RotationsFit(Quantized q, int[] times, int a, int b)
     {
-        foreach (int[] channel in q.Values)
-            if (channel[a] != channel[b]) return false;
+        float length = times[b] - times[a];
+        Quaternion q0 = q.Rotation(a), q1 = q.Rotation(b);
+        for (int f = a + 1; f < b; f++)
+            if (CompactV2.Angle(Quaternion.Slerp(q0, q1, (times[f] - times[a]) / length), q.Rotation(f)) > RotationTolerance) return false;
+        return true;
+    }
+
+    static bool Same(Quantized q, Part part, int a, int b)
+    {
+        for (int c = 0; c < q.Values.Length; c++)
+            if (c is Quantized.Yaw or Quantized.Pitch or Quantized.Roll == (part == Part.Rotation) && q.Values[c][a] != q.Values[c][b]) return false;
         return true;
     }
 
@@ -726,15 +766,16 @@ public static class Compact
         var states = new Recording.VehicleState[frameCount, vehicles.Length];
         for (int v = 0; v < vehicles.Length; v++)
         {
-            (int[] kept, int[][] channels) = ReadTrack(values, times, Count, KeptGap, Yaw, Speed, PositionX, true, version >= 7);
-            if (kept.Length == 0)
+            Track track = ReadTrack(values, times, KeptGap, Yaw, PositionGap, Speed, PositionX, true, version);
+            if (track.Moved.Length == 0 || track.Turned.Length == 0)
             {
                 if (frameCount > 0) throw new FormatException("A vehicle without frames.");
                 continue;
             }
             int vehicle = v;
-            CompactV2.Rebuild(kept, times, k => new Vector3(channels[0][k], channels[1][k], channels[2][k]),
-                k => FromSteps(channels[Quantized.Yaw][k], channels[Quantized.Pitch][k], channels[Quantized.Roll][k]), (f, position, rotation) =>
+            int[] kept = track.Moved;
+            int[][] channels = track.Channels;
+            Rebuild(track, times, (f, position, rotation) =>
                 {
                     // Speed is only for Tacview, so it's a straight line between kept frames.
                     int[] speeds = channels[Quantized.Speed];
@@ -787,7 +828,7 @@ public static class Compact
             int vehicle = values.Read(EventVehicle), other = values.Read(EventOther);
             events[i] = new Recording.VehicleEvent(time / (version >= 7 ? 100f : 1000f), kind, vehicle, other, ReadText(values, texts));
         }
-        (Recording.WeaponTrack[] weapons, Recording.WeaponSample[] weaponSamples) = ReadWeapons(values, texts);
+        (Recording.WeaponTrack[] weapons, Recording.WeaponSample[] weaponSamples) = ReadWeapons(values, texts, version);
 
         return new Recording
         {
@@ -846,24 +887,57 @@ public static class Compact
         return CompactBursts.Rebuild(frames, guns, bursts);
     }
 
-    /// <summary>A track's kept frames, as WriteTrack wrote them: their frame indices, and their values by channel.</summary>
-    static (int[] kept, int[][] channels) ReadTrack(IValueReader r, int[] times, int countContext, int gapContext, int yawContext, int speedContext,
-        int positionContext, bool hasSpeed, bool drift)
+    /// <summary>
+    /// A track as it was kept: the frames with a position and the ones with a rotation, which are the same before version 8,
+    /// and the values on them by channel.
+    /// </summary>
+    sealed record Track(int[] Moved, int[] Turned, int[][] Channels)
     {
-        int k = ReadCount(r, times.Length, countContext);
-        var kept = new int[k];
-        for (int i = 0; i < k; i++) kept[i] = r.Read(gapContext) + (i == 0 ? 0 : kept[i - 1] + 1);
-        int[] keptTimes = kept.Select(f => times[f]).ToArray();
+        public Vector3 Position(int k) => new(Channels[0][k], Channels[1][k], Channels[2][k]);
+        public Quaternion Rotation(int k) => FromSteps(Channels[Quantized.Yaw][k], Channels[Quantized.Pitch][k], Channels[Quantized.Roll][k]);
+    }
+
+    /// <summary>A track, as WriteTrack wrote it, or as version 7 and before did.</summary>
+    static Track ReadTrack(IValueReader r, int[] times, int gapContext, int yawContext, int positionGapContext, int speedContext, int positionContext,
+        bool hasSpeed, int version)
+    {
+        bool apart = version >= 8;
+        (int[] turned, int[] turnedTimes) = ReadKept(r, times, gapContext);
         var channels = new int[hasSpeed ? 7 : 6][];
-        for (int c = 0; c < channels.Length; c++) channels[c] = new int[k];
-        for (int c = 0; c < 3; c++)
-            for (int i = 0; i < k; i++) channels[Quantized.Yaw + c][i] = r.Read(yawContext + c) + ByTime(channels[Quantized.Yaw + c], keptTimes, i);
+        for (int c = Quantized.Yaw; c <= Quantized.Roll; c++)
+        {
+            channels[c] = new int[turned.Length];
+            for (int i = 0; i < turned.Length; i++) channels[c][i] = r.Read(yawContext + c - Quantized.Yaw) + ByTime(channels[c], turnedTimes, i);
+        }
+        (int[] moved, int[] movedTimes) = apart ? ReadKept(r, times, positionGapContext) : (turned, turnedTimes);
+        int k = moved.Length;
         if (hasSpeed)
-            for (int i = 0; i < k; i++) channels[Quantized.Speed][i] = r.Read(speedContext) + ByTime(channels[Quantized.Speed], keptTimes, i);
-        int[][] steps = hasSpeed ? NoseSteps(channels, keptTimes) : null;
+        {
+            int[] speeds = channels[Quantized.Speed] = new int[k];
+            for (int i = 0; i < k; i++) speeds[i] = r.Read(speedContext) + ByTime(speeds, movedTimes, i);
+        }
+        int[][] steps = !hasSpeed ? null : apart ? NoseSteps(channels[Quantized.Yaw..(Quantized.Roll + 1)], turnedTimes, channels[Quantized.Speed], movedTimes) : NoseSteps(channels, movedTimes);
         for (int c = 0; c < 3; c++)
-            for (int i = 0; i < k; i++) channels[c][i] = r.Read(positionContext + c) + PredictPosition(channels[c], keptTimes, steps?[c], i, drift);
-        return (kept, channels);
+        {
+            channels[c] = new int[k];
+            for (int i = 0; i < k; i++) channels[c][i] = r.Read(positionContext + c) + PredictPosition(channels[c], movedTimes, steps?[c], i, hasSpeed && version >= 7);
+        }
+        return new Track(moved, turned, channels);
+    }
+
+    static (int[] kept, int[] times) ReadKept(IValueReader r, int[] times, int gapContext)
+    {
+        var kept = new int[ReadCount(r, times.Length)];
+        for (int i = 0; i < kept.Length; i++) kept[i] = r.Read(gapContext) + (i == 0 ? 0 : kept[i - 1] + 1);
+        return (kept, kept.Select(f => times[f]).ToArray());
+    }
+
+    /// <summary>Every frame's position from the kept ones, and its rotation from those.</summary>
+    static void Rebuild(Track track, int[] times, Action<int, Vector3, Quaternion> set)
+    {
+        var positions = new Vector3[times.Length];
+        CompactV2.Rebuild(track.Moved, times, track.Position, _ => Quaternion.Identity, (f, position, _) => positions[f] = position);
+        CompactV2.Rebuild(track.Turned, times, _ => Vector3.Zero, track.Rotation, (f, _, rotation) => set(f, positions[f], rotation));
     }
 
     static Recording.Bullet[] ReadBullets(IValueReader r)
@@ -918,7 +992,7 @@ public static class Compact
         return hits;
     }
 
-    static (Recording.WeaponTrack[], Recording.WeaponSample[]) ReadWeapons(IValueReader r, TextTable texts)
+    static (Recording.WeaponTrack[], Recording.WeaponSample[]) ReadWeapons(IValueReader r, TextTable texts, int version)
     {
         var tracks = new Recording.WeaponTrack[ReadCount(r)];
         var samples = new List<Recording.WeaponSample>();
@@ -946,12 +1020,10 @@ public static class Compact
             int count = ReadCount(r);
             var times = new int[count];
             for (int i = 0; i < count; i++) times[i] = r.Read(WeaponTime) + Linear(times, i);
-            (int[] kept, int[][] channels) = ReadTrack(r, times, Count, WeaponGap, WeaponYaw, -1, WeaponX, false, false);
-            if (kept.Length == 0) continue;
-            int track = t;
-            CompactV2.Rebuild(kept, times, k => new Vector3(channels[0][k], channels[1][k], channels[2][k]),
-                k => FromSteps(channels[Quantized.Yaw][k], channels[Quantized.Pitch][k], channels[Quantized.Roll][k]),
-                (f, position, rotation) => samples.Add(new Recording.WeaponSample(times[f] / 100f, track, position, rotation)));
+            Track path = ReadTrack(r, times, WeaponGap, WeaponYaw, WeaponPositionGap, -1, WeaponX, false, version);
+            if (path.Moved.Length == 0 || path.Turned.Length == 0) continue;
+            int weapon = t;
+            Rebuild(path, times, (f, position, rotation) => samples.Add(new Recording.WeaponSample(times[f] / 100f, weapon, position, rotation)));
         }
         return (tracks, samples.OrderBy(x => x.Time).ToArray());
     }
