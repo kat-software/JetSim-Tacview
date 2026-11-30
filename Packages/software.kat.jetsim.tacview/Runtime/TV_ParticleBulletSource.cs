@@ -306,9 +306,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             markers.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
+            // Not through main.playOnAwake: that sets it on the whole hierarchy, so it'd stop the gun from ever firing.
+            var serialized = new UnityEditor.SerializedObject(markers);
+            serialized.FindProperty("playOnAwake").boolValue = false;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+
             ParticleSystem.MainModule gunMain = gun.main;
             ParticleSystem.MainModule main = markers.main;
-            main.playOnAwake = false;
             main.loop = false;
             main.maxParticles = 128;
             main.startSpeed = 0f;
