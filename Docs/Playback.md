@@ -124,6 +124,27 @@ Built (`TV_Player.Tracers.cs`), with a `tracerPrefab` particle system on the pla
 - **Limits:** a model with an opaque material of its own gets some lines over its own further parts (5.5% of its pixels on the SF-1), since it's drawn before its outline. A dying aircraft's outline is gone a fifth of the way through its fade, since it would show through.
 - **Outlines tested headless:** the package's shader and baker against the prototype, where the line is at its full width: the same gaps at zooms of 100 and 30 (1.2% and 0.2%), and 0.7% at 10, where it's already a little thinner. On the table: each model has its outline, of the model's own size, and the preference turns them off and on.
 
+## Anti-aliasing
+
+Lines and trails are anti-aliased in their shaders (`TV_Pixels.cginc`), whatever the MSAA:
+
+- **Thinner than a pixel,** they're drawn a pixel wide and fade by how much of it they'd cover, so they keep their place and brightness instead of breaking up. Edges fade over a pixel. The geometry is a whole pixel bigger than what's drawn, or MSAA samples outside it would dim it.
+- **Lines** know their width in pixels from the depth at each end. Dashes are averaged over the pixel, so ones too small to see become a half see-through line, and ends fade too.
+- **Trails** need to know which way they go on the screen, since one seen edge on is thin whichever way its wings point. So their mesh has a tangent, which `TV_Player` gets from the same curve as the position. The light edges underneath are averaged as well, and a trail of something that isn't moving isn't grown to a pixel.
+- **Cuts** at the table's edges and the trail's front fade over a pixel, but no more where what's drawn turns away.
+- **Stereo:** the width comes from the projection, not `_ScreenParams.x`, which may be both eyes' in double-wide stereo. The outline does this too now.
+
+Against a reference with 64 samples a pixel, over 12 steps of the camera within a pixel, for a 1,000 pixel high picture of the table, as the old shaders to the new:
+
+| | Error, no MSAA | Error, 4x MSAA | Flicker, no MSAA | Flicker, 4x MSAA |
+|---|---|---|---|---|
+| Lines, near | 53.6% to 7.4% | 15.6% to 7.4% | 1.32% to 0.15% | 0.55% to 0.15% |
+| Lines, far | 92.6% to 23.7% | 28.7% to 23.7% | 6.07% to 0.13% | 0.91% to 0.13% |
+| Trails, near | 9.8% to 2.9% | 4.8% to 2.8% | 0.43% to 0.11% | 0.12% to 0.06% |
+| Trails, far, zoomed out | 54.2% to 7.7% | 23.3% to 7.8% | 2.87% to 0.21% | 0.70% to 0.16% |
+
+Error is the sum of the differences over the light in the reference, and flicker how much the total light changes between steps. Brightness is within 0.6% of the reference, and nothing shows more than 3 pixels from where the reference does. Every stereo variant compiles: double-wide, instanced and multiview, for D3D11, Vulkan and GLES3.
+
 ## Trails
 
 - A trail of the last 20 seconds behind each aircraft like Tacview's: as wide as its wings, banked with them, light on the aircraft's top side and dark on its bottom, with a light edge underneath, fading out with age. So it shows which way up the aircraft was all along it, also inverted or flying tail first. The colours are Tacview's own, from its Data-ObjectsColors.xml, and so are the models' and the labels' borders. `TV_Player` makes a mesh of 64 frames of flight for every aircraft together, in 4 steps a frame along the models' own curve and rotations, about a millisecond a frame, for the pieces the trails reach into. Two rows of vertices sit on the flight in world metres, with normals out to the wing tips and the time in the UV, and the `Ribbon` shader shows the part that's recent. While playing, it's one `SetFloat` a frame.
