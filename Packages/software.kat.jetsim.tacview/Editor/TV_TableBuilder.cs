@@ -284,13 +284,15 @@ namespace KatSoftware.JetSim.Tacview.Editor
             RectTransform list = MakeList(panel.transform, "Preferences List", 20f, 72f, 720f, height - 132f);
             var checks = new List<GameObject>();
 
-            // The rows, in the settings' bit order, so their check marks are too.
+            // The check rows are in the settings' bit order, so their check marks are too.
+            HeadingRow(list, "Labels");
             TextMeshProUGUI level = MenuRow(list, "Declutter", "Declutter Level", udon, "_LevelMenu");
             var levelChecks = new List<GameObject>();
             var levels = new List<GameObject>();
             string[] levelNames = { "No Labels", "Names Only", "Default", "Custom" };
             string[] levelEvents = { "_LevelNone", "_LevelNames", "_LevelDefault", "_LevelCustom" };
             for (int i = 0; i < 4; i++) levels.Add(CheckRow(list, levelNames[i], levelNames[i], 40f, udon, levelEvents[i], levelChecks));
+            TextMeshProUGUI textSize = StepRow(list, "Text Size", udon, "_TextSmaller", "_TextBigger");
             CheckRow(list, "Pilot Name", "Pilot Name", 0f, udon, "_TogglePilot", checks);
             CheckRow(list, "Callsign", "Callsign and Type", 0f, udon, "_ToggleCallsign", checks);
             TextMeshProUGUI speed = MenuRow(list, "Speed", "Speed (knots)", udon, "_SpeedMenu");
@@ -314,12 +316,21 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 CheckRow(list, "SE", "Specific Energy (SE)", 40f, udon, "_ToggleSpecificEnergy", checks),
             };
             CheckRow(list, "DTB", "Distance to Bandit (DTB, nm)", 0f, udon, "_ToggleBanditDistance", checks);
+            HeadingRow(list, "Lines");
             CheckRow(list, "Lift Line", "Lift Vector Line", 0f, udon, "_ToggleLiftLine", checks);
             CheckRow(list, "3-9 Line", "3-9 Line", 0f, udon, "_ToggleWingLine", checks);
             CheckRow(list, "Waterline", "Waterline", 0f, udon, "_ToggleWaterline", checks);
-            CheckRow(list, "Outline", "White Outline", 0f, udon, "_ToggleOutline", checks);
 
-            Set(preferences, ("window", shade.gameObject), ("levelText", level), ("speedText", speed), ("energyText", energy));
+            // Not labels', and nothing to do with the declutter level.
+            var displayChecks = new List<GameObject>();
+            HeadingRow(list, "Aircraft and Weapons");
+            TextMeshProUGUI scale = StepRow(list, "Scale", udon, "_ObjectsSmaller", "_ObjectsBigger");
+            CheckRow(list, "Enlarge", "Enlarge When Zoomed Out", 0f, udon, "_ToggleEnlarge", displayChecks);
+            CheckRow(list, "Outline", "White Outline", 0f, udon, "_ToggleOutline", displayChecks);
+            TextMeshProUGUI thickness = StepRow(list, "Outline Thickness", udon, "_OutlineThinner", "_OutlineThicker");
+
+            Set(preferences, ("window", shade.gameObject), ("levelText", level), ("speedText", speed), ("energyText", energy), ("textSizeText", textSize),
+                ("scaleText", scale), ("enlargeCheck", displayChecks[0]), ("outlineCheck", displayChecks[1]), ("thicknessText", thickness));
             SetArray(preferences, "levelOptions", levels);
             SetArray(preferences, "speedOptions", speeds);
             SetArray(preferences, "energyOptions", energies);
@@ -350,6 +361,37 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI chosen = MakeText(box.transform, "Chosen", "", 12f, 0f, 260f, 36f, 22f);
             MakeText(box.transform, "Arrow", "v", 284f, 0f, 24f, 34f, 22f);
             return chosen;
+        }
+
+        /// <summary>What the rows after it are about.</summary>
+        private static void HeadingRow(RectTransform list, string label)
+        {
+            GameObject go = Make(label + " Heading", list, typeof(RectTransform), typeof(LayoutElement));
+            go.GetComponent<LayoutElement>().preferredHeight = _ROW_HEIGHT;
+            TextMeshProUGUI text = MakeText(go.transform, "Label", label, 8f, 6f, 600f, 40f, 26f);
+            text.color = new Color(0.55f, 0.78f, 1f, 1f);
+            text.fontStyle = FontStyles.Bold;
+        }
+
+        /// <summary>A setting with a button to each side of its value. Returns the value's text.</summary>
+        private static TextMeshProUGUI StepRow(RectTransform list, string name, UdonBehaviour target, string lessEvent, string moreEvent)
+        {
+            GameObject go = Make(name, list, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            go.GetComponent<LayoutElement>().preferredHeight = _ROW_HEIGHT;
+            go.GetComponent<Image>().color = new Color(0.16f, 0.18f, 0.2f, 1f);
+            MakeText(go.transform, "Label", name, 16f, 3f, 420f, 40f, 24f);
+            MakeStep(go.transform, "Less", "-", 452f, target, lessEvent);
+            TextMeshProUGUI value = MakeText(go.transform, "Value", "", 512f, 3f, 94f, 40f, 24f);
+            value.alignment = TextAlignmentOptions.Center;
+            MakeStep(go.transform, "More", "+", 610f, target, moreEvent);
+            return value;
+        }
+
+        private static void MakeStep(Transform row, string name, string sign, float x, UdonBehaviour target, string eventName)
+        {
+            Button button = MakeButton(row, sign, x, 4f, 56f, 38f, target, eventName);
+            button.name = name;
+            button.GetComponentInChildren<TextMeshProUGUI>().fontSize = 30f;
         }
 
         /// <summary>A setting with a check box, indented when it's in a menu.</summary>
