@@ -95,6 +95,23 @@ Version 3 is the plan above, in the converter (`Compact`, `CompactCoding`, with 
 
 Measured headless on Unity 6, the harness's 10-minute dogfight of 4 jets went from 27.0 to 9.0 KB. The Udon writer takes about 950 ms in all and the reader 580 ms, against 400 and 140 ms in version 2, both sliced at 2 ms a frame. The converter tests' dogfight, whose velocity doesn't lag the nose, went from 27.0 to 11.6 KB.
 
+## Version 8, rotations and positions apart
+
+A frame used to be kept when either its rotation or its position couldn't be rebuilt without it, with both. Version 8 keeps each on frames of its own. Measured on the same flights as version 7 below, with the same tolerances:
+
+| | Bytes |
+|---|---|
+| Version 7 | 107,548 |
+| **Version 8** | **99,048 (−7.9%)** |
+| + starting from statistics trained on it, tested on recordings it wasn't trained on | 98,627 (−8.3%) |
+| + the nose followed through the kept rotations between two positions | 99,190 (−7.8%) |
+
+- The worst error is 2.57 m and 2.46°, as before. The two VRChat recordings went from 4,041 to 3,927 bytes; the shorter one, 601 bytes, got 6 bytes bigger, since a track now has two counts.
+- Guided weapons, stood in for by 424 stretches of 15 s of those flights: 112.9 to 107.5 bytes each (−4.8%).
+- **Left out:** the trained statistics, since a reader would need both versions' tables for 0.4%, and following the nose, which is no smaller.
+- **Speed:** the harness's 10-minute dogfight of 4 jets encodes in 573 and 788 ms in two runs and decodes in 212 and 266 ms, against 789 to 1,200 and 330 to 590 ms for version 7 in three. Those are separate runs on a busy machine, so it's no slower, and not more than that.
+- **Tested:** the C# and Udon readers read each other's version 8 files to the same positions, 0 mm apart, in both coders, with guns, weapons and telemetry. The Udon reader still reads versions 3 to 7, and the converter 1 to 7.
+
 ## Version 7, measured on real flights
 
 The corpus above was nearly all synthetic. Version 7 comes from going through a list of compression techniques and measuring each on real flying: 35 three-minute stretches of DCS dogfights from Tacview files, resampled to the recorder's 4 frames a second, plus two recordings made in VRChat, 110 flights in all. The tolerances are the same 2 m and 2°.
@@ -128,4 +145,4 @@ How the rest of the list came out:
 
 Tried and left out: adapting faster (0.6% more), contexts by how long the gap was (under 0.2%), the drift turned with the aircraft (2% more, for matrix work on every kept frame), and less of the rotation's line (0.2%).
 
-One thing is left that would pay: keeping **rotation and position at their own frames**. 17,190 frames are needed for rotation alone and 18,260 for position alone, against 24,757 for both together, and it comes out about 8% smaller. It changes how both readers rebuild, so it isn't done.
+One thing was left that pays: keeping rotation and position at their own frames. That's version 8.

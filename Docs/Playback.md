@@ -275,7 +275,14 @@ Each vehicle's health and how full its tank is, in whole percent, on every frame
 - **The table doesn't show them.** They're there for a world's own display to read.
 - **Tested headless:** health within half a percent and fuel as the rule above says, unknown where they were, in both coders, sliced, and trimmed after decoding. The C# and Udon readers read each other's files the same. A version 4 recording loads without them, and trims into a version 5 one.
 
-### Layout, version 7
+### Layout, version 8
+
+Version 8 made it 8% smaller on real flights (see Compression.md), by keeping rotations and positions on frames of their own:
+
+- **A track** is its kept rotations first: their count and gaps, then yaw, pitch and roll by time. Then its kept positions: their count and gaps (context 53, or 54 for weapons), speed, and x, y and z. Versions 3 to 7 have one count and one list of gaps for both.
+- **The nose** at a kept position is on a line by time between the yaw and pitch of the kept rotations on either side, rounded halves away from zero.
+- **Reading** rebuilds positions and speeds from the kept positions, and rotations from the kept rotations. Both are picked as before, each with only its own tolerance.
+- Two more contexts, 55 in all. The trained tables are version 7's.
 
 Version 7 made it 23% smaller on real flights (see Compression.md):
 
@@ -297,7 +304,7 @@ With bursts, these are in place of 3 and 4 below:
 1. The gun count, then per gun its vehicle (or -1 for one in the world's axes), place in decimetres (x, y, z), speed in m/s, spread in 1/1000 rad and gravity scale in thousandths.
 2. The burst count, then per burst by start time: its start in hundredths of a second minus the last one's, length in hundredths, gun, bullet count, life in hundredths minus the same gun's last, and a code for how many aims follow (0 for 1, else 2^(code-1) + 1, up to 6). Each aim is yaw and pitch in 1/2048 turns, relative to the vehicle, minus the gun's last aim.
 
-Version 3 predicts every value from the ones before it and codes the differences with a range coder, or with Huffman codes when the header says so. See Compression.md for why. The converter still reads versions 1 and 2; the Udon reader reads versions 3 to 7.
+Version 3 predicts every value from the ones before it and codes the differences with a range coder, or with Huffman codes when the header says so. See Compression.md for why. The converter still reads versions 1 and 2; the Udon reader reads versions 3 to 8.
 
 **The header** is one bit stream, filled from each byte's lowest bit, so a saved recording can be listed without decoding it:
 
@@ -307,7 +314,7 @@ Version 3 predicts every value from the ones before it and codes the differences
 
 In order: `JSTC` as 4 bytes, the version, the coder (0 for the range coder, 1 for Huffman) and, from version 4, the bullet detail (0 for every bullet, 1 for bursts) as uints. Reference latitude and longitude as ints in 1e-7 degrees, sea level as an int in millimetres. The start time as uint Unix seconds and uint milliseconds. The length in hundredths of a second. Gravity as 3 ints in mm/s². The display name of the player who recorded it. The vehicle count, then per vehicle 5 texts: type, object type, colour, callsign, and the pilot at the first frame.
 
-**The values** start at the next whole byte. Each is an int with a context, one of 53 (52 in versions 5 and 6, 48 in 4, 39 in 3), that says what it is; the coder keeps separate statistics per context. A value `v` is zigzagged to `u`, and `n` is the bit length of `u` (0 for 0):
+**The values** start at the next whole byte. Each is an int with a context, one of 55 (53 in version 7, 52 in versions 5 and 6, 48 in 4, 39 in 3), that says what it is; the coder keeps separate statistics per context. A value `v` is zigzagged to `u`, and `n` is the bit length of `u` (0 for 0):
 
 - **Range coder:** LZMA's binary range coder (11-bit probabilities, shift 5). `n` is one symbol from an adaptive frequency table per context: 33 counts starting at 1, each use adds 24, and all are halved, rounding up, once the total passes 65,536. Then the two bits under `u`'s leading one, each with its own adaptive probability per context and `n`. Then the rest of `u`'s bits, plain, in groups of up to 16, top group first. The stream ends with 5 flush bytes.
 - **Huffman:** first a table per context: 1 bit for whether it's used, then the highest `n` in 6 bits, then a 4-bit code length for each `n` up to it. Codes are canonical, at most 15 bits. Each value is then its code, top bit first, then the `n − 1` bits under the leading one, lowest first.
@@ -317,7 +324,7 @@ The predictions are all in integers, so the writer and reader agree exactly. "By
 In order, with each field's prediction:
 
 1. The frame count, then the frame times in hundredths of a second, linear.
-2. Per vehicle: the kept frame count K, the gaps between kept frames (the first frame's index, then each one minus the last kept minus 1). Then yaw, pitch and roll in 1/512 turns, each unwrapped to within half a turn of the frame before, by time; the reader's rotation is `Quaternion.Euler(pitch, yaw, roll)` in those steps. Then speed in 2 m/s, by time. Then position x, y and z in metres: the last kept position, moved along the average of the two frames' noses at their speeds for the time between them (`CompactCoding.NoseStep`, with a 129-entry quarter-sine table in 1/16384 so it's exact).
+2. Per vehicle, before version 8 (see above): the kept frame count K, the gaps between kept frames (the first frame's index, then each one minus the last kept minus 1). Then yaw, pitch and roll in 1/512 turns, each unwrapped to within half a turn of the frame before, by time; the reader's rotation is `Quaternion.Euler(pitch, yaw, roll)` in those steps. Then speed in 2 m/s, by time. Then position x, y and z in metres: the last kept position, moved along the average of the two frames' noses at their speeds for the time between them (`CompactCoding.NoseStep`, with a 129-entry quarter-sine table in 1/16384 so it's exact).
 3. Bullets, sorted by sample time and then age, without repeats: the count, then sample time in ms (delta), age at the sample in hundredths of a second (minus the bullet before's if they share a sample), lifetime from spawn in hundredths (delta), position x, y, z in 2 m on the line through the two bullets before when all three share a sample (else delta), velocity in 4 m/s (delta) and gravity scale in thousandths (delta).
 4. Hits, sorted by time: the count, then time in twentieths of a second (delta), position in 4 m (delta), then each radius in metres.
 5. Events, sorted by time: the count, then per event the time in hundredths (ms before version 7) minus the last event's, kind, vehicle, other vehicle and text (its byte count, then its bytes, as values).
