@@ -27,6 +27,7 @@ namespace KatSoftware.JetSim.Tacview.Plugins
         [SerializeField, HideInInspector, GetComponentInChildren(true, true)] private DFUNC_Flaps flaps;
         [SerializeField, HideInInspector, GetComponentInChildren(true, true)] private DFUNC_Brake brake;
         [SerializeField, HideInInspector, GetComponentInChildren(true, true)] private DFUNC_Hook hook;
+        [SerializeField, HideInInspector] private DFUNC_Flares[] countermeasures = new DFUNC_Flares[0]; // Set on build.
 
         #endregion // VRRefAssist
 
@@ -41,6 +42,16 @@ namespace KatSoftware.JetSim.Tacview.Plugins
 
         /// <summary>How long after the last hit a kill still counts for the attacker. Crashing well after a fight isn't a kill.</summary>
         private const float _KILL_WINDOW = 10f;
+
+        /// <summary>
+        /// Hits closer together than this are recorded as one. SaccFlight sends others the damage five times a second, so
+        /// recordings made on any client have about the same hits.
+        /// </summary>
+        private const float _HIT_INTERVAL = 0.2f;
+        private const int _MAX_DROPPED = 8; // Countermeasures at once.
+
+        private SaccEntity _lastAttacker;
+        private float _lastHitTime = float.NegativeInfinity;
 
         #endregion // PRIVATE FIELDS
 
@@ -78,6 +89,35 @@ namespace KatSoftware.JetSim.Tacview.Plugins
 
         /// <remarks>Public due to SaccEntity.SendEventToExtensions. Don't call this.</remarks>
         public void SFEXT_G_PilotEnter() => RecordPilot(EntityControl.UsersName);
+
+        /// <remarks>Public due to SaccEntity.SendEventToExtensions. Don't call this.</remarks>
+        public void SFEXT_G_PilotExit() => RecordPilot("");
+
+        /// <remarks>Public due to SaccEntity.SendEventToExtensions. Don't call this. It's for every weapon, not only bullets.</remarks>
+        public void SFEXT_G_BulletHit()
+        {
+            SaccEntity attacker = EntityControl.LastAttacker;
+            float now = Time.time;
+            if (attacker == _lastAttacker && now - _lastHitTime < _HIT_INTERVAL) return;
+            _lastAttacker = attacker;
+            _lastHitTime = now;
+            RecordHit(attacker && attacker != EntityControl ? attacker.GetComponentInParent<TV_VehicleRecorder>() : null);
+        }
+
+        /// <remarks>Public due to SaccEntity.SendEventToExtensions. Don't call this.</remarks>
+        public void SFEXT_G_LaunchFlare()
+        {
+            if (countermeasures.Length == 0) return;
+
+            // The event doesn't say which launcher it was, so it's the one that launched just now.
+            DFUNC_Flares launcher = countermeasures[0];
+            foreach (DFUNC_Flares countermeasure in countermeasures)
+                if ((float)countermeasure.GetProgramVariable("FlareLaunchTime") == Time.time) launcher = countermeasure;
+
+            int count = launcher.SequentialLaunch ? 1 : Mathf.Clamp(launcher.FlareParticles.Length, 1, _MAX_DROPPED);
+            if (launcher.FlareType == 0) RecordChaff(count);
+            else RecordFlares(count);
+        }
 
         /// <remarks>Public due to SaccEntity.SendEventToExtensions. Don't call this.</remarks>
         public void SFEXT_G_TakeOff() => RecordTakeOff();
@@ -128,6 +168,13 @@ namespace KatSoftware.JetSim.Tacview.Plugins
             UnityEditor.Undo.RecordObject(entity, "Add Tacview recorder to SaccEntity extensions");
             entity.ExtensionUdonBehaviours = added;
             UnityEditor.EditorUtility.SetDirty(entity);
+        }
+
+        [RunOnBuild(1001)]
+        private void FindCountermeasures()
+        {
+            countermeasures = GetComponentsInChildren<DFUNC_Flares>(true);
+            UnityEditor.EditorUtility.SetDirty(this);
         }
 
         /// <summary>

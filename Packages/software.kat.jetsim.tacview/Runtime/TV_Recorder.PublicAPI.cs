@@ -57,7 +57,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void UnregisterVehicle(TV_VehicleRecorder vehicle) => UnregisterVehicle_Internal(vehicle);
 
-        /// <summary>Someone else is flying the vehicle now.</summary>
+        /// <summary>Someone else is flying the vehicle now. An empty name means nobody is.</summary>
         [PublicAPI]
         public void RecordPilot(TV_VehicleRecorder vehicle, string pilot) => AddVehicleEvent(_EVENT_PILOT, vehicle, null, pilot);
 
@@ -75,6 +75,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         [PublicAPI]
         public void RecordLanding(TV_VehicleRecorder vehicle) => AddVehicleEvent(_EVENT_LANDING, vehicle, null, "");
+
+        /// <summary>The vehicle dropped flares.</summary>
+        /// <param name="count">How many at once.</param>
+        [PublicAPI]
+        public void RecordFlares(TV_VehicleRecorder vehicle, int count) => AddCountermeasures(_EVENT_FLARES, vehicle, count);
+
+        /// <summary>The vehicle dropped chaff.</summary>
+        /// <param name="count">How many bundles at once.</param>
+        [PublicAPI]
+        public void RecordChaff(TV_VehicleRecorder vehicle, int count) => AddCountermeasures(_EVENT_CHAFF, vehicle, count);
+
+        /// <summary>A weapon hit the vehicle and did damage.</summary>
+        /// <param name="attacker">The vehicle that fired it, or null.</param>
+        [PublicAPI]
+        public void RecordHit(TV_VehicleRecorder vehicle, TV_VehicleRecorder attacker) => AddVehicleEvent(_EVENT_HIT, vehicle, attacker, "");
 
         #region READING
 
@@ -138,14 +153,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public float[] EventTimes => _eventTimes;
 
-        /// <summary>0 pilot, 1 destroyed, 2 take-off, 3 landing, 4 the vehicle turned off, 5 it turned back on, 6 respawned.</summary>
+        /// <summary>0 pilot, 1 destroyed, 2 take-off, 3 landing, 4 the vehicle turned off, 5 it turned back on, 6 respawned, 7 flares, 8 chaff, 9 hit.</summary>
         [PublicAPI]
         public int[] EventKinds => _eventKinds;
 
         [PublicAPI]
         public int[] EventVehicles => _eventVehicles;
 
-        /// <summary>The killer's vehicle for destroyed events, otherwise -1.</summary>
+        /// <summary>The killer's vehicle for destroyed events, the attacker's for hits, how many for flares and chaff, otherwise -1.</summary>
         [PublicAPI]
         public int[] EventOthers => _eventOthers;
 

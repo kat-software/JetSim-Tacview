@@ -127,13 +127,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _EVENT_LEFT = 4; // The vehicle's object turned off, so it leaves Tacview.
         private const int _EVENT_RETURNED = 5;
         private const int _EVENT_RESPAWNED = 6; // Back after being destroyed.
+        private const int _EVENT_FLARES = 7; // How many goes where the killer does.
+        private const int _EVENT_CHAFF = 8;
+        private const int _EVENT_HIT = 9; // By the vehicle where the killer goes, or -1.
         private const int _INITIAL_EVENT_CAPACITY = 64;
 
         private int _eventCount;
         private float[] _eventTimes = new float[_INITIAL_EVENT_CAPACITY];
         private int[] _eventKinds = new int[_INITIAL_EVENT_CAPACITY];
         private int[] _eventVehicles = new int[_INITIAL_EVENT_CAPACITY];
-        private int[] _eventOthers = new int[_INITIAL_EVENT_CAPACITY]; // The killer's slot, or -1.
+        private int[] _eventOthers = new int[_INITIAL_EVENT_CAPACITY]; // The killer's slot, or -1. How many, for flares and chaff.
         private string[] _eventTexts = new string[_INITIAL_EVENT_CAPACITY];
 
         #endregion // PRIVATE FIELDS
@@ -496,6 +499,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             AddEvent(kind, index, other ? other.RecordingIndex : -1, text, Now());
         }
 
+        private void AddCountermeasures(int kind, TV_VehicleRecorder vehicle, int count)
+        {
+            if (!_isRecording || !vehicle || vehicle.RecordingIndex < 0) return;
+            AddEvent(kind, vehicle.RecordingIndex, count, "", Now());
+        }
+
         private void AddEvent(int kind, int vehicleIndex, int otherIndex, string text, float time)
         {
             if (!_isRecording) return;
@@ -552,7 +561,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // HITS <hitCount>, then per hit: <time> <x> <y> <z> <radius>
         // EVENTS <eventCount>, then per event: <time> <kind> <vehicle> <otherVehicle> <text>
         //   kind 0 is a new pilot (text), 1 destroyed (otherVehicle is the killer or -1, text its pilot), 2 take-off, 3 landing,
-        //   4 the vehicle's object turned off, 5 it turned back on, 6 respawned
+        //   4 the vehicle's object turned off, 5 it turned back on, 6 respawned, 7 flares and 8 chaff (otherVehicle is how many),
+        //   9 hit (otherVehicle is the attacker or -1). A pilot event without a text is the pilot leaving.
         // WEAPONS <trackCount>, then per track: <kind> <name> <launcher> <start> <end> <exploded> <endX> <endY> <endZ>
         //   <releaseTime> <releaseX> <releaseY> <releaseZ> <releaseVX> <releaseVY> <releaseVZ> <drag> <fixedStep>
         //   kind 0 is guided, sampled below; 1 a bomb, whose fall is worked out from the release; launcher is a vehicle or -1

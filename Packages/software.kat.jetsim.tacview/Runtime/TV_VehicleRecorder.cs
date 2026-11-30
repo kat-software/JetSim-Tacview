@@ -118,7 +118,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region SUBCLASSES
 
-        /// <summary>Tell the recorder someone else is flying now.</summary>
+        /// <summary>Tell the recorder someone else is flying now, or with an empty name, that the pilot left.</summary>
         protected void RecordPilot(string pilot) => recorder_Singleton.RecordPilot(this, pilot);
 
         /// <param name="killer">The vehicle that shot this one down, or null.</param>
@@ -131,6 +131,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         protected void RecordTakeOff() => recorder_Singleton.RecordTakeOff(this);
 
         protected void RecordLanding() => recorder_Singleton.RecordLanding(this);
+
+        /// <param name="count">How many at once.</param>
+        protected void RecordFlares(int count) => recorder_Singleton.RecordFlares(this, count);
+
+        /// <param name="count">How many bundles at once.</param>
+        protected void RecordChaff(int count) => recorder_Singleton.RecordChaff(this, count);
+
+        /// <summary>Tell the recorder a weapon hit this vehicle and did damage.</summary>
+        /// <param name="attacker">The vehicle that fired it, or null.</param>
+        protected void RecordHit(TV_VehicleRecorder attacker) => recorder_Singleton.RecordHit(this, attacker);
 
         #endregion // SUBCLASSES
     }
