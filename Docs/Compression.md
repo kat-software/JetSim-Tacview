@@ -94,3 +94,38 @@ Version 3 is the plan above, in the converter (`Compact`, `CompactCoding`, with 
 - Bullets sorted by sample time and then age, positions along the stream, death from spawn, and the coarser units. The tolerances are unchanged.
 
 Measured headless on Unity 6, the harness's 10-minute dogfight of 4 jets went from 27.0 to 9.0 KB. The Udon writer takes about 950 ms in all and the reader 580 ms, against 400 and 140 ms in version 2, both sliced at 2 ms a frame. The converter tests' dogfight, whose velocity doesn't lag the nose, went from 27.0 to 11.6 KB.
+
+## Version 7, measured on real flights
+
+The corpus above was nearly all synthetic. Version 7 comes from going through a list of compression techniques and measuring each on real flying: 35 three-minute stretches of DCS dogfights from Tacview files, resampled to the recorder's 4 frames a second, plus two recordings made in VRChat, 110 flights in all. The tolerances are the same 2 m and 2°.
+
+| | Bytes |
+|---|---|
+| Version 6 | 140,205 |
+| + the drift in the position guess | 120,146 (−14.3%) |
+| + taking out kept frames that aren't needed | 111,236 (−20.7%) |
+| + texts by number, trained statistics, event times in 0.01 s: **version 7** | **107,548 (−23.3%)** |
+
+The two VRChat recordings went from 4,745 to 4,041 bytes, and the worst error over everything is 2.57 m and 2.48° against the recorded flight, quantizing included.
+
+- **The drift:** the nose and speed say where the next kept position should be, but a jet flies where its nose isn't, by its angle of attack and the wind. So the guess also carries on how fast the last one was off. Synthetic flights without much angle of attack don't gain from it.
+- **Taking out kept frames:** the greedy pass guesses its tangents, so some frames it keeps aren't needed once the rest are known. Afterwards, one pass takes each out if the tolerance holds without it, or swaps two for the one halfway between. It looks at 2 to 3 frames per recorded frame. Encoding isn't slower in Udon, since there's less left to code: 655 to 886 ms against 810 to 1,125 ms for the 10-minute gunfight of 4 jets, in separate runs. Trying every place between the two, and more passes, gets 1% more for twice the work.
+- **Texts by number:** each text is written once, header and all. A symbol table, in short.
+- **Trained statistics:** the range coder's tables for the tracks start from what they usually are, instead of flat. It's what a trained zstd dictionary does, and it matters for short recordings: 5 to 7% on the smallest real one, under 1% on the rest.
+
+How the rest of the list came out:
+
+| Technique | Here |
+|---|---|
+| Fixed-point quantization | Since version 1. Tacview itself truncates times to 0.01 s, which is what frames and, from version 7, events have |
+| Columns per object and field, delta of delta, zigzag | Since version 3: each field's residuals together, delta of delta by time. Entropy coded instead of as varints, which would be 95% bigger |
+| Zstd, Brotli or Deflate over the result | 1% smaller at most, so nothing for a decoder in Udon. Varints of the same residuals and then Deflate are 9% bigger than our coder, and with Brotli at its best the same size |
+| Gorilla, Chimp, Elf, ALP | For floats. Ours are whole numbers before they're coded, so there's nothing for them to do |
+| Douglas-Peucker, BQS, dead reckoning | Error-bounded thinning with straight lines. Ours does that with the curve the player draws, so it needs fewer points for the same error |
+| PILOT-C | Uses the physics of motion. The nose, speed and drift guess is that, for what we keep |
+| A trained dictionary | The trained statistics |
+| Interned strings | Texts by number |
+
+Tried and left out: adapting faster (0.6% more), contexts by how long the gap was (under 0.2%), the drift turned with the aircraft (2% more, for matrix work on every kept frame), and less of the rotation's line (0.2%).
+
+One thing is left that would pay: keeping **rotation and position at their own frames**. 17,190 frames are needed for rotation alone and 18,260 for position alone, against 24,757 for both together, and it comes out about 8% smaller. It changes how both readers rebuild, so it isn't done.
