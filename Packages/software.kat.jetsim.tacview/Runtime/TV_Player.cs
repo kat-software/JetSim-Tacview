@@ -326,8 +326,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _planeAlpha = new float[_vehicleCount];
             _fullAlpha = new float[_vehicleCount];
             for (int i = 0; i < _vehicleCount; i++) _fullAlpha[i] = 1f;
-            if (_sideColors.Length < _vehicleCount) _sideColors = new Color[_vehicleCount];
-            for (int i = 0; i < _vehicleCount; i++) _sideColors[i] = SideColor(_colorNames[i]);
+            PrepareSides();
             PrepareEvents();
             PrepareModels();
             PrepareRibbons();
@@ -416,7 +415,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _labelPairs[i] = -2; // Not any pair, so it's written once it shows.
                 _labelSized[i] = false;
                 if (!_labelPanelRenderers[i]) continue;
-                _propertyBlock.SetColor("_Color", _sideColors[i]);
+                _propertyBlock.SetColor("_Color", _iconColors[i]);
                 _labelPanelRenderers[i].SetPropertyBlock(_propertyBlock);
             }
         }

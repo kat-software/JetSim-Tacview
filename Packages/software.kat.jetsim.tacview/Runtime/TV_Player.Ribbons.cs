@@ -5,23 +5,28 @@ using VRC.SDKBase;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <remarks>
-    /// A trail behind each aircraft, as wide as its wings and banked with them. The flight is cut into pieces of 128 frames,
-    /// and only the pieces the trails reach into have a mesh, for every aircraft together. A mesh is made about a
-    /// millisecond a frame, in world metres, and then left alone: the shader shows the part of it that's recent, so a
-    /// playing replay only sets the time. Two rows of vertices sit on the flight path, with normals out to the wing tips.
+    /// A trail behind each aircraft like Tacview's: as wide as its wings and banked with them, light on top and dark
+    /// underneath, so it shows which way up the aircraft was all along it. The flight is cut into pieces of 64 frames, and
+    /// only the pieces the trails reach into have a mesh, for every aircraft together. A mesh is made about a millisecond a
+    /// frame, in world metres, along the same curve and rotations the models follow, and then left alone: the shader shows
+    /// the part of it that's recent, so a playing replay only sets the time. Two rows of vertices sit on the flight path,
+    /// with normals out to the wing tips.
     /// </remarks>
     public partial class TV_Player
     {
         #region RIBBONS
 
-        private const int _RIBBON_SEGMENTS = 128; // Frame gaps a piece.
-        private const int _RIBBON_PIECES = 3;
-        private const int _RIBBON_CHUNK = 16; // Vertices between clock checks.
+        private const int _RIBBON_SEGMENTS = 64; // Frame gaps a piece.
+        private const int _RIBBON_STEPS = 4; // Steps a frame gap.
+        private const int _RIBBON_ROWS = _RIBBON_SEGMENTS * _RIBBON_STEPS + 1;
+        private const int _RIBBON_CHUNK = 4; // Frame gaps of an aircraft between clock checks.
+        private const int _RIBBON_TRIANGLE_CHUNK = 32;
         private const float _RIBBON_MILLISECONDS = 1f;
 
         private Transform _ribbonRoot; // Null without trails.
         private Material _ribbonMaterial;
         private int _ribbonNowId;
+        private int _ribbonPieceCount;
         private MeshRenderer[] _ribbonRenderers = new MeshRenderer[0];
         private Mesh[] _ribbonMeshes;
         private int[] _ribbonPieces; // Which piece of the flight each mesh is of, or -1.
@@ -29,8 +34,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         // The same for every piece of a recording.
         private int _ribbonVehicles = -1;
-        private Color[] _ribbonColors;
+        private Color[] _ribbonColors; // The top colours. Alpha is which edge it is.
         private int[] _ribbonTriangles;
+        private int _ribbonTrianglesMade; // In quads.
 
         // The mesh being made.
         private System.Diagnostics.Stopwatch _ribbonWatch;
@@ -38,19 +44,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _ribbonCursor;
         private Vector3[] _ribbonVertices;
         private Vector3[] _ribbonNormals;
-        private Vector2[] _ribbonTimes;
+        private Vector2[] _ribbonTimes; // With the bottom colour, negative where the aircraft flies backwards.
         private int[] _ribbonJumps = new int[16];
         private int _ribbonJumpCount;
+        private Matrix4x4 _ribbonBasis; // For the frame gap being done.
 
         private void PrepareRibbonObjects()
         {
             if (!ribbonPrefab) return;
             _ribbonWatch = new System.Diagnostics.Stopwatch();
             _ribbonNowId = VRCShader.PropertyToID("_Now");
-            _ribbonRenderers = new MeshRenderer[_RIBBON_PIECES];
-            _ribbonMeshes = new Mesh[_RIBBON_PIECES];
-            _ribbonPieces = new int[_RIBBON_PIECES];
-            for (int i = 0; i < _RIBBON_PIECES; i++)
+            _ribbonPieceCount = Mathf.CeilToInt(ribbonSeconds * 4f / _RIBBON_SEGMENTS) + 1;
+            _ribbonRenderers = new MeshRenderer[_ribbonPieceCount];
+            _ribbonMeshes = new Mesh[_ribbonPieceCount];
+            _ribbonPieces = new int[_ribbonPieceCount];
+            for (int i = 0; i < _ribbonPieceCount; i++)
             {
                 GameObject ribbon = Instantiate(ribbonPrefab);
                 ribbon.name = "Replay Trails " + i;
@@ -78,11 +86,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!_ribbonRoot) return;
             HideRibbons();
             _ribbonSlot = -1;
-            for (int i = 0; i < _RIBBON_PIECES; i++) _ribbonPieces[i] = -1;
+            for (int i = 0; i < _ribbonPieceCount; i++) _ribbonPieces[i] = -1;
 
             int n = _vehicleCount;
             if (n == 0) return;
-            int half = (_RIBBON_SEGMENTS + 1) * n;
+            int half = _RIBBON_ROWS * n;
             if (_ribbonVehicles != n)
             {
                 _ribbonVehicles = n;
@@ -90,33 +98,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _ribbonNormals = new Vector3[half * 2];
                 _ribbonTimes = new Vector2[half * 2];
                 _ribbonColors = new Color[half * 2];
-                _ribbonTriangles = new int[_RIBBON_SEGMENTS * n * 6];
-
-                // One segment's triangles, then each segment's are the last one's moved on.
-                int t = 0;
-                int segmentCount = _RIBBON_SEGMENTS * n;
-                for (int v = 0; v < segmentCount; v++)
-                {
-                    _ribbonTriangles[t] = v;
-                    _ribbonTriangles[t + 1] = v + n;
-                    _ribbonTriangles[t + 2] = v + half;
-                    _ribbonTriangles[t + 3] = v + half;
-                    _ribbonTriangles[t + 4] = v + n;
-                    _ribbonTriangles[t + 5] = v + n + half;
-                    t += 6;
-                }
+                _ribbonTriangles = new int[(_RIBBON_ROWS - 1) * n * 6];
+                _ribbonTrianglesMade = 0;
                 foreach (Mesh mesh in _ribbonMeshes) mesh.Clear();
             }
 
-            // A row of colours, doubled until it fills.
-            for (int i = 0; i < n; i++) _ribbonColors[i] = _sideColors[i];
-            int filled = n;
-            int total = half * 2;
-            while (filled < total)
+            // A row of colours for each edge, doubled until it fills that half.
+            for (int edge = 0; edge < 2; edge++)
             {
-                int copy = Mathf.Min(filled, total - filled);
-                System.Array.Copy(_ribbonColors, 0, _ribbonColors, filled, copy);
-                filled += copy;
+                int start = edge * half;
+                for (int i = 0; i < n; i++)
+                {
+                    Color color = _topColors[i];
+                    color.a = edge;
+                    _ribbonColors[start + i] = color;
+                }
+                for (int filled = n; filled < half; filled *= 2)
+                    System.Array.Copy(_ribbonColors, start, _ribbonColors, start + filled, Mathf.Min(filled, half - filled));
             }
         }
 
@@ -127,15 +125,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int last = _pair / _RIBBON_SEGMENTS;
             int first = last;
             float from = _time - ribbonSeconds;
-            while (first > 0 && last - first < _RIBBON_PIECES - 1 && _frameTimes[first * _RIBBON_SEGMENTS] > from) first--;
+            while (first > 0 && last - first < _ribbonPieceCount - 1 && _frameTimes[first * _RIBBON_SEGMENTS] > from) first--;
 
-            for (int i = 0; i < _RIBBON_PIECES; i++)
+            for (int i = 0; i < _ribbonPieceCount; i++)
             {
                 int piece = _ribbonPieces[i];
                 bool wanted = piece >= first && piece <= last;
                 _ribbonRenderers[i].enabled = wanted && i != _ribbonSlot;
                 if (!wanted && i == _ribbonSlot) _ribbonSlot = -1; // Seeked away.
-                if (!wanted && i != _ribbonSlot) _ribbonPieces[i] = -1;
+                if (!wanted) _ribbonPieces[i] = -1;
             }
             if (_ribbonSlot >= 0) return;
 
@@ -159,56 +157,102 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _ribbonWatch.Restart();
             do
             {
-                MakeRibbonChunk();
+                if (_ribbonTrianglesMade < (_RIBBON_ROWS - 1) * _ribbonVehicles) MakeRibbonTriangles();
+                else MakeRibbonChunk();
                 if (_ribbonSlot < 0) return;
             } while (_ribbonWatch.Elapsed.TotalMilliseconds < _RIBBON_MILLISECONDS);
         }
 
+        private void MakeRibbonTriangles()
+        {
+            int n = _ribbonVehicles;
+            int half = _RIBBON_ROWS * n;
+            int quads = (_RIBBON_ROWS - 1) * n;
+            int end = Mathf.Min(_ribbonTrianglesMade + _RIBBON_TRIANGLE_CHUNK, quads);
+            int[] triangles = _ribbonTriangles;
+            // Clockwise from above, so the front is the top.
+            int t = _ribbonTrianglesMade * 6;
+            for (int v = _ribbonTrianglesMade; v < end; v++)
+            {
+                triangles[t] = v;
+                triangles[t + 1] = v + n;
+                triangles[t + 2] = v + half;
+                triangles[t + 3] = v + half;
+                triangles[t + 4] = v + n;
+                triangles[t + 5] = v + n + half;
+                t += 6;
+            }
+            _ribbonTrianglesMade = end;
+        }
+
+        /// <summary>A few frame gaps of aircraft: where each step of them is, and where its wing tips are.</summary>
         private void MakeRibbonChunk()
         {
             int n = _vehicleCount;
             int firstFrame = _ribbonPieces[_ribbonSlot] * _RIBBON_SEGMENTS;
-            int rows = Mathf.Min(_RIBBON_SEGMENTS + 1, _frameCount - firstFrame);
-            int count = rows * n;
-            int half = (_RIBBON_SEGMENTS + 1) * n;
-            int source = firstFrame * n;
-            if (_ribbonCursor == 0) System.Array.Copy(_positions, source, _ribbonVertices, 0, count);
-
+            int gaps = Mathf.Min(_RIBBON_SEGMENTS, _frameCount - 1 - firstFrame);
+            int count = gaps * n;
+            int half = _RIBBON_ROWS * n;
             int end = Mathf.Min(_ribbonCursor + _RIBBON_CHUNK, count);
-            for (int i = _ribbonCursor; i < end; i++)
+            for (int c = _ribbonCursor; c < end; c++)
             {
-                int vehicle = i % n;
-                Vector3 tip = _rotations[source + i] * new Vector3(_halfSpans[vehicle], 0f, 0f);
-                _ribbonNormals[i] = -tip;
-                _ribbonNormals[half + i] = tip;
-                int frame = firstFrame + i / n;
-                float time = _frameTimes[frame];
-                _ribbonTimes[i] = new Vector2(time, 0f);
+                int vehicle = c % n;
+                int gap = c / n;
+                int frame = firstFrame + gap;
+                int next = frame + 1;
+                int before = frame > 0 ? frame - 1 : 0;
+                int after = next + 1 < _frameCount ? next + 1 : next;
+                float t0 = _frameTimes[frame];
+                float length = _frameTimes[next] - t0;
+                if (vehicle == 0) _ribbonBasis = CurveBasis(_frameTimes[before], t0, _frameTimes[next], _frameTimes[after]);
 
-                // Not across a respawn or a teleport.
-                if (i + n >= count) continue;
-                float reach = _TELEPORT_SPEED * (_frameTimes[frame + 1] - time);
-                if ((_positions[source + i + n] - _positions[source + i]).sqrMagnitude <= reach * reach) continue;
-                if (_ribbonJumpCount == _ribbonJumps.Length)
+                Vector3 p0 = _positions[frame * n + vehicle];
+                Vector3 p1 = _positions[next * n + vehicle];
+                Vector3 pBefore = _positions[before * n + vehicle];
+                Vector3 pAfter = _positions[after * n + vehicle];
+                Vector3 move = p1 - p0;
+                float reach = _TELEPORT_SPEED * length;
+                // Not across a respawn or a teleport, and not bent towards one.
+                if (move.sqrMagnitude > reach * reach) AddRibbonJump(c);
+                float reachBefore = _TELEPORT_SPEED * (t0 - _frameTimes[before]);
+                if ((p0 - pBefore).sqrMagnitude > reachBefore * reachBefore) pBefore = p0 - move;
+                float reachAfter = _TELEPORT_SPEED * (_frameTimes[after] - _frameTimes[next]);
+                if ((pAfter - p1).sqrMagnitude > reachAfter * reachAfter) pAfter = p1 + move;
+
+                Matrix4x4 curve = new Matrix4x4(pBefore, p0, p1, pAfter) * _ribbonBasis;
+                Quaternion q0 = _rotations[frame * n + vehicle];
+                Quaternion q1 = _rotations[next * n + vehicle];
+                Vector3 tip = new Vector3(_halfSpans[vehicle], 0f, 0f);
+                // Flying backwards, the front of the mesh is the bottom.
+                float bottom = Vector3.Dot(q0 * Vector3.forward, move) < -0.5f ? -_bottomCodes[vehicle] : _bottomCodes[vehicle];
+                int slot = gap * _RIBBON_STEPS * n + vehicle;
+                for (int step = 0; step < _RIBBON_STEPS; step++)
                 {
-                    var grown = new int[_ribbonJumpCount * 2];
-                    _ribbonJumps.CopyTo(grown, 0);
-                    _ribbonJumps = grown;
+                    float s = step * (1f / _RIBBON_STEPS);
+                    float s2 = s * s;
+                    Vector3 right = Quaternion.Slerp(q0, q1, s) * tip;
+                    _ribbonVertices[slot] = curve.MultiplyPoint3x4(new Vector3(s, s2, s2 * s));
+                    _ribbonNormals[slot] = -right;
+                    _ribbonNormals[half + slot] = right;
+                    _ribbonTimes[slot] = new Vector2(t0 + length * s, bottom);
+                    slot += n;
                 }
-                _ribbonJumps[_ribbonJumpCount++] = i;
+                if (gap + 1 < gaps) continue;
+
+                // The last frame ends it, and after it every row is that one again, so it has no size.
+                Vector3 lastRight = q1 * tip;
+                for (int row = gaps * _RIBBON_STEPS; row < _RIBBON_ROWS; row++)
+                {
+                    _ribbonVertices[slot] = p1;
+                    _ribbonNormals[slot] = -lastRight;
+                    _ribbonNormals[half + slot] = lastRight;
+                    _ribbonTimes[slot] = new Vector2(t0 + length, bottom);
+                    slot += n;
+                }
             }
             _ribbonCursor = end;
             if (end < count) return;
 
-            // After the last frame, every row is the last one again, so it has no size.
-            while (count < half)
-            {
-                System.Array.Copy(_ribbonVertices, count - n, _ribbonVertices, count, n);
-                System.Array.Copy(_ribbonNormals, count - n, _ribbonNormals, count, n);
-                System.Array.Copy(_ribbonNormals, half + count - n, _ribbonNormals, half + count, n);
-                System.Array.Copy(_ribbonTimes, count - n, _ribbonTimes, count, n);
-                count += n;
-            }
             System.Array.Copy(_ribbonVertices, 0, _ribbonVertices, half, half);
             System.Array.Copy(_ribbonTimes, 0, _ribbonTimes, half, half);
 
@@ -216,7 +260,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_ribbonJumpCount > 0)
             {
                 triangles = (int[])_ribbonTriangles.Clone();
-                for (int j = 0; j < _ribbonJumpCount; j++) System.Array.Clear(triangles, _ribbonJumps[j] * 6, 6);
+                for (int j = 0; j < _ribbonJumpCount; j++)
+                {
+                    int jump = _ribbonJumps[j];
+                    int quad = jump / n * _RIBBON_STEPS * n + jump % n;
+                    for (int step = 0; step < _RIBBON_STEPS; step++) System.Array.Clear(triangles, (quad + step * n) * 6, 6);
+                }
             }
 
             Mesh mesh = _ribbonMeshes[_ribbonSlot];
@@ -229,6 +278,35 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _ribbonRenderers[_ribbonSlot].enabled = _isLoaded && _awake;
             _ribbonSlot = -1;
             ChooseRibbons(); // In case another one is missing.
+        }
+
+        private void AddRibbonJump(int gap)
+        {
+            if (_ribbonJumpCount == _ribbonJumps.Length)
+            {
+                var grown = new int[_ribbonJumpCount * 2];
+                _ribbonJumps.CopyTo(grown, 0);
+                _ribbonJumps = grown;
+            }
+            _ribbonJumps[_ribbonJumpCount++] = gap;
+        }
+
+        /// <summary>
+        /// What SetPair's curve is made with, in metres: the four frames around a gap times it, by the powers of the share of
+        /// the gap, is where the aircraft is.
+        /// </summary>
+        private static Matrix4x4 CurveBasis(float before, float t0, float t1, float after)
+        {
+            float length = t1 - t0;
+            float spanIn = t1 - before;
+            float spanOut = after - t0;
+            float a = spanIn > 0f ? length / spanIn : 0f;
+            float b = spanOut > 0f ? length / spanOut : 0f;
+            return new Matrix4x4(
+                new Vector4(-a, 0f, a, 0f),
+                new Vector4(2f * a, b - 3f, 3f - 2f * a, -b),
+                new Vector4(-a, 2f - b, a - 2f, b),
+                new Vector4(0f, 1f, 0f, 0f));
         }
 
         private void HideRibbons()

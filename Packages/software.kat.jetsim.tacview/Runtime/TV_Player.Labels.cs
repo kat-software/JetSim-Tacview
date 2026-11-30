@@ -8,14 +8,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// Each label has the aircraft's callsign, type and pilot, and what it's doing, like Tacview's. The flight data is worked
     /// out from the frames around the clock, so it's the same for every kind of recording. A label's text is rebuilt once
     /// per frame pair, one label a frame, since each rebuild makes a new text mesh.
-    /// Positions in compact recordings are in whole metres, so what's worked out from them is averaged over 1.5 seconds.
+    /// Positions in compact recordings are in whole metres, so what's worked out from them is averaged over 2 seconds, like Tacview does.
     /// </remarks>
     public partial class TV_Player
     {
         #region LABEL TEXTS
 
         private const string _UNOCCUPIED = "Unoccupied";
-        private const float _DATA_WINDOW = 0.75f; // Seconds to either side.
+        private const float _DATA_WINDOW = 1f; // Seconds to either side, as Tacview.
         private const float _KNOTS = 1.943844f; // From m/s.
         private const float _FEET = 3.28084f; // From metres.
         private const float _FEET_PER_MINUTE = 196.8504f; // From m/s.

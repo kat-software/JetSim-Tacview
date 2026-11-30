@@ -1,10 +1,13 @@
-// The trail behind each aircraft: the last part of its flight, as wide as its wings and banked with them.
-// The mesh has both edges of the trail at the aircraft's place, with a normal out to the wing tip, and the time in uv.x.
+// The trail behind each aircraft, like Tacview's: the last part of its flight, as wide as its wings and banked with them,
+// in its side's light colour on top and dark one underneath. The mesh has both edges of the trail at the aircraft's place,
+// with a normal out to the wing tip. uv is the time and the bottom colour as one number, negative where the front of the
+// mesh is the bottom. The colour is the top's, with which edge it is in alpha.
 Shader "KatSoftware/JetSim/Tacview/Ribbon"
 {
     Properties
     {
-        _Alpha ("Alpha at the aircraft", Range(0, 1)) = 0.6
+        _Alpha ("Alpha at the aircraft", Range(0, 1)) = 0.95
+        _Edge ("Where the light edge underneath starts", Range(0, 1)) = 0.75
         _MinHalfWidth ("Least half width, in table units", Float) = 0.0006
         [HideInInspector] _TableHalf ("Half the table's size, and whether to cut", Vector) = (0, 0, 0, 0)
     }
@@ -27,6 +30,7 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
             #include "UnityCG.cginc"
 
             float _Alpha;
+            float _Edge;
             float _MinHalfWidth;
             float _MapScale; // Table units per metre.
             float _Now;
@@ -46,10 +50,11 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
             struct v2f
             {
                 float4 pos : SV_POSITION;
-                fixed4 color : COLOR;
+                float4 color : COLOR; // The top's, and the edge.
                 float time : TEXCOORD0;
                 float3 table : TEXCOORD1;
                 UNITY_FOG_COORDS(2)
+                nointerpolation float4 bottom : TEXCOORD3; // And whether the front is the top.
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -67,18 +72,28 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
                 o.pos = UnityWorldToClipPos(world.xyz);
                 o.table = mul(_WorldToTable, world).xyz;
                 o.time = v.uv.x;
-                o.color = v.color;
+                float code = abs(v.uv.y);
+                float3 bottom = float3(floor(code / 65536), fmod(floor(code / 256), 256), fmod(code, 256)) / 255;
+                float3 top = v.color.rgb;
+                #ifndef UNITY_COLORSPACE_GAMMA
+                bottom = GammaToLinearSpace(bottom);
+                top = GammaToLinearSpace(top);
+                #endif
+                o.bottom = float4(bottom, v.uv.y >= 0 ? 1 : -1);
+                o.color = float4(top, v.color.a * 2 - 1);
                 UNITY_TRANSFER_FOG(o, o.pos);
                 return o;
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            fixed4 frag(v2f i, fixed facing : VFACE) : SV_Target
             {
                 float age = _Now - i.time;
                 clip(min(age, _Length - age));
                 if (_TableHalf.z > 0) clip(min(min(_TableHalf.x - abs(i.table.x), _TableHalf.y - abs(i.table.z)), i.table.y - _TableHalf.w));
-                fixed4 c = i.color;
-                c.a *= _Alpha * (1 - age / _Length);
+                // Underneath, the edges are the top's colour, as if it wrapped around.
+                bool top = facing * i.bottom.w > 0;
+                float edge = top ? 1 : smoothstep(_Edge, _Edge + 0.08, abs(i.color.a));
+                fixed4 c = fixed4(lerp(i.bottom.rgb, i.color.rgb, edge), _Alpha * (1 - age / _Length));
                 UNITY_APPLY_FOG(i.fogCoord, c);
                 return c;
             }

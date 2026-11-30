@@ -25,7 +25,8 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _Alpha: 0.6
+    - _Alpha: 0.95
+    - _Edge: 0.75
     - _MinHalfWidth: 0.0006
     m_Colors:
     - _TableHalf: {r: 0, g: 0, b: 0, a: 0}

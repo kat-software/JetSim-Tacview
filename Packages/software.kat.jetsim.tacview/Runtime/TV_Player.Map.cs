@@ -96,24 +96,43 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region SIDES
 
-        private string[] _colorNames;
-        private Color[] _sideColors = new Color[0];
+        // Tacview's own colours, from its Data-ObjectsColors.xml: the icon, the top and bottom of a trail, and the model.
+        private readonly string[] _sideNames = { "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Violet" };
+        private readonly int[] _iconHex = { 0xFF0000, 0xFF7F00, 0xFFC30B, 0x006000, 0x00ACC1, 0x00209F, 0xFE00FD };
+        private readonly int[] _topHex = { 0xFCB4B4, 0xF9CFB3, 0xFFFF00, 0xB4FCB4, 0x00FFFF, 0xB4B4FC, 0xFBB4FC };
+        private readonly int[] _bottomHex = { 0x900048, 0x974806, 0xFCE205, 0x189C00, 0x00838F, 0x004890, 0x8E0090 };
+        private readonly int[] _modelHex = { 0xB80058, 0xE36C09, 0xFFD300, 0x54B400, 0x00ACC1, 0x0054B4, 0xB200B4 };
+        private const int _UNKNOWN_ICON = 0x606060;
+        private const int _UNKNOWN_TOP = 0xD9D9D9;
+        private const int _UNKNOWN_BOTTOM = 0x8E8E8E;
+        private const int _UNKNOWN_MODEL = 0xADADAD;
 
-        /// <summary>The recording's colour for an aircraft, as Tacview draws it.</summary>
-        private static Color SideColor(string colorName)
+        private string[] _colorNames;
+        private Color[] _sideColors = new Color[0]; // The models'.
+        private Color[] _iconColors = new Color[0]; // The labels' borders.
+        private Color[] _topColors = new Color[0]; // The trails'.
+        private float[] _bottomCodes = new float[0]; // The trails' bottoms, as red, green and blue in one number.
+
+        private void PrepareSides()
         {
-            switch (colorName)
+            if (_sideColors.Length < _vehicleCount)
             {
-                case "Red": return new Color(0.92f, 0.2f, 0.18f, 1f);
-                case "Orange": return new Color(1f, 0.55f, 0.1f, 1f);
-                case "Yellow": return new Color(0.95f, 0.85f, 0.2f, 1f);
-                case "Green": return new Color(0.2f, 0.75f, 0.3f, 1f);
-                case "Cyan": return new Color(0.1f, 0.75f, 0.9f, 1f);
-                case "Blue": return new Color(0.2f, 0.4f, 1f, 1f);
-                case "Violet": return new Color(0.65f, 0.35f, 0.95f, 1f);
-                default: return new Color(0.75f, 0.75f, 0.75f, 1f);
+                _sideColors = new Color[_vehicleCount];
+                _iconColors = new Color[_vehicleCount];
+                _topColors = new Color[_vehicleCount];
+                _bottomCodes = new float[_vehicleCount];
+            }
+            for (int i = 0; i < _vehicleCount; i++)
+            {
+                int side = System.Array.IndexOf(_sideNames, _colorNames[i]);
+                _sideColors[i] = HexColor(side >= 0 ? _modelHex[side] : _UNKNOWN_MODEL);
+                _iconColors[i] = HexColor(side >= 0 ? _iconHex[side] : _UNKNOWN_ICON);
+                _topColors[i] = HexColor(side >= 0 ? _topHex[side] : _UNKNOWN_TOP);
+                _bottomCodes[i] = side >= 0 ? _bottomHex[side] : _UNKNOWN_BOTTOM;
             }
         }
+
+        private static Color HexColor(int hex) => new Color(((hex >> 16) & 255) / 255f, ((hex >> 8) & 255) / 255f, (hex & 255) / 255f, 1f);
 
         #endregion // SIDES
     }
