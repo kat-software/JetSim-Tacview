@@ -59,6 +59,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private Slider timeline;
         [SerializeField] private TextMeshProUGUI timeText;
         [SerializeField] private TextMeshProUGUI speedText;
+        [Tooltip("Zooms the table, just for you, from 0 for the whole map to 1. Point its On Value Changed at _OnZoomChanged.")]
+        [SerializeField] private Slider zoomSlider;
+        [SerializeField] private TextMeshProUGUI zoomText;
         [Tooltip("Greyed out for players who can't use the controls while they're locked.")]
         [SerializeField] private Selectable[] lockedSelectables = new Selectable[0];
         [Tooltip("Shown while locked.")]
@@ -893,6 +896,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return;
             }
             Seek_Internal(timeline.value * player.Duration);
+        }
+
+        /// <remarks>Public for a UI slider. Don't call this.</remarks>
+        public void _OnZoomChanged()
+        {
+            // Each step along the slider zooms by the same factor.
+            player.SetZoom(Mathf.Pow(TV_Player._MAX_ZOOM, zoomSlider.value));
+            if (zoomText) zoomText.text = player.Zoom.ToString("0.#") + "×";
         }
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>

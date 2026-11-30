@@ -201,7 +201,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI progressText = MakeText(progress.transform, "Progress Text", "", 20f, 400f, 740f, 30f, 22f);
             Slider progressBar = MakeSlider(progress.transform, "Progress Bar", 20f, 434f, 740f, 22f, null, null, false);
 
-            Set(controls, ("timeline", timeline), ("timeText", time), ("speedText", speed), ("lockedIndicator", lockedText), ("unlockedIndicator", unlockedText),
+            MakeText(c, "Zoom Label", "Zoom", 20f, 480f, 90f, 40f, 26f);
+            Slider zoom = MakeSlider(c, "Zoom", 110f, 485f, 550f, 30f, playback, "_OnZoomChanged", true);
+            TextMeshProUGUI zoomText = MakeText(c, "Zoom Text", "1×", 680f, 480f, 80f, 40f, 26f);
+
+            Set(controls, ("timeline", timeline), ("timeText", time), ("speedText", speed), ("zoomSlider", zoom), ("zoomText", zoomText), ("lockedIndicator", lockedText), ("unlockedIndicator", unlockedText),
                 ("previewIndicator", previewText), ("previewButton", preview), ("trimStartSlider", trimStart), ("trimEndSlider", trimEnd),
                 ("trimHandles", trimHandles), ("trimText", trimText), ("playForEveryoneButton", playForEveryone), ("statusText", status),
                 ("marksRoot", marks), ("killMark", killMark), ("takeOffMark", takeOffMark), ("landingMark", landingMark), ("exportButton", export),
