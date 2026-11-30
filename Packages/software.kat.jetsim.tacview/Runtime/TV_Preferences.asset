@@ -744,7 +744,8 @@ MonoBehaviour:
     - Name: tooltip
       Entry: 1
       Data: 'The check mark of each setting, by its bit: pilot, callsign, IAS, CAS,
-        TAS, Mach, VS, AoA, G, TRT, TRD, KE, PE, SE, distance, lift, 3-9, waterline.'
+        TAS, Mach, VS, AoA, G, TRT, TRD, KE, PE, SE, distance, lift, 3-9, waterline,
+        fuel.'
     - Name: 
       Entry: 8
       Data: 
