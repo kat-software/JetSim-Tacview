@@ -86,8 +86,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < _vehicleCount; i++)
             {
                 if (_labelPilots[i] == _currentPilots[i] || _labelPairs.Length <= i) continue;
-                _labelPairs[i] = -2;
-                if (_visible[i]) SetLabelText(i);
+                _labelPairs[i] = _UNWRITTEN;
+                if (_visible[i] && ShowsLabels()) SetLabelText(i);
             }
         }
 

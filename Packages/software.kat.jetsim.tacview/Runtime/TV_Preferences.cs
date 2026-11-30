@@ -1,0 +1,259 @@
+
+using TMPro;
+using UdonSharp;
+using UnityEngine;
+using VRC.SDK3.Components;
+using VRC.SDK3.Persistence;
+using VRC.SDKBase;
+
+namespace KatSoftware.JetSim.Tacview.Runtime
+{
+    /// <summary>
+    /// A window with what the local player wants to see on a table: what labels say, and which lines aircraft have. Saved
+    /// in their player data.
+    /// </summary>
+    /// <remarks>
+    /// A declutter level is a profile: picking one sets everything else. Changing anything by itself makes the level Custom.
+    /// Everything is one whole number, a bit per setting, so saving it is a few bytes. Every table shows the same, since
+    /// they hear about each other's saves through the player data.
+    /// </remarks>
+    [AddComponentMenu("KatSoftware/JetSim/Tacview/Preferences")]
+    [DisallowMultipleComponent]
+    [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
+    public class TV_Preferences : UdonSharpBehaviour
+    {
+        #region SETTINGS
+
+        // A bit each.
+        public const int _PILOT = 1;
+        public const int _CALLSIGN = 1 << 1;
+        public const int _IAS = 1 << 2;
+        public const int _CAS = 1 << 3;
+        public const int _TAS = 1 << 4;
+        public const int _MACH = 1 << 5;
+        public const int _VERTICAL_SPEED = 1 << 6;
+        public const int _ANGLE_OF_ATTACK = 1 << 7;
+        public const int _G_FORCE = 1 << 8;
+        public const int _TURN_RATE = 1 << 9;
+        public const int _TURN_RADIUS = 1 << 10;
+        public const int _KINETIC_ENERGY = 1 << 11;
+        public const int _POTENTIAL_ENERGY = 1 << 12;
+        public const int _SPECIFIC_ENERGY = 1 << 13;
+        public const int _BANDIT_DISTANCE = 1 << 14;
+        public const int _LIFT_LINE = 1 << 15;
+        public const int _WING_LINE = 1 << 16; // 3-9.
+        public const int _WATERLINE = 1 << 17;
+        private const int _ALL = (1 << 18) - 1;
+
+        public const int _DEFAULT = _PILOT | _IAS | _ANGLE_OF_ATTACK | _G_FORCE | _TURN_RATE | _TURN_RADIUS | _LIFT_LINE | _WATERLINE;
+
+        private const int _LEVEL_NONE = 0;
+        private const int _LEVEL_NAMES = 1;
+        private const int _LEVEL_DEFAULT = 2;
+        private const int _LEVEL_CUSTOM = 3;
+
+        #endregion // SETTINGS
+
+        #region PRIVATE FIELDS
+
+        [SerializeField] private TV_Player player;
+
+        [Header("Window")]
+        [SerializeField] private GameObject window;
+        [Tooltip("The chosen declutter level.")]
+        [SerializeField] private TextMeshProUGUI levelText;
+        [Tooltip("The declutter levels to choose from, shown while that menu is open.")]
+        [SerializeField] private GameObject[] levelOptions = new GameObject[0];
+        [Tooltip("The chosen speeds.")]
+        [SerializeField] private TextMeshProUGUI speedText;
+        [SerializeField] private GameObject[] speedOptions = new GameObject[0];
+        [Tooltip("The chosen energies.")]
+        [SerializeField] private TextMeshProUGUI energyText;
+        [SerializeField] private GameObject[] energyOptions = new GameObject[0];
+        [Tooltip("The check mark of each setting, by its bit: pilot, callsign, IAS, CAS, TAS, Mach, VS, AoA, G, TRT, TRD, KE, PE, SE, distance, lift, 3-9, waterline.")]
+        [SerializeField] private GameObject[] checks = new GameObject[0];
+        [Tooltip("The check mark of each declutter level.")]
+        [SerializeField] private GameObject[] levelChecks = new GameObject[0];
+
+        private const string _KEY = "JetSimTacview-Preferences";
+        private const int _VERSION_SHIFT = 28;
+        private const int _VERSION = 1;
+        private const int _LEVEL_SHIFT = 24;
+        private const float _SAVE_DELAY = 1f; // After the last change, so a few quick ones are one save.
+
+        private VRCPlayerApi _localPlayer;
+        private bool _restored; // Writing before that does nothing, and would lose what was saved.
+        private int _settings = _DEFAULT;
+        private int _level = _LEVEL_DEFAULT;
+        private bool _unsaved;
+        private VRCTweenHandle _save;
+
+        #endregion // PRIVATE FIELDS
+
+        ////////////////
+
+        #region UNITY
+
+        private void Start()
+        {
+            _localPlayer = Networking.LocalPlayer;
+            if (window) window.SetActive(false);
+            SetMenus(false, false, false);
+            Apply();
+        }
+
+        #endregion // UNITY
+
+        #region VRC OVERRIDES
+
+        public override void OnPlayerRestored(VRCPlayerApi restored)
+        {
+            if (!restored.isLocal) return;
+            _restored = true;
+            if (_unsaved) SaveSoon(); // Changed before it loaded.
+            else Load(restored);
+        }
+
+        /// <remarks>Another table's window may have saved.</remarks>
+        public override void OnPlayerDataUpdated(VRCPlayerApi updated, PlayerData.Info[] infos)
+        {
+            if (updated.isLocal && _restored && !_unsaved) Load(updated);
+        }
+
+        #endregion // VRC OVERRIDES
+
+        #region SAVING
+
+        private void Load(VRCPlayerApi from)
+        {
+            if (!PlayerData.TryGetInt(from, _KEY, out int saved)) return;
+            if (saved >> _VERSION_SHIFT != _VERSION) return;
+            int settings = saved & _ALL;
+            int level = Mathf.Clamp((saved >> _LEVEL_SHIFT) & 15, _LEVEL_NONE, _LEVEL_CUSTOM);
+            // A profile is what it is now, also if it was something else when it was saved.
+            if (level != _LEVEL_CUSTOM) settings = Profile(level);
+            if (settings == _settings && level == _level) return;
+            _settings = settings;
+            _level = level;
+            Apply();
+        }
+
+        private void SaveSoon()
+        {
+            _unsaved = true;
+            _save.Kill();
+            if (_restored) _save = VRCTween.DelayedCall(this, nameof(_SaveNow), _SAVE_DELAY);
+        }
+
+        /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
+        public void _SaveNow()
+        {
+            _save.Kill();
+            if (!_unsaved || !_restored) return;
+            _unsaved = false;
+            PlayerData.SetInt(_KEY, _VERSION << _VERSION_SHIFT | _level << _LEVEL_SHIFT | _settings);
+        }
+
+        #endregion // SAVING
+
+        #region CHANGING
+
+        private static int Profile(int level) => level == _LEVEL_NONE ? 0 : level == _LEVEL_NAMES ? _PILOT : _DEFAULT;
+
+        private void SetLevel(int level)
+        {
+            SetMenus(false, false, false);
+            if (level == _level) return;
+            _level = level;
+            if (level != _LEVEL_CUSTOM) _settings = Profile(level);
+            Apply();
+            SaveSoon();
+        }
+
+        private void Toggle(int setting)
+        {
+            _settings ^= setting;
+            _level = _LEVEL_CUSTOM;
+            Apply();
+            SaveSoon();
+        }
+
+        private void Apply()
+        {
+            player._SetShown(_settings);
+
+            int count = checks.Length;
+            for (int i = 0; i < count; i++) checks[i].SetActive((_settings & 1 << i) != 0);
+            int levels = levelChecks.Length;
+            for (int i = 0; i < levels; i++) levelChecks[i].SetActive(i == _level);
+            if (levelText) levelText.text = _level == _LEVEL_NONE ? "No Labels" : _level == _LEVEL_NAMES ? "Names Only" : _level == _LEVEL_DEFAULT ? "Default" : "Custom";
+            if (speedText) speedText.text = Chosen(_IAS, "IAS", _CAS, "CAS", _TAS, "TAS");
+            if (energyText) energyText.text = Chosen(_KINETIC_ENERGY, "KE", _POTENTIAL_ENERGY, "PE", _SPECIFIC_ENERGY, "SE");
+        }
+
+        private string Chosen(int a, string nameA, int b, string nameB, int c, string nameC)
+        {
+            string chosen = (_settings & a) != 0 ? nameA : "";
+            if ((_settings & b) != 0) chosen += (chosen != "" ? ", " : "") + nameB;
+            if ((_settings & c) != 0) chosen += (chosen != "" ? ", " : "") + nameC;
+            return chosen != "" ? chosen : "None";
+        }
+
+        private void SetMenus(bool levels, bool speeds, bool energies)
+        {
+            foreach (GameObject option in levelOptions) option.SetActive(levels);
+            foreach (GameObject option in speedOptions) option.SetActive(speeds);
+            foreach (GameObject option in energyOptions) option.SetActive(energies);
+        }
+
+        private bool IsOpen(GameObject[] options) => options.Length > 0 && options[0].activeSelf;
+
+        #endregion // CHANGING
+
+        #region UI EVENTS
+
+        // All public for UI buttons. Don't call them.
+
+        public void _Open()
+        {
+            if (window) window.SetActive(true);
+        }
+
+        public void _Close()
+        {
+            SetMenus(false, false, false);
+            if (window) window.SetActive(false);
+            _SaveNow();
+        }
+
+        public void _LevelMenu() => SetMenus(!IsOpen(levelOptions), false, false);
+        public void _SpeedMenu() => SetMenus(false, !IsOpen(speedOptions), false);
+        public void _EnergyMenu() => SetMenus(false, false, !IsOpen(energyOptions));
+
+        public void _LevelNone() => SetLevel(_LEVEL_NONE);
+        public void _LevelNames() => SetLevel(_LEVEL_NAMES);
+        public void _LevelDefault() => SetLevel(_LEVEL_DEFAULT);
+        public void _LevelCustom() => SetLevel(_LEVEL_CUSTOM);
+
+        public void _TogglePilot() => Toggle(_PILOT);
+        public void _ToggleCallsign() => Toggle(_CALLSIGN);
+        public void _ToggleIas() => Toggle(_IAS);
+        public void _ToggleCas() => Toggle(_CAS);
+        public void _ToggleTas() => Toggle(_TAS);
+        public void _ToggleMach() => Toggle(_MACH);
+        public void _ToggleVerticalSpeed() => Toggle(_VERTICAL_SPEED);
+        public void _ToggleAngleOfAttack() => Toggle(_ANGLE_OF_ATTACK);
+        public void _ToggleGForce() => Toggle(_G_FORCE);
+        public void _ToggleTurnRate() => Toggle(_TURN_RATE);
+        public void _ToggleTurnRadius() => Toggle(_TURN_RADIUS);
+        public void _ToggleKineticEnergy() => Toggle(_KINETIC_ENERGY);
+        public void _TogglePotentialEnergy() => Toggle(_POTENTIAL_ENERGY);
+        public void _ToggleSpecificEnergy() => Toggle(_SPECIFIC_ENERGY);
+        public void _ToggleBanditDistance() => Toggle(_BANDIT_DISTANCE);
+        public void _ToggleLiftLine() => Toggle(_LIFT_LINE);
+        public void _ToggleWingLine() => Toggle(_WING_LINE);
+        public void _ToggleWaterline() => Toggle(_WATERLINE);
+
+        #endregion // UI EVENTS
+    }
+}

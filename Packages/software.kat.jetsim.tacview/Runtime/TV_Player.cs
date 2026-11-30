@@ -106,10 +106,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private float ribbonSeconds = 20f;
         [Tooltip("Zoomed in, keeps the lowest aircraft just above the table too. Otherwise the view only follows sideways, and the ground stays where it is.")]
         [SerializeField] private bool followHeight;
-        [Tooltip("Shown above each model. Needs a TextMeshPro in it. An object called Panel in it becomes as wide as the text needs, with its border in the side's colour. Leave it empty for no labels.")]
+        [Tooltip("Shown above each model. Needs a TextMeshPro in it. An object called Panel in it becomes as big as the text needs, with its border in the side's colour, and one called Text is kept in its middle. Leave it empty for no labels.")]
         [SerializeField] private GameObject labelPrefab;
-        [Tooltip("Whether labels show speed, turn rate and so on, or only who it is.")]
-        [SerializeField] private bool showFlightData = true;
+        [Tooltip("The lines out of each aircraft. Needs a MeshFilter and a MeshRenderer with the Lines shader. Leave it empty for no lines.")]
+        [SerializeField] private GameObject linesPrefab;
         [Tooltip("How far above its model a label sits, in map root units.")]
         [SerializeField] private float labelHeight = 0.02f;
         [Tooltip("Shown where a vehicle was destroyed, growing and fading out. A sphere 1 unit across with a transparent material. Leave it empty for no explosions.")]
@@ -232,7 +232,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
                 ApplyTime();
             }
-            else if (_isLoaded && labelPrefab)
+            else if (_isLoaded && labelPrefab && ShowsLabels())
             {
                 FaceLabels();
                 UpdateNextLabel();
@@ -378,6 +378,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (_modelSources[i] != prefab)
                 {
                     if (_models[i]) Destroy(_models[i].gameObject);
+                    _lines[i] = null; // They go with it.
                     GameObject model = Instantiate(prefab);
                     model.name = "Replay " + i;
                     model.SetActive(false);
@@ -394,6 +395,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _models[i].SetParent(_mapRoot, false);
                 _models[i].localScale = prefab.transform.localScale * (_inverseScale * modelScale);
                 SetModelAlpha(i, 1f);
+                PrepareLines(i);
 
                 if (!labelPrefab) continue;
                 if (!_labels[i])
@@ -405,19 +407,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     _labelTexts[i] = label.GetComponentInChildren<TextMeshPro>(true);
                     Transform panel = label.transform.Find("Panel");
                     _labelPanels[i] = panel;
-                    if (panel)
-                    {
-                        _labelPanelRenderers[i] = panel.GetComponent<Renderer>();
-                        _labelPanelSizes[i] = panel.localScale;
-                    }
+                    _labelTextPlaces[i] = label.transform.Find("Text");
+                    if (panel) _labelPanelRenderers[i] = panel.GetComponent<Renderer>();
                 }
                 _labels[i].SetParent(_mapRoot, false);
-                _labelPairs[i] = -2; // Not any pair, so it's written once it shows.
-                _labelSized[i] = false;
+                _labelPairs[i] = _UNWRITTEN; // So it's written once it shows.
                 if (!_labelPanelRenderers[i]) continue;
                 _propertyBlock.SetColor("_Color", _iconColors[i]);
                 _labelPanelRenderers[i].SetPropertyBlock(_propertyBlock);
             }
+            ScaleLines();
         }
 
         private void GrowSlots()
@@ -443,15 +442,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _visible.CopyTo(visible, 0);
             var panels = new Transform[_vehicleCount];
             var panelRenderers = new Renderer[_vehicleCount];
-            var panelSizes = new Vector3[_vehicleCount];
+            var labelSizes = new Vector2[_vehicleCount];
+            var lines = new Transform[_vehicleCount];
             _labelPanels.CopyTo(panels, 0);
+            var textPlaces = new Transform[_vehicleCount];
+            _labelTextPlaces.CopyTo(textPlaces, 0);
+            _labelTextPlaces = textPlaces;
             _labelPanelRenderers.CopyTo(panelRenderers, 0);
-            _labelPanelSizes.CopyTo(panelSizes, 0);
+            _labelSizes.CopyTo(labelSizes, 0);
+            _lines.CopyTo(lines, 0);
             _labelPanels = panels;
             _labelPanelRenderers = panelRenderers;
-            _labelPanelSizes = panelSizes;
+            _labelSizes = labelSizes;
+            _lines = lines;
             _labelPairs = new int[_vehicleCount];
-            _labelSized = new bool[_vehicleCount];
             _halfSpans = new float[_vehicleCount];
             _models = models;
             _modelSources = sources;
@@ -473,6 +477,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (_models.Length > i && _models[i]) _models[i].localScale = _modelSources[i].transform.localScale * scale;
             foreach (Transform missile in _missiles) missile.localScale = missileModel.transform.localScale * scale;
             foreach (Transform bomb in _bombs) bomb.localScale = bombModel.transform.localScale * scale;
+            ScaleLines();
         }
 
         #endregion // LOADING
@@ -525,7 +530,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Update runs while playing, while getting missiles and bullets ready, or while paused with labels to turn.</summary>
         private void UpdateEnabled()
         {
-            if (_awake && (_isPlaying || _preparing || _ribbonSlot >= 0 || (_isLoaded && labelPrefab))) enabled = true;
+            if (_awake && (_isPlaying || _preparing || _ribbonSlot >= 0 || (_isLoaded && labelPrefab && ShowsLabels()))) enabled = true;
         }
 
         private void Play_Internal()
@@ -591,7 +596,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             ApplyDecoys();
             ApplyWeapons();
 
-            bool hasLabels = labelPrefab;
+            bool hasLabels = labelPrefab && ShowsLabels();
             Quaternion labelRotation = hasLabels ? Quaternion.Inverse(_mapRoot.rotation) * LabelRotation() : Quaternion.identity;
             Vector3 labelOffset = new Vector3(0f, labelHeight, 0f);
 
@@ -697,7 +702,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _visible[index] = visible;
             _models[index].gameObject.SetActive(visible);
             if (!_labels[index]) return;
-            if (visible && _labelPairs[index] == -2) SetLabelText(index);
+            visible = visible && ShowsLabels();
+            if (visible && _labelPairs[index] == _UNWRITTEN) SetLabelText(index);
             _labels[index].gameObject.SetActive(visible);
         }
 
