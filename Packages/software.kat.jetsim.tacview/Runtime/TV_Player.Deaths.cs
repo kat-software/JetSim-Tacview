@@ -223,7 +223,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>
-        /// Fades a model's renderers through the fade colour property, starting from its first material's colour.
+        /// Colours and fades a model's renderers through the fade colour property: its side's colour, or its first material's.
         /// Opaque materials ignore the alpha, so those planes just vanish at the end.
         /// </summary>
         private void SetModelAlpha(int vehicle, float alpha)
@@ -232,12 +232,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Renderer[] renderers = _modelRenderers[vehicle];
             if (renderers == null || !_modelFades[vehicle]) return;
 
-            // Unfaded, it goes back to its materials' own colours, and batches again.
+            // Unfaded and untinted, it goes back to its materials' own colours.
             MaterialPropertyBlock block = null;
-            if (alpha < 1f)
+            if (alpha < 1f || tintModels)
             {
                 block = _propertyBlock;
-                Color color = _modelColors[vehicle];
+                Color color = tintModels ? _sideColors[vehicle] : _modelColors[vehicle];
                 color.a *= alpha;
                 block.SetColor(fadeColorProperty, color);
             }

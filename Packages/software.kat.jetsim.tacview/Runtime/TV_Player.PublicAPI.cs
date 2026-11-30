@@ -51,7 +51,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void Seek(float time) => Seek_Internal(time);
 
-        /// <summary>The loaded recording's events, in time order: 0 pilot, 1 destroyed, 2 take-off, 3 landing, 4 left, 5 returned, 6 respawned.</summary>
+        /// <summary>The loaded recording's events, in time order: 0 pilot, 1 destroyed, 2 take-off, 3 landing, 4 left, 5 returned, 6 respawned, 7 flares, 8 chaff, 9 hit.</summary>
         [PublicAPI]
         public int EventCount => _isLoaded ? _eventCount : 0;
 
@@ -83,6 +83,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <param name="zoom">From 1, the whole map, to <see cref="_MAX_ZOOM"/>.</param>
         [PublicAPI]
         public void SetZoom(float zoom) => SetZoom_Internal(zoom);
+
+        /// <summary>Whether the zoomed in view follows the aircraft up and down too, rather than only sideways.</summary>
+        [PublicAPI]
+        public bool FollowsHeight => followHeight;
+
+        /// <summary>Zoomed in, keeps the lowest aircraft just above the table, so the ground sinks under it. Only for the local player.</summary>
+        [PublicAPI]
+        public void SetFollowHeight(bool follow) => SetFollowHeight_Internal(follow);
 
         /// <param name="speed">How many recorded seconds play per second, from 0.25 to 8.</param>
         [PublicAPI]

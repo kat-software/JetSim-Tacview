@@ -4,17 +4,17 @@ using UnityEngine;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <remarks>
-    /// Zoomed in, positions spread out over the table while the models keep their size, and the table's middle follows the
-    /// middle of the aircraft. Where that is follows the same curve between frames as the aircraft do, so it's worked out
-    /// once per frame pair. Anything past the table's edge or under it is hidden. At a zoom of 1 the table shows the whole map, around
-    /// its world centre. Zoom is the viewer's own and isn't synced.
+    /// Zoomed in, the map and everything on it get bigger together, and the table's middle follows the middle of the
+    /// aircraft, sideways, or with followHeight in height too. Where that is follows the same curve between frames as the
+    /// aircraft do, so it's worked out once per frame pair. Anything past the table's edge is hidden. At a zoom of 1 the
+    /// table shows the whole map, around its world centre. Zoom is the viewer's own and isn't synced.
     /// </remarks>
     public partial class TV_Player
     {
         #region ZOOM
 
         /// <summary>How far SetZoom goes.</summary>
-        public const float _MAX_ZOOM = 20f;
+        public const float _MAX_ZOOM = 100f;
 
         private const float _ZOOMED = 1.001f; // From here it counts as zoomed in.
         private const float _FULL_WEIGHT_SPEED = 50f; // m/s. Slower aircraft count less towards the middle, so parked ones don't hold it back.
@@ -44,12 +44,31 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             zoom = Mathf.Clamp(zoom, 1f, _MAX_ZOOM);
             if (zoom == _zoom) return;
             _zoom = zoom;
-            if (!_isLoaded) return;
+            ApplyView();
+        }
 
+        private void SetFollowHeight_Internal(bool follow)
+        {
+            if (follow == followHeight) return;
+            followHeight = follow;
+            ApplyView();
+        }
+
+        private void ApplyView()
+        {
+            if (!_mapRoot) return; // Before Start, which applies it.
             ApplyZoom();
+            if (!_isLoaded)
+            {
+                UpdateCut();
+                return;
+            }
             for (int d = _burningFirst; d < _burningEnd; d++) SetExplosionActive(d, false); // They're placed again as they show.
             SetTracerGravity();
+            SetDecoyGravity();
+            ScaleModels();
             _tracersStale = true;
+            _decoysStale = true;
             _pair = -1;
             ApplyTime();
         }
@@ -65,20 +84,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _mapBounds = new Bounds(Vector3.zero, new Vector3(2f * _mapHalfSize.x / zoom, _MAP_HEIGHT, 2f * _mapHalfSize.y / zoom));
             if (_zoomed)
             {
-                // Not under the table either.
-                float down = _SUNK / _inverseScale;
-                _mapBounds.center = new Vector3(0f, _MAP_HEIGHT / 2f - down, 0f);
+                // With the height followed, not under the table either.
+                if (followHeight) _mapBounds.center = new Vector3(0f, _MAP_HEIGHT / 2f - _SUNK / _inverseScale, 0f);
                 if (_focusWeights.Length < _vehicleCount) _focusWeights = new float[_vehicleCount];
             }
             _focusPair = -1;
-            table._ShowMap(!_zoomed);
+            ScaleContent();
             if (!_zoomed) SetShift(Vector3.zero);
+            else PlaceContent();
         }
 
         /// <summary>Tracers fly in their systems' own space, so the systems move instead.</summary>
         private void SetShift(Vector3 shift)
         {
             _shift = shift;
+            PlaceContent();
+            ShiftDecoys(shift);
             foreach (ParticleSystem system in _tracerSystems) system.transform.localPosition = -shift;
         }
 
@@ -105,7 +126,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _focusPair = pair;
         }
 
-        /// <summary>The world point that goes in the table's middle at a frame: the middle of the aircraft, from a little under the lowest.</summary>
+        /// <summary>The world point that goes in the table's middle at a frame: the middle of the aircraft, with followHeight from a little under the lowest.</summary>
         private Vector3 FocusAt(int frame)
         {
             int n = _vehicleCount;
@@ -135,6 +156,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             focus.x = Mathf.Clamp(focus.x, -_mapHalfSize.x * share, _mapHalfSize.x * share);
             focus.z = Mathf.Clamp(focus.z, -_mapHalfSize.y * share, _mapHalfSize.y * share);
 
+            if (!followHeight) return _worldCentre + new Vector3(focus.x, 0f, focus.z);
+
             // The lowest one in view and flying stays above the table, as high as without the zoom, or a little lift. One that's
             // slow, or leaving the view, counts less and less, so this moves smoothly.
             float viewRange = _mapHalfSize.x / _zoom;
@@ -153,7 +176,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <summary>Whether a place in map units is over the table. Only asked while zoomed in.</summary>
         private bool IsOverTable(Vector3 local) =>
-            Mathf.Abs(local.x) <= _viewX && Mathf.Abs(local.z) <= _viewZ && local.y >= -_SUNK;
+            Mathf.Abs(local.x) <= _viewX && Mathf.Abs(local.z) <= _viewZ && (!followHeight || local.y >= -_SUNK);
 
         #endregion // ZOOM
     }

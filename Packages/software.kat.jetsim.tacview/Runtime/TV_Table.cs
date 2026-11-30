@@ -26,8 +26,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private float scale = 2000f;
         [Tooltip("Half the map's size in world metres, along world X and Z. Models outside it are hidden.")]
         [SerializeField] private Vector2 mapHalfSize = new Vector2(10000f, 10000f);
-        [Tooltip("Hidden while the table is zoomed in, since it can't zoom with the replay. Optional.")]
-        [SerializeField] private GameObject mapModel;
+        [Tooltip("What's on the map, such as terrain, in world metres: as if its origin was the world's. It's scaled and moved with the zoom. Materials with the Map shader are cut off at the table's edges. Optional.")]
+        [SerializeField] private Transform mapContent;
+
+        [Header("Terrain")]
+        [Tooltip("Makes the terrain for the map content from the world, on build if there's none yet. Make it again with the button below after changing the world.")]
+        [SerializeField] private bool bakeTerrain = true;
+        [Tooltip("The layers with the ground. Things with a Rigidbody are left out.")]
+        [SerializeField] private LayerMask terrainLayers = 1 | 1 << 11;
+        [Tooltip("Heights along each side. 160 is about 50 000 triangles.")]
+        [SerializeField] private int terrainResolution = 160;
+        [Tooltip("Pixels along each side of the picture on it.")]
+        [SerializeField] private int terrainTextureSize = 2048;
 
         #endregion // PRIVATE FIELDS
 
@@ -37,6 +47,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             scale = Mathf.Max(scale, 0.001f);
             mapHalfSize = Vector2.Max(mapHalfSize, Vector2.zero);
+            terrainResolution = Mathf.Clamp(terrainResolution, 2, 255);
+            terrainTextureSize = Mathf.Clamp(terrainTextureSize, 64, 8192);
         }
 
         #endregion // FIELD VALIDATION
@@ -50,11 +62,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public float Scale => scale;
         public Vector2 MapHalfSize => mapHalfSize;
 
-        /// <remarks>Called by TV_Player as it zooms.</remarks>
-        internal void _ShowMap(bool show)
-        {
-            if (mapModel) mapModel.SetActive(show);
-        }
+        public Transform MapContent => mapContent;
 
         #endregion // TABLE
 

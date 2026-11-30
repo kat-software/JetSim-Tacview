@@ -14,6 +14,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     {
         #region TRACERS
 
+        private const float _TRACER_WIDTH = 0.3f; // Metres, as SaccFlight's. The prefab's renderer stretches them.
+        private const float _MIN_TRACER_WIDTH = 0.0008f; // Map units, so they still show zoomed out.
         private const float _CATCH_UP = 0.5f; // Seconds of clock a step may cover and still emit as it goes, instead of starting over.
 
         // The loaded recording's bullets, and their order by spawn time.
@@ -29,6 +31,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int[] _mergedOrder = new int[0]; // Where runs merge to, before it swaps with _bulletOrder.
         private Vector3 _bulletGravity; // The recording's gravity, before each bullet's gravity scale.
         private float _longestBullet;
+        private float _tracerWidth; // In map units.
 
         // One tracer system per gravity scale, kept between recordings.
         private ParticleSystem[] _tracerSystems = new ParticleSystem[0];
@@ -258,6 +261,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 ParticleSystem.MainModule main = _tracerSystems[s].main;
                 main.gravityModifierMultiplier = _tracerScales[s] * ratio * _inverseScale;
             }
+            _tracerWidth = Mathf.Max(_TRACER_WIDTH * _inverseScale, _MIN_TRACER_WIDTH);
         }
 
         private int TracerSystemFor(float gravityScale)
@@ -356,6 +360,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             emit.position = place;
             emit.velocity = velocity * _inverseScale;
             emit.startLifetime = life;
+            emit.startSize = _tracerWidth;
             _tracerSystems[_bulletSystems[bullet]].Emit(emit, 1);
         }
 
@@ -369,6 +374,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 ParticleSystem.MainModule main = _tracerSystems[s].main;
                 main.simulationSpeed = speed;
             }
+            SetDecoySpeed(speed);
         }
 
         private void SetTracersAwake(bool awake)

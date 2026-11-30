@@ -32,6 +32,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool[] _present = new bool[0];
         private int _feedFirst = -1; // The feed's window last time, to rebuild its text only when it changes.
         private int _feedLast = -1;
+        private string _feed = "";
 
         private void PrepareEvents()
         {
@@ -45,7 +46,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 _present[i] = true;
                 _currentPilots[i] = _pilots[i];
-                _labelPilots[i] = _pilots[i]; // PrepareModels sets the labels' text right after.
             }
             _eventsStale = true;
             _feedFirst = -1;
@@ -74,7 +74,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             _eventTime = _time;
 
-            // A text change rebuilds the label's mesh, so only the labels whose pilot changed are set.
+            // A label whose pilot changed is written again when its turn comes.
             if (_pilotsStale) ApplyPilots();
 
             if (killFeedText) UpdateKillFeed();
@@ -85,9 +85,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _pilotsStale = false;
             for (int i = 0; i < _vehicleCount; i++)
             {
-                if (_labelPilots[i] == _currentPilots[i]) continue;
-                _labelPilots[i] = _currentPilots[i];
-                if (_labelTexts[i]) _labelTexts[i].text = LabelText(i);
+                if (_labelPilots[i] == _currentPilots[i] || _labelPairs.Length <= i) continue;
+                _labelPairs[i] = -2;
+                if (_visible[i]) SetLabelText(i);
             }
         }
 
@@ -127,12 +127,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (feed != "") feed += "\n";
                 feed += KillLine(e);
             }
+            if (feed == _feed) return;
+            _feed = feed;
             killFeedText.text = feed;
         }
 
         private void ClearKillFeed()
         {
             if (!killFeedText) return;
+            _feed = "";
             killFeedText.text = "";
             _feedFirst = -1; // So it's written again when there's something to show.
             _feedLast = -1;
