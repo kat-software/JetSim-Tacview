@@ -46,9 +46,14 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 23. In the full log export of that fight, another player's jet flies as smoothly as your own, with no stepping between frames.
 24. Send that log, so the frame-thinning tolerances can be checked against real noise.
 
+- The panel counts up while recording. Recording again without saving or exporting asks first, and Cancel keeps the recording.
+- Saving your own new recording writes the full export to the log by itself.
+- Drop flares and chaff, hit someone and get hit, and climb out. In Tacview, from the full export and from a shared one: the flares and chaff, "X hit Y" messages, and Unoccupied as the pilot.
+- A death in Tacview fades the plane out over a second, and the explosion grows and fades.
+
 ## Zoom
 
-- Drag **Zoom** in the preview and in a shared replay, paused and playing. The view follows the fight smoothly, tracers and missiles stay with the aircraft, nothing shows past the table's edge, and the other client's table doesn't zoom. Drag it with a VR laser too.
+- Drag **Zoom** in the preview and in a shared replay, paused and playing. The view follows the fight smoothly, tracers and missiles stay with the aircraft, nothing shows past the table's edge, and the other client's table doesn't zoom. The terrain moves and grows with the aircraft, and is cut off at the table's edges. Labels, trails and the trim handles look right in VR, in both eyes. Drag it with a VR laser too.
 
 ## Walking away
 

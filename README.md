@@ -55,21 +55,23 @@ The VCC *should* install the dependencies for you as long as all the listings we
 
 ## Recording
 
-The recorder works with any flight system. Put a `TV_Recorder` in the world (the `Tacview` prefab has one) and call `StartNewRecording` and `StopRecording` on it, for example from UI buttons. A recording also stops by itself after **Max Recording Minutes**.
+The recorder works with any flight system. The `Tacview` prefab has a `TV_Recorder` and a recording panel, and the table has a panel too. A panel starts and stops recordings, shows how long it's been recording out of the longest it can be, and asks before replacing a recording that isn't saved or exported. From your own UI, call `StartNewRecording` and `StopRecording` on the recorder, which don't ask. A recording also stops by itself after **Max Recording Minutes**.
 
 Every vehicle needs a vehicle recorder:
 
 * **Any flight system:** `TV_GenericVehicleRecorder` records position, rotation and speed. It follows the Rigidbody under it, or **Tracked Transform** if you set one.
-* **SaccFlight:** `SaccAirVehicleRecorder` also records pilots, take-offs, landings and kills. It adds itself to its SaccEntity's extensions on build. It only turns on when SaccFlight is in the project, so the package still compiles without it.
-* **Another flight system:** subclass `TV_VehicleRecorder`, return the speed, and call `RecordPilot`, `RecordTakeOff`, `RecordLanding`, `RecordDestroyed` and `RecordRespawned` from its events. A destroyed vehicle stays hidden in replays until `RecordRespawned`.
+* **SaccFlight:** `SaccAirVehicleRecorder` also records pilots, take-offs, landings, hits, kills, flares and chaff. It adds itself to its SaccEntity's extensions on build. It only turns on when SaccFlight is in the project, so the package still compiles without it.
+* **Another flight system:** subclass `TV_VehicleRecorder`, return the speed, and call `RecordPilot` (with an empty name when the pilot leaves), `RecordTakeOff`, `RecordLanding`, `RecordDestroyed`, `RecordRespawned`, `RecordHit`, `RecordFlares` and `RecordChaff` from its events. A destroyed vehicle stays hidden in replays until `RecordRespawned`.
 
 Missiles and bombs are recorded too. Put a `TV_WeaponRecorder` on the weapon object: turning on starts its flight, and turning off ends it. Set it to guided for missiles, which are sampled 10 times a second, or to a bomb, which only needs its rigidbody: the fall is worked out from the release with gravity and drag. SaccFlight's `DFUNC_AAM`, `DFUNC_AGM` and `DFUNC_Bomb` weapons get a `SaccWeaponRecorder` on build, which ends the flight when the weapon explodes. In Tacview they're missiles and bombs with their launcher as parent.
+
+To give them their real names, such as AIM-9X, select the aircraft's `SaccAirVehicleRecorder`: **Missiles and Bombs** at the bottom of its inspector has a name for each launcher's weapon, and builds leave the names alone. For other flight systems it's **Display Name** on the `TV_WeaponRecorder`. Tacview picks the 3D model by the name, so use one it knows.
 
 For Tacview, a vehicle recorder also has a **Registration**, **Group**, **Coalition** and **Country**, and the `TV_Recorder` a **Title** and **Comments**, all optional. SaccFlight vehicles also record vertical g, throttle, afterburner, gear, flaps, air brakes, tailhook, health and fuel. Tacview only shows fuel by weight, so set **Full Fuel Kilograms** to see it there. Another flight system can fill those in by overriding `GetTelemetry`. Health and fuel are in shared and saved recordings too; the rest is only in the full log export.
 
 Vehicles in the scene are found on build. Call `RegisterVehicle` for one spawned later; it joins from the next recording on. A vehicle whose object is turned off leaves Tacview until it's turned back on.
 
-In Tacview, pilots show up as pilot names, and the rest as TakenOff, Landed and Destroyed events. A kill also gets a message naming both aircraft, since ACMI has no killer field.
+In Tacview, pilots show up as pilot names, and the rest as TakenOff, Landed and Destroyed events. A kill also gets a message naming both aircraft, since ACMI has no killer field, and so do hits, once for hits that keep coming. An aircraft nobody is in has the pilot Unoccupied. Flares and chaff are worked out from when they were dropped, so they're in every kind of recording.
 
 ---
 
@@ -77,9 +79,9 @@ In Tacview, pilots show up as pilot names, and the rest as TakenOff, Landed and 
 
 Drop the `Tacview Table` prefab into the world, next to the `Tacview` prefab. It has everything wired together: the table and its map root, the replay player, the playback controls with a timeline, trim handles and kill marks, playing for everyone, saved recordings, loading from a URL, and a UI for all of it.
 
-* **The map:** put your map model under **Table/Map**, and set the `TV_Table`'s **World Centre**, **Scale** (world metres per map unit, 12,500 by default, so the 1.6 m table shows 20 km) and **Map Half Size**.
-* **The zoom:** the **Zoom** slider goes from the whole map to 20×, only for whoever moves it, and follows the middle of the moving aircraft. A map model can't zoom along, so put it in the `TV_Table`'s **Map Model** to hide it while zoomed in.
-* **Models:** give each vehicle recorder a **Table Model**. Vehicles without one use the fallback model under **Player/Templates**, where the label, explosion, tracer, missile and bomb templates are too.
+* **The map:** set the `TV_Table`'s **World Centre** (its height should be the ground's), **Scale** (world metres per map unit, 12,500 by default, so the 1.6 m table shows 20 km) and **Map Half Size**. The terrain is made from the world's colliders and a picture from above, on build if there's none yet; press **Bake Terrain** on the `TV_Table` after changing the world. Anything else for the map goes under **Table/Map/Map Content** in world coordinates at its real size, with the `KatSoftware/JetSim/Tacview/Map` shader, which cuts it off at the table's edges. Turn off **Bake Terrain** if you bring your own terrain.
+* **The zoom:** the **Zoom** slider goes from the whole map to 100×, only for whoever moves it. The map, the aircraft and everything else get bigger together, and the view follows the middle of the moving aircraft sideways. **Follow Height** keeps the lowest aircraft just over the table too, so the ground sinks under it.
+* **Models:** give each vehicle recorder a **Table Model** at its real size in metres; the table scales it with the map. Vehicles without one use the fallback model under **Player/Templates**, where the label, trail, explosion, tracer, flare, missile and bomb templates are too. At 1× a 15 m aircraft is 1.2 mm on the table, so **Model Scale** on the player can make them bigger than real. Models, trails and label borders have the vehicle recorder's colour.
 * **The zone:** the table only does anything for players inside its **Zone** trigger, so resize it to where people watch from. Outside it, the UI and replay are off, and a shared recording isn't decoded until they come.
 * **The lock:** add display names to the controls' **Allow List** to let them use the controls while they're locked, besides the instance owner and the master.
 
@@ -116,7 +118,7 @@ The converter also writes a `.jstc` file next to each `.zip.acmi`: the recording
 
 ## Exporting a recording
 
-Exporting writes a recording to the VRChat log as `[JetSimTacview]` lines, a few at a time over the next couple of seconds. Wait until it's done before leaving the world. A recording isn't exported when it stops:
+Exporting writes a recording to the VRChat log as `[JetSimTacview]` lines, a few at a time over the next couple of seconds. Wait until it's done before leaving the world. Saving your own new recording exports it at full quality by itself, since a save slot only has room for the compact version. Otherwise a recording isn't exported until you ask:
 
 * **Your own recording, at full quality:** call `ExportLastRecording(trimStart, trimEnd)` on the `TV_Recorder`, or use the playback controls' export button in the preview. It has every recorded frame, bullet and hit, at full precision, and everything else the recorder knows. The converter cuts it to the trim times.
 * **A shared recording:** the playback controls' export button outside the preview exports the recording everyone is watching, in the compact format, so it's within about 3 m and 2.5° of the original, with bullets made up from when each gun fired. `ExportCompact(data, recordingId)` exports any compact recording.
