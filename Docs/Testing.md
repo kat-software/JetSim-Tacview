@@ -41,6 +41,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - The white outline in VR, in both eyes, moving your head and zooming: it doesn't shimmer, and it's the same width on every side. Turn it off and on in the preferences. A plane that's destroyed fades without turning white. A near plane keeps its line in front of a far one, and labels behind a plane are hidden by it. Lines and trails show over planes behind them, and a plane, also a taxiing one, isn't covered by its own trail.
 - Judge the defaults: 150% text, 1:600 when enlarged, 1.5 px outline, 95% trails.
 - **Fuel** on the label matches the cockpit gauge, in pounds with **Full Fuel Kilograms** set and percent without. In a shared and a saved recording it changes in steps of about 10 seconds. A recording from before fuel was saved has no fuel line.
+- **HP** on the label is 100%, drops as the plane is hit in the replay, and is the same in a shared and a saved recording. A recording from before health was saved has no HP line.
 - Put a label beside the same moment in Tacview, with IAS recorded or not: the numbers are close.
 
 ## Looks

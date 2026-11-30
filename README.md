@@ -94,7 +94,7 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 
 * **No Labels:** no labels and no lines.
 * **Names Only:** the pilot's name, and no lines.
-* **Default:** the pilot's name, IAS, AoA, G, turn rate, turn radius, specific energy and fuel, with the lift vector and waterline lines.
+* **Default:** the pilot's name, IAS, AoA, G, turn rate, turn radius, specific energy, fuel and HP, with the lift vector and waterline lines.
 * **Custom:** keeps everything as it is.
 
 | Setting | In the label | |
@@ -110,6 +110,7 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 | Turn Radius | TRD | Feet |
 | Energy | KE, PE, SE | Feet. Kinetic, potential and specific energy, any of the three |
 | Fuel | Fuel | Pounds, or percent for a vehicle without **Full Fuel Kilograms**. Left out where the fuel isn't known |
+| HP | HP | Percent. Left out where the health isn't known |
 | Distance to Bandit | DTB | Nautical miles, to the nearest living aircraft of another colour |
 | Lift Vector Line | | Solid red, as in Tacview |
 | 3-9 Line | | Solid, in the aircraft's light colour. Tacview has none; it has this look for its course line |
