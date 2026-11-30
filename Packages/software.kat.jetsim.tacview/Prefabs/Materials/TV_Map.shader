@@ -1,4 +1,5 @@
-// The table's terrain, cut off at the table's edges. TV_Player sets where those are.
+// The table's terrain, cut off at the table's edges. TV_Player sets where those are. It has no pass for lights
+// other than the main one, vertex lights and light probes, since it's a lot of small triangles to draw again.
 Shader "KatSoftware/JetSim/Tacview/Map"
 {
     Properties
@@ -14,7 +15,7 @@ Shader "KatSoftware/JetSim/Tacview/Map"
         LOD 200
 
         CGPROGRAM
-        #pragma surface surf Lambert
+        #pragma surface surf Lambert noforwardadd
         #pragma multi_compile_instancing
 
         sampler2D _MainTex;

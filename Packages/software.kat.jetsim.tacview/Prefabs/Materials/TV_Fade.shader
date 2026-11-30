@@ -1,7 +1,7 @@
 // Legacy Shaders/Transparent/Diffuse with its colour per instance, so models and explosions that fade through a
 // MaterialPropertyBlock are still drawn together, and with depth, so a model's near parts hide its far ones. It's before
 // the trails and lines, so those show where they're nearer. It isn't a surface shader because those never write depth when
-// they blend.
+// they blend. Only the main light, vertex lights and light probes light it: another pass per light would split its batches.
 Shader "KatSoftware/JetSim/Tacview/Fade"
 {
     Properties
@@ -60,13 +60,11 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
             o.uv = TRANSFORM_TEX(v.uv, _MainTex);
             o.normal = UnityObjectToWorldNormal(v.normal);
             o.world = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1)).xyz;
-            #ifdef UNITY_PASS_FORWARDBASE
-                #ifdef VERTEXLIGHT_ON
-                    o.ambient = Shade4PointLights(unity_4LightPosX0, unity_4LightPosY0, unity_4LightPosZ0, unity_LightColor[0].rgb, unity_LightColor[1].rgb,
-                        unity_LightColor[2].rgb, unity_LightColor[3].rgb, unity_4LightAtten0, o.world, o.normal);
-                #endif
-                o.ambient = ShadeSHPerVertex(o.normal, o.ambient);
+            #ifdef VERTEXLIGHT_ON
+                o.ambient = Shade4PointLights(unity_4LightPosX0, unity_4LightPosY0, unity_4LightPosZ0, unity_LightColor[0].rgb, unity_LightColor[1].rgb,
+                    unity_LightColor[2].rgb, unity_LightColor[3].rgb, unity_4LightAtten0, o.world, o.normal);
             #endif
+            o.ambient = ShadeSHPerVertex(o.normal, o.ambient);
             UNITY_TRANSFER_FOG(o, o.pos);
             return o;
         }
@@ -79,12 +77,8 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
             float3 normal = normalize(i.normal);
             UNITY_LIGHT_ATTENUATION(attenuation, i, i.world)
             fixed3 color = c.rgb * _LightColor0.rgb * (max(0, dot(normal, normalize(UnityWorldSpaceLightDir(i.world)))) * attenuation);
-            #ifdef UNITY_PASS_FORWARDBASE
-                color += c.rgb * ShadeSHPerPixel(normal, i.ambient, i.world);
-                UNITY_APPLY_FOG(i.fogCoord, color);
-            #else
-                UNITY_APPLY_FOG_COLOR(i.fogCoord, color, fixed4(0, 0, 0, 0));
-            #endif
+            color += c.rgb * ShadeSHPerPixel(normal, i.ambient, i.world);
+            UNITY_APPLY_FOG(i.fogCoord, color);
             return fixed4(color, c.a);
         }
         ENDCG
@@ -100,20 +94,6 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
             #pragma multi_compile_fwdbase noshadowmask nodynlightmap nolightmap nodirlightmap noshadow
-            ENDCG
-        }
-
-        Pass
-        {
-            Tags { "LightMode" = "ForwardAdd" }
-            ZWrite Off
-            Blend SrcAlpha One
-            CGPROGRAM
-            #pragma vertex vert
-            #pragma fragment frag
-            #pragma multi_compile_instancing
-            #pragma multi_compile_fog
-            #pragma multi_compile_fwdadd noshadow
             ENDCG
         }
     }
