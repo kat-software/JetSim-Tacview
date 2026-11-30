@@ -179,15 +179,47 @@ public class ConverterTests
         string[] lines = AcmiWriter.Write(recording).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
         Assert.Equal(5, recording.Events.Length);
-        Assert.DoesNotContain(lines, l => l.StartsWith("1,T=") && l.Contains(",Pilot=")); // Nobody was in it at the start.
+        Assert.Contains(lines, l => l.StartsWith("1,T=") && l.EndsWith(",Pilot=Unoccupied")); // Nobody was in it at the start.
         Assert.Contains("1,Pilot=Mav\\, erick", lines);
         Assert.Contains("0,Event=TakenOff|1|Bravo 1-1 has taken off", lines);
         Assert.Contains("0,Event=Destroyed|2|", lines);
         Assert.Contains("0,Event=Message|2|1|Alpha 1-1 was shot down by Bravo 1-1 (Mav\\, erick)", lines);
         Assert.Contains("0,Event=Landed|1|Bravo 1-1 has landed", lines);
 
-        // The empty pilot leaving writes nothing.
+        // The other one's pilot leaves at 4 s.
+        Assert.Contains("2,Pilot=Unoccupied", lines);
         Assert.Single(lines, l => l.Contains("Pilot=Mav"));
+    }
+
+    [Fact]
+    public void FlaresChaffAndHits_AreWritten()
+    {
+        // Flying along +Z at 100 m/s: two flares at 1 s, a chaff bundle at 2 s, and hits by the other at 1, 1.2 and 5 s.
+        static string State(int t) => $"0 1000 {t * 100} 0 0 0 1 100 ";
+        string parked = "0 0 0 0 0 0 1 0 ";
+        string frames = string.Concat(Enumerable.Range(0, 11).Select(t => $"{t} " + State(t) + parked));
+        string payload = "JSTV 3 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 "
+            + "OBJ 2 SF-1 Air+FixedWing Red Bravo%201-1 Kat SF-1 Air+FixedWing Blue Alpha%201-1 Kat "
+            + "FRAMES 11 " + frames + "SPAWNS 0 HITS 0 EVENTS 5 1 7 0 2 %00 1 9 0 1 %00 1.2 9 0 1 %00 2 8 0 1 %00 5 9 0 1 %00 END";
+        Recording recording = Recording.Parse(payload);
+
+        List<Decoys.Decoy> decoys = Decoys.Find(recording);
+        Assert.Equal(3, decoys.Count);
+        Assert.Equal(new Vector3(0f, 1000f, 100f), decoys[0].PositionAt(1f));
+        // Down and out to either side, slowing from the aircraft's speed, and falling at g / k in the end.
+        Vector3 a = decoys[0].PositionAt(3f), b = decoys[1].PositionAt(3f);
+        Assert.Equal(-a.X, b.X, 3);
+        Assert.True(a.Y < 970f && a.Y > 940f, $"{a.Y}");
+        Assert.True(a.Z > 160f && a.Z < 100f + 100f / Decoys.Drag, $"{a.Z}");
+        Assert.Equal(-9.81f / Decoys.Drag, decoys[2].PositionAt(12f).Y - decoys[2].PositionAt(11f).Y, 2);
+
+        foreach (string[] lines in new[] { recording, Compact.Decode(Compact.Encode(recording)) }.Select(r => AcmiWriter.Write(r).Split('\n')))
+        {
+            Assert.Equal(2, lines.Count(l => l.Contains(",Type=Misc+Decoy+Flare,Parent=1,Color=Red")));
+            Assert.Single(lines, l => l.Contains(",Type=Misc+Decoy+Chaff,Parent=1,Color=Red"));
+            Assert.Equal(3, lines.Count(l => l.StartsWith("-50000000")));
+            Assert.Equal(2, lines.Count(l => l == "0,Event=Message|1|2|Alpha 1-1 hit Bravo 1-1"));
+        }
     }
 
     [Fact]
@@ -273,9 +305,10 @@ public class ConverterTests
         string[] lines = AcmiWriter.Write(recording).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         string LineAt(string time, string prefix) => lines.Skip(Array.IndexOf(lines, "#" + time) + 1).TakeWhile(l => !l.StartsWith('#')).Single(l => l.StartsWith(prefix));
 
-        // The plane fades over a second, keyed only at its ends, and holds invisible until it respawns.
+        // The plane fades over a second, in steps since Tacview doesn't blend Visible, and holds invisible until it respawns.
         string[] planeKeys = lines.Where(l => l.StartsWith("1,Visible")).ToArray();
-        Assert.Equal(new[] { "1,Visible=1", "1,Visible=0", "1,Visible=0", "1,Visible=1" }, planeKeys);
+        Assert.Equal(new[] { "1,Visible=0", "1,Visible=0", "1,Visible=1" }, planeKeys[^3..]);
+        Assert.Equal(Enumerable.Range(0, 20).Select(k => "1,Visible=" + (1d - k * 0.05).ToString("0.##", CultureInfo.InvariantCulture)), planeKeys[..^3]);
         Assert.Equal("1,Visible=1", LineAt("1.5", "1,Visible"));
         Assert.Equal("1,Visible=0", LineAt("2.5", "1,Visible"));
         Assert.Equal("1,Visible=0", LineAt("3.99", "1,Visible"));
@@ -288,8 +321,8 @@ public class ConverterTests
         Assert.Equal("-200000000", LineAt("3", "-200000000"));
         double[] radii = lines.Where(l => l.StartsWith("200000000,")).Select(l => double.Parse(l.Split("Radius=")[1].Split(',')[0], CultureInfo.InvariantCulture)).ToArray();
         Assert.Equal(radii.OrderBy(r => r), radii);
-        Assert.Equal(16, radii.Length);
-        Assert.Equal(2, lines.Count(l => l.StartsWith("200000000,") && l.Contains("Visible=")));
+        Assert.Equal(31, radii.Length);
+        Assert.Equal(31, lines.Count(l => l.StartsWith("200000000,") && l.Contains("Visible=")));
     }
 
     [Fact]

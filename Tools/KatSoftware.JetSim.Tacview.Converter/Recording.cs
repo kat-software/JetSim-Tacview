@@ -82,10 +82,13 @@ public sealed class Recording
         Left = 4, // The vehicle's object turned off.
         Returned = 5,
         Respawned = 6, // Back after being destroyed.
+        Flares = 7,
+        Chaff = 8,
+        Hit = 9, // A weapon did damage to it.
     }
 
-    /// <param name="Other">The killer's vehicle index for Destroyed, otherwise -1.</param>
-    /// <param name="Text">The new pilot for Pilot, the killer's pilot for Destroyed.</param>
+    /// <param name="Other">The killer's vehicle index for Destroyed, the attacker's for Hit, how many for Flares and Chaff, otherwise -1.</param>
+    /// <param name="Text">The new pilot for Pilot, or empty when they left, the killer's pilot for Destroyed.</param>
     public sealed record VehicleEvent(float Time, EventKind Kind, int Vehicle, int Other, string Text);
 
     /// <summary>

@@ -19,14 +19,23 @@ public static class AcmiWriter
     private const ulong _WEAPON_ID_OFFSET = 0x300000000UL;
     private const ulong _WEAPON_EXPLOSION_ID_OFFSET = 0x400000000UL;
 
-    /// <summary>How often a falling bomb gets a new position. Tacview fills in between.</summary>
+    /// <summary>Flare and chaff ids start above those.</summary>
+    private const ulong _DECOY_ID_OFFSET = 0x500000000UL;
+
+    /// <summary>How often a falling bomb, flare or chaff bundle gets a new position. Tacview fills in between.</summary>
     private const float _BOMB_STEP = 0.25f;
     private const float _WEAPON_EXPLOSION_RADIUS = 15f;
     private const float _WEAPON_EXPLOSION_SECONDS = 1f;
 
     /// <summary>How often a fading plane or a growing explosion gets a new Visible and Radius.</summary>
-    private const float _EFFECT_STEP = 0.1f;
+    private const float _EFFECT_STEP = 0.05f;
     private const float _HOLD_GAP = 0.01f;
+
+    /// <summary>The Pilot of an aircraft nobody is in.</summary>
+    private const string _UNOCCUPIED = "Unoccupied";
+
+    /// <summary>Hits by the same attacker closer together than this get one message.</summary>
+    private const float _HIT_MESSAGE_GAP = 3f;
 
     /// <summary>A gun's shots further apart than this are separate bursts, for the trigger.</summary>
     private const float _BURST_GAP = 1f;
@@ -168,8 +177,7 @@ public static class AcmiWriter
                     if (vehicle.Group != "") line.Append(",Group=").Append(Escape(vehicle.Group));
                     if (vehicle.Coalition != "") line.Append(",Coalition=").Append(Escape(vehicle.Coalition));
                     if (vehicle.Country != "") line.Append(",Country=").Append(Escape(vehicle.Country));
-                    string pilot = PilotAt(recording, v, frame.Time);
-                    if (pilot != "") line.Append(",Pilot=").Append(Escape(pilot));
+                    line.Append(",Pilot=").Append(Escape(PilotAt(recording, v, frame.Time)));
                     written[v] = true;
                 }
 
@@ -178,7 +186,12 @@ public static class AcmiWriter
         }
 
         foreach (Recording.VehicleEvent vehicleEvent in recording.Events)
-            AddEventLines(lines, recording, vehicleEvent);
+            AddEventLines(lines, recording, vehicleEvent, presence);
+        AddHitLines(lines, recording);
+
+        List<Decoys.Decoy> decoys = Decoys.Find(recording);
+        for (int i = 0; i < decoys.Count; i++)
+            AddDecoyLines(lines, recording, decoys[i], Id(_DECOY_ID_OFFSET + (ulong)i), projection);
 
         List<Deaths.Death> deaths = Deaths.Infer(recording);
         for (int i = 0; i < deaths.Count; i++)
@@ -226,17 +239,18 @@ public static class AcmiWriter
         return owner.Coalition != "" ? text + ",Coalition=" + Escape(owner.Coalition) : text;
     }
 
+    /// <summary>Whether Tacview has the vehicle at a time. A line for one it doesn't would create it again.</summary>
+    private static bool IsPresent(Recording.VehicleEvent[] presence, int vehicle, float time)
+    {
+        Recording.VehicleEvent? last = null;
+        foreach (Recording.VehicleEvent e in presence)
+            if (e.Vehicle == vehicle && e.Time <= time) last = e;
+        return last?.Kind != Recording.EventKind.Left;
+    }
+
     /// <summary>TriggerPressed around each burst of a vehicle's recorded bullets. Only while Tacview has the vehicle, or the line would create it again.</summary>
     private static void AddTriggerLines(List<TimedLine> lines, Recording recording, Recording.VehicleEvent[] presence)
     {
-        bool Present(int vehicle, float time)
-        {
-            Recording.VehicleEvent? last = null;
-            foreach (Recording.VehicleEvent e in presence)
-                if (e.Vehicle == vehicle && e.Time <= time) last = e;
-            return last?.Kind != Recording.EventKind.Left;
-        }
-
         float end = recording.Frames.Length > 0 ? recording.Frames[^1].Time : 0f;
         foreach (IGrouping<int, Recording.Bullet> fired in recording.Bullets.Where(b => b.Vehicle >= 0 && b.Vehicle < recording.Vehicles.Length && b.SpawnTime >= 0f && b.SpawnTime <= end).GroupBy(b => b.Vehicle))
         {
@@ -245,19 +259,19 @@ public static class AcmiWriter
             for (int i = 0; i < times.Length; i++)
             {
                 bool first = i == 0 || times[i] - times[i - 1] > _BURST_GAP, last = i == times.Length - 1 || times[i + 1] - times[i] > _BURST_GAP;
-                if (first && Present(fired.Key, times[i])) lines.Add(new TimedLine(times[i], 0, id + ",TriggerPressed=1"));
+                if (first && IsPresent(presence, fired.Key, times[i])) lines.Add(new TimedLine(times[i], 0, id + ",TriggerPressed=1"));
                 // A single shot still has to show, so the trigger is held for at least a moment.
                 float release = times[i] + _HOLD_GAP;
-                if (last && Present(fired.Key, release)) lines.Add(new TimedLine(release, 0, id + ",TriggerPressed=0"));
+                if (last && IsPresent(presence, fired.Key, release)) lines.Add(new TimedLine(release, 0, id + ",TriggerPressed=0"));
             }
         }
     }
 
     /// <summary>
-    /// Pilot changes become a new Pilot property. The rest become Tacview events on object 0.
+    /// Pilot changes become a new Pilot property, Unoccupied when the pilot left. The rest become Tacview events on object 0.
     /// ACMI has no killer field, so a kill also gets a Message naming both aircraft.
     /// </summary>
-    private static void AddEventLines(List<TimedLine> lines, Recording recording, Recording.VehicleEvent vehicleEvent)
+    private static void AddEventLines(List<TimedLine> lines, Recording recording, Recording.VehicleEvent vehicleEvent, Recording.VehicleEvent[] presence)
     {
         if (vehicleEvent.Vehicle < 0 || vehicleEvent.Vehicle >= recording.Vehicles.Length) return;
         // A trimmed recording keeps a death from before its start, for the fade. It already happened, so it's no event.
@@ -269,8 +283,9 @@ public static class AcmiWriter
         switch (vehicleEvent.Kind)
         {
             case Recording.EventKind.Pilot:
-                // The spec doesn't say whether an empty value is allowed, so a pilot leaving keeps the last name.
-                if (vehicleEvent.Text != "") lines.Add(new TimedLine(vehicleEvent.Time, 0, id + ",Pilot=" + Escape(vehicleEvent.Text)));
+                // One that's back in Tacview later gets its pilot then.
+                if (!IsPresent(presence, vehicleEvent.Vehicle, vehicleEvent.Time)) break;
+                lines.Add(new TimedLine(vehicleEvent.Time, 0, id + ",Pilot=" + Escape(vehicleEvent.Text == "" ? _UNOCCUPIED : vehicleEvent.Text)));
                 break;
 
             case Recording.EventKind.Destroyed:
@@ -300,20 +315,52 @@ public static class AcmiWriter
         }
     }
 
+    /// <summary>A message when an aircraft starts hitting another, once for hits that keep coming.</summary>
+    private static void AddHitLines(List<TimedLine> lines, Recording recording)
+    {
+        var lastHits = new Dictionary<(int, int), float>();
+        foreach (Recording.VehicleEvent e in recording.Events.Where(e => e.Kind == Recording.EventKind.Hit).OrderBy(e => e.Time))
+        {
+            if (e.Vehicle < 0 || e.Vehicle >= recording.Vehicles.Length) continue;
+            bool again = lastHits.TryGetValue((e.Vehicle, e.Other), out float last) && e.Time - last < _HIT_MESSAGE_GAP;
+            lastHits[(e.Vehicle, e.Other)] = e.Time;
+            if (again) continue;
+
+            bool known = e.Other >= 0 && e.Other < recording.Vehicles.Length;
+            string victim = DisplayName(recording.Vehicles[e.Vehicle]);
+            string text = known ? DisplayName(recording.Vehicles[e.Other]) + " hit " + victim : victim + " was hit";
+            lines.Add(new TimedLine(e.Time, 0, "0,Event=Message|" + Id((ulong)e.Vehicle + 1) + (known ? "|" + Id((ulong)e.Other + 1) : "") + "|" + Escape(text)));
+        }
+    }
+
+    /// <summary>A flare or a chaff bundle, falling behind the aircraft that dropped it.</summary>
+    private static void AddDecoyLines(List<TimedLine> lines, Recording recording, Decoys.Decoy decoy, string id, FlatWorldProjection projection)
+    {
+        for (float since = 0f; since < Decoys.Life; since += _BOMB_STEP)
+        {
+            string line = id + ",T=" + projection.SimpleTransform(decoy.PositionAt(decoy.Time + since));
+            if (since == 0f) line += ",Type=Misc+Decoy+" + (decoy.Chaff ? "Chaff" : "Flare") + OwnerProperties(recording, decoy.Vehicle);
+            lines.Add(new TimedLine(decoy.Time + since, 0, line));
+        }
+        lines.Add(new TimedLine(decoy.Time + Decoys.Life, 1, "-" + id));
+    }
+
     /// <summary>
     /// The plane fades out and stays hidden until it respawns, and an explosion grows and fades where it died.
     /// Tacview doesn't animate these itself, so they're written in small steps.
     /// </summary>
     private static void AddDeathLines(List<TimedLine> lines, Deaths.Death death, string explosionId, FlatWorldProjection projection)
     {
-        // Tacview interpolates between keyframes, so a linear fade needs only its two ends. A trimmed recording can start
-        // after the death, so nothing goes before 0: the fade starts at 0 from how far it had got.
+        // Tacview interpolates positions between keyframes, but not Visible, so the fade needs steps. A trimmed recording can
+        // start after the death, so nothing goes before 0: the fade starts at 0 from how far it had got.
         string planeId = Id((ulong)death.Vehicle + 1);
         float back = Math.Min(death.RespawnTime, death.LeftTime);
         // Ends just before it comes back or leaves, so the last key doesn't land on a removed object.
         float fadeEnd = Math.Min(death.Time + Deaths.PlaneFade, back - _HOLD_GAP);
         float fadeStart = Math.Max(death.Time, 0f);
         if (fadeStart < back) lines.Add(new TimedLine(fadeStart, 0, planeId + ",Visible=" + Format(Deaths.PlaneVisible(fadeStart - death.Time), "0.##")));
+        for (int k = 1; death.Time + k * _EFFECT_STEP < fadeEnd - _HOLD_GAP; k++)
+            if (death.Time + k * _EFFECT_STEP > fadeStart) lines.Add(new TimedLine(death.Time + k * _EFFECT_STEP, 0, planeId + ",Visible=" + Format(Deaths.PlaneVisible(k * _EFFECT_STEP), "0.##")));
         if (fadeEnd > fadeStart) lines.Add(new TimedLine(fadeEnd, 0, planeId + ",Visible=" + Format(Deaths.PlaneVisible(fadeEnd - death.Time), "0.##")));
 
         // A plane that turned back on comes back as a new object, which is visible already. One that respawned stays
@@ -324,7 +371,6 @@ public static class AcmiWriter
             lines.Add(new TimedLine(death.RespawnTime, 1, planeId + ",Visible=1"));
         }
 
-        // The radius slows as it grows, so it needs steps. The fade is linear, so only its ends.
         // Only the steps from 0 on. The first one written creates the explosion.
         if (death.Time + Deaths.ExplosionDuration <= 0f) return;
         int explosionSteps = (int)Math.Round(Deaths.ExplosionDuration / _EFFECT_STEP);
@@ -335,7 +381,7 @@ public static class AcmiWriter
             if (death.Time + since < 0f) continue;
             (float radius, float visible) = Deaths.Explosion(since);
             string line = explosionId + (!created ? ",T=" + projection.SimpleTransform(death.Position) + ",Type=Misc+Explosion" : "")
-                + ",Radius=" + Format(radius, "0.#") + (!created || k == explosionSteps ? ",Visible=" + Format(visible, "0.##") : "");
+                + ",Radius=" + Format(radius, "0.#") + ",Visible=" + Format(visible, "0.##");
             created = true;
             lines.Add(new TimedLine(death.Time + since, 0, line));
         }
@@ -385,20 +431,25 @@ public static class AcmiWriter
 
         if (!weapon.Exploded) return;
         string explosionId = Id(_WEAPON_EXPLOSION_ID_OFFSET + (ulong)track);
-        lines.Add(new TimedLine(weapon.End, 1, explosionId + ",T=" + projection.SimpleTransform(weapon.EndPosition) + ",Type=Misc+Explosion,Radius="
-            + Format(_WEAPON_EXPLOSION_RADIUS, "0.#") + ",Visible=1"));
-        lines.Add(new TimedLine(weapon.End + _WEAPON_EXPLOSION_SECONDS, 0, explosionId + ",Visible=0"));
+        int steps = (int)Math.Round(_WEAPON_EXPLOSION_SECONDS / _EFFECT_STEP);
+        for (int k = 0; k <= steps; k++)
+        {
+            float s = k * _EFFECT_STEP / _WEAPON_EXPLOSION_SECONDS;
+            string line = explosionId + (k == 0 ? ",T=" + projection.SimpleTransform(weapon.EndPosition) + ",Type=Misc+Explosion" : "")
+                + ",Radius=" + Format(_WEAPON_EXPLOSION_RADIUS * (1f - (1f - s) * (1f - s)), "0.#") + ",Visible=" + Format(1f - s, "0.##");
+            lines.Add(new TimedLine(weapon.End + k * _EFFECT_STEP, k == 0 ? 1 : 0, line));
+        }
         lines.Add(new TimedLine(weapon.End + _WEAPON_EXPLOSION_SECONDS, 1, "-" + explosionId));
     }
 
-    /// <summary>The vehicle's pilot at a time: the last pilot event up to then, or the pilot it started with.</summary>
+    /// <summary>The vehicle's pilot at a time: the last pilot event up to then, or the pilot it started with. Unoccupied when there's none.</summary>
     private static string PilotAt(Recording recording, int vehicle, float time)
     {
         string pilot = recording.Vehicles[vehicle].Pilot;
         foreach (Recording.VehicleEvent e in recording.Events)
-            if (e.Kind == Recording.EventKind.Pilot && e.Vehicle == vehicle && e.Time <= time && e.Text != "")
+            if (e.Kind == Recording.EventKind.Pilot && e.Vehicle == vehicle && e.Time <= time)
                 pilot = e.Text;
-        return pilot;
+        return pilot == "" ? _UNOCCUPIED : pilot;
     }
 
     /// <summary>How an aircraft is named in event texts: its callsign, or its type.</summary>

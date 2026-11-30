@@ -67,7 +67,7 @@ static int Convert(string[] args)
             if (dash >= 0) name = name.Replace(".zip.acmi", logRecording.Id[dash..] + ".zip.acmi");
             string path = Path.Combine(outputFolder, name);
             AcmiWriter.WriteZip(recording, path);
-            Console.WriteLine($"Wrote {path} ({recording.Vehicles.Length} vehicles, {recording.Frames.Length} frames, {recording.Bullets.Length} bullets, {recording.Hits.Length} hits, {recording.Events.Length} events)");
+            Console.WriteLine($"Wrote {path} ({recording.Vehicles.Length} vehicles, {recording.Frames.Length} frames, {recording.Bullets.Length} bullets, {EventCount(recording, Recording.EventKind.Hit)} hits on aircraft, {EventCount(recording, Recording.EventKind.Flares)} flare and {EventCount(recording, Recording.EventKind.Chaff)} chaff drops, {recording.Events.Length} events)");
 
             // The compact format beside it, to host for a VRCUrl. A compact export is written as it came, not thinned again.
             string compactPath = path.Replace(".zip.acmi", Recording.CompactExtension);
@@ -84,6 +84,8 @@ static int Convert(string[] args)
 
     return failures == 0 ? 0 : 1;
 }
+
+static int EventCount(Recording recording, Recording.EventKind kind) => recording.Events.Count(e => e.Kind == kind);
 
 static string? NewestVRChatLog()
 {
