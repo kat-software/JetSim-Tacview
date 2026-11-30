@@ -826,8 +826,9 @@ MonoBehaviour:
       Data: 56|UnityEngine.TooltipAttribute, UnityEngine.CoreModule
     - Name: tooltip
       Entry: 1
-      Data: The model TV_Player shows for this vehicle type on the table, in map
-        root units. Leave it empty to use the player's fallback model.
+      Data: The model TV_Player shows for this vehicle type on the table, at its
+        real size in metres. The table scales it with the map. Leave it empty to
+        use the player's fallback model.
     - Name: 
       Entry: 8
       Data: 
