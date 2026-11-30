@@ -319,12 +319,15 @@ namespace KatSoftware.JetSim.Tacview.Editor
             };
             var fuelCheck = new List<GameObject>();
             CheckRow(list, "Fuel", "Fuel (lb, or percent)", 0f, udon, "_ToggleFuel", fuelCheck);
+            var healthCheck = new List<GameObject>();
+            CheckRow(list, "HP", "Health (HP, percent)", 0f, udon, "_ToggleHealth", healthCheck);
             CheckRow(list, "DTB", "Distance to Bandit (DTB, nm)", 0f, udon, "_ToggleBanditDistance", checks);
             HeadingRow(list, "Lines");
             CheckRow(list, "Lift Line", "Lift Vector Line", 0f, udon, "_ToggleLiftLine", checks);
             CheckRow(list, "3-9 Line", "3-9 Line", 0f, udon, "_ToggleWingLine", checks);
             CheckRow(list, "Waterline", "Waterline", 0f, udon, "_ToggleWaterline", checks);
-            checks.Add(fuelCheck[0]); // Its bit is the last.
+            checks.Add(fuelCheck[0]); // Their bits are the last.
+            checks.Add(healthCheck[0]);
             TextMeshProUGUI opacity = StepRow(list, "Trail Opacity", udon, "_TrailsFainter", "_TrailsStronger"); // Nothing to do with the declutter level either.
 
             // Not labels', and nothing to do with the declutter level.

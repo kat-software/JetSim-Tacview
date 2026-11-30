@@ -45,9 +45,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public const int _WING_LINE = 1 << 16; // 3-9.
         public const int _WATERLINE = 1 << 17;
         public const int _FUEL = 1 << 18;
-        private const int _ALL = (1 << 19) - 1;
+        public const int _HEALTH = 1 << 19;
+        private const int _ALL = (1 << 20) - 1;
 
-        public const int _DEFAULT = _PILOT | _IAS | _ANGLE_OF_ATTACK | _G_FORCE | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _FUEL | _LIFT_LINE | _WATERLINE;
+        public const int _DEFAULT = _PILOT | _IAS | _ANGLE_OF_ATTACK | _G_FORCE | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _FUEL | _HEALTH | _LIFT_LINE | _WATERLINE;
 
         private const int _LEVEL_NONE = 0;
         private const int _LEVEL_NAMES = 1;
@@ -87,7 +88,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("The chosen energies.")]
         [SerializeField] private TextMeshProUGUI energyText;
         [SerializeField] private GameObject[] energyOptions = new GameObject[0];
-        [Tooltip("The check mark of each setting, by its bit: pilot, callsign, IAS, CAS, TAS, Mach, VS, AoA, G, TRT, TRD, KE, PE, SE, distance, lift, 3-9, waterline, fuel.")]
+        [Tooltip("The check mark of each setting, by its bit: pilot, callsign, IAS, CAS, TAS, Mach, VS, AoA, G, TRT, TRD, KE, PE, SE, distance, lift, 3-9, waterline, fuel, HP.")]
         [SerializeField] private GameObject[] checks = new GameObject[0];
         [Tooltip("The check mark of each declutter level.")]
         [SerializeField] private GameObject[] levelChecks = new GameObject[0];
@@ -327,6 +328,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _TogglePotentialEnergy() => Toggle(_POTENTIAL_ENERGY);
         public void _ToggleSpecificEnergy() => Toggle(_SPECIFIC_ENERGY);
         public void _ToggleFuel() => Toggle(_FUEL);
+        public void _ToggleHealth() => Toggle(_HEALTH);
         public void _ToggleBanditDistance() => Toggle(_BANDIT_DISTANCE);
         public void _ToggleLiftLine() => Toggle(_LIFT_LINE);
         public void _ToggleWingLine() => Toggle(_WING_LINE);

@@ -31,7 +31,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _STRAIGHT = 0.5f; // Degrees a second. Below it, there's no turn to have a radius.
         private const float _MAX_ACCELERATION = 400f; // m/s². Beyond it, it's a teleport.
         private const float _POUNDS = 2.204623f; // From kg.
-        private const int _ANY_LABEL = (TV_Preferences._BANDIT_DISTANCE << 1) - 1 | TV_Preferences._FUEL;
+        private const int _ANY_LABEL = (TV_Preferences._BANDIT_DISTANCE << 1) - 1 | TV_Preferences._FUEL | TV_Preferences._HEALTH;
         private const int _ANY_DATA = _ANY_LABEL & ~(TV_Preferences._PILOT | TV_Preferences._CALLSIGN);
         private const int _ANY_MOTION = TV_Preferences._VERTICAL_SPEED | TV_Preferences._ANGLE_OF_ATTACK | TV_Preferences._G_FORCE | TV_Preferences._TURN_RATE | TV_Preferences._TURN_RADIUS;
 
@@ -39,6 +39,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float[] _speeds;
         private float[] _verticalGs; // Null when the recording has none.
         private float[] _fuels; // Parts of a full tank. NaN where it isn't known, and none at all in older recordings.
+        private float[] _healths; // From 0 to 1, like the fuels.
         private float[] _fullFuels; // In kg, 0 where it isn't known.
         private float _seaLevel;
         private int[] _labelPairs = new int[0]; // The frame pair each label's text is for.
@@ -159,6 +160,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if ((shown & TV_Preferences._POTENTIAL_ENERGY) != 0) AddLabelLine("PE " + (altitude * _FEET).ToString("0"));
             if ((shown & TV_Preferences._SPECIFIC_ENERGY) != 0) AddLabelLine("SE " + ((altitude + kinetic) * _FEET).ToString("0"));
             if ((shown & TV_Preferences._FUEL) != 0) AddFuel(vehicle, slot);
+            if ((shown & TV_Preferences._HEALTH) != 0) AddHealth(slot);
             if ((shown & TV_Preferences._BANDIT_DISTANCE) == 0) return;
             float distance = BanditDistance(vehicle, here);
             AddLabelLine("DTB " + (distance >= 0f ? (distance / _NAUTICAL_MILE).ToString("0.0") : "–"));
@@ -172,6 +174,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (float.IsNaN(fuel)) return;
             float full = _fullFuels[vehicle];
             AddLabelLine(full > 0f ? "Fuel " + (fuel * full * _POUNDS).ToString("0") : "Fuel " + (fuel * 100f).ToString("0") + "%");
+        }
+
+        /// <summary>In percent, and only 0% when there's none left. Nothing where it isn't known.</summary>
+        private void AddHealth(int slot)
+        {
+            if (slot >= _healths.Length) return;
+            float health = _healths[slot];
+            if (float.IsNaN(health)) return;
+            float percent = health * 100f;
+            if (percent > 0f && percent < 1f) percent = 1f;
+            AddLabelLine("HP " + percent.ToString("0") + "%");
         }
 
         private void AddMotion(int vehicle, int slot, Vector3 here)
