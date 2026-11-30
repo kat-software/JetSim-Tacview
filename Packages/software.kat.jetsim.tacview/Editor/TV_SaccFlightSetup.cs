@@ -78,12 +78,15 @@ namespace KatSoftware.JetSim.Tacview.Editor
                     }
 
                     var weaponRecorder = weapon.GetComponent<SaccWeaponRecorder>();
-                    if (!weaponRecorder) weaponRecorder = UdonSharpUndo.AddComponent<SaccWeaponRecorder>(weapon);
+                    bool added = !weaponRecorder;
+                    if (added) weaponRecorder = UdonSharpUndo.AddComponent<SaccWeaponRecorder>(weapon);
 
                     var serialized = new SerializedObject(weaponRecorder);
+                    // A name someone gave it stays.
+                    SerializedProperty displayName = serialized.FindProperty("displayName");
+                    if (added || displayName.stringValue == "") displayName.stringValue = weapon.name;
                     serialized.FindProperty("recorder_Singleton").objectReferenceValue = recorder;
                     serialized.FindProperty("kind").enumValueIndex = (int)kinds[i];
-                    serialized.FindProperty("displayName").stringValue = weapon.name;
                     serialized.FindProperty("launcher").objectReferenceValue = vehicle;
                     serialized.FindProperty("body").objectReferenceValue = weapon.GetComponent<Rigidbody>();
                     serialized.FindProperty("controller").objectReferenceValue = controllers[i];
