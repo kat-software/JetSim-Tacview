@@ -99,6 +99,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             GameObject label = MakeLabel(templates.transform);
             GameObject ribbon = MakeRibbon(templates.transform);
             GameObject lines = MakeLines(templates.transform);
+            GameObject outline = MakeOutline(templates.transform);
             ParticleSystem flares = MakeDecoys("Flares", templates.transform, 0.006f, new Color(1f, 0.7f, 0.25f, 1f));
             ParticleSystem chaff = MakeDecoys("Chaff", templates.transform, 0.004f, new Color(0.85f, 0.9f, 1f, 0.8f));
             ParticleSystem tracers = Tracers(templates.transform);
@@ -109,7 +110,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             feedText.alignment = TextAlignmentOptions.Bottom;
             feedText.rectTransform.sizeDelta = new Vector2(1.6f, 0.4f);
             Set(player, ("table", table), ("fallbackModel", fallback), ("labelPrefab", label), ("labelHeight", 0.015f), ("explosionPrefab", explosion),
-                ("tracerPrefab", tracers), ("missileModel", missile), ("bombModel", bomb), ("ribbonPrefab", ribbon), ("linesPrefab", lines), ("flarePrefab", flares), ("chaffPrefab", chaff), ("killFeedText", feedText));
+                ("tracerPrefab", tracers), ("missileModel", missile), ("bombModel", bomb), ("ribbonPrefab", ribbon), ("linesPrefab", lines), ("outlinePrefab", outline), ("flarePrefab", flares), ("chaffPrefab", chaff), ("killFeedText", feedText));
 
             // Encoding, sharing, saving and loading.
             GameObject writerObject = Make("Compact Writer", root.transform);
@@ -316,6 +317,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             CheckRow(list, "Lift Line", "Lift Vector Line", 0f, udon, "_ToggleLiftLine", checks);
             CheckRow(list, "3-9 Line", "3-9 Line", 0f, udon, "_ToggleWingLine", checks);
             CheckRow(list, "Waterline", "Waterline", 0f, udon, "_ToggleWaterline", checks);
+            CheckRow(list, "Outline", "White Outline", 0f, udon, "_ToggleOutline", checks);
 
             Set(preferences, ("window", shade.gameObject), ("levelText", level), ("speedText", speed), ("energyText", energy));
             SetArray(preferences, "levelOptions", levels);
@@ -805,6 +807,19 @@ namespace KatSoftware.JetSim.Tacview.Editor
             GameObject go = Make("Lines", parent, typeof(MeshFilter), typeof(MeshRenderer));
             var renderer = go.GetComponent<MeshRenderer>();
             Material material = MakeMaterial("TV_Lines", "KatSoftware/JetSim/Tacview/Lines", Color.white);
+            material.enableInstancing = true;
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            go.SetActive(false);
+            return go;
+        }
+
+        public static GameObject MakeOutline(Transform parent)
+        {
+            GameObject go = Make("Outline", parent, typeof(MeshFilter), typeof(MeshRenderer));
+            var renderer = go.GetComponent<MeshRenderer>();
+            Material material = MakeMaterial("TV_Outline", "KatSoftware/JetSim/Tacview/Outline", Color.white);
             material.enableInstancing = true;
             renderer.sharedMaterial = material;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
