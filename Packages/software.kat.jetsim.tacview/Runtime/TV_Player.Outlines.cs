@@ -5,7 +5,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <remarks>
     /// A white line around each aircraft, as Tacview draws. It's a child of the model with a mesh of its own, made on build
-    /// with smooth normals. Its shader pushes that out and shows only its back, behind the model.
+    /// with smooth normals. Its shader pushes that out and shows only its back, behind the model. A second material writes
+    /// its depth, so it also shows over aircraft further away.
     /// </remarks>
     public partial class TV_Player
     {

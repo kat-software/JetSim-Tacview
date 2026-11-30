@@ -110,7 +110,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject labelPrefab;
         [Tooltip("The lines out of each aircraft. Needs a MeshFilter and a MeshRenderer with the Lines shader. Leave it empty for no lines.")]
         [SerializeField] private GameObject linesPrefab;
-        [Tooltip("The line around each aircraft. Needs a MeshFilter and a MeshRenderer with the Outline shader. Leave it empty for no outlines.")]
+        [Tooltip("The line around each aircraft. Needs a MeshFilter and a MeshRenderer with the Outline shader, and the Outline Depth shader as its second material. Leave it empty for no outlines.")]
         [SerializeField] private GameObject outlinePrefab;
         [Tooltip("How far above its model a label sits, in map root units.")]
         [SerializeField] private float labelHeight = 0.02f;

@@ -1,0 +1,55 @@
+// The outline's depth, so an aircraft further away isn't drawn over it. It's further back than the outline by about the
+// aircraft's size, or the aircraft's own far parts would be behind it too.
+Shader "KatSoftware/JetSim/Tacview/Outline Depth"
+{
+    Properties
+    {
+        _Color ("Color (none at 0 alpha)", Color) = (1, 1, 1, 1)
+        _Pixels ("Width, in pixels of a 1440 pixel high picture", Float) = 1.5
+        _Most ("Most of half the model's length", Range(0, 1)) = 0.12
+        _Back ("How much further back, in half lengths", Range(0, 2)) = 1
+    }
+
+    SubShader
+    {
+        Tags { "Queue" = "Transparent-3" "IgnoreProjector" = "True" "RenderType" = "Transparent" "DisableBatching" = "True" }
+        Cull Front
+        ZWrite On
+        ColorMask 0
+
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_instancing
+            #include "TV_Outline.cginc"
+
+            float _Back;
+
+            v2f vert(appdata v)
+            {
+                v2f o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_OUTPUT(v2f, o);
+                UNITY_TRANSFER_INSTANCE_ID(v, o);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+
+                o.pos = OutlinePosition(v);
+                float3 world = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1)).xyz;
+                world += normalize(world - _WorldSpaceCameraPos) * (_Back * HalfLength(v));
+                float4 back = UnityWorldToClipPos(world);
+                o.pos.z = back.z / back.w * o.pos.w;
+                return o;
+            }
+
+            fixed4 frag(v2f i) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(i);
+                clip(UNITY_ACCESS_INSTANCED_PROP(Props, _Color).a - 0.01);
+                return 0;
+            }
+            ENDCG
+        }
+    }
+}

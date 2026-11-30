@@ -91,6 +91,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             modelMaterial.renderQueue = 2999;
             Material explosionMaterial = MakeMaterial("TV_Explosion", "KatSoftware/JetSim/Tacview/Fade", new Color(1f, 0.55f, 0.1f, 1f));
             explosionMaterial.enableInstancing = true;
+            explosionMaterial.SetFloat("_ZWrite", 0f); // It would hide what's in it.
             GameObject fallback = Template(Primitive("Fallback Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(12f, 2f, 15f));
             GameObject missile = Template(Primitive("Missile Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.5f, 0.5f, 3.7f));
             GameObject bomb = Template(Primitive("Bomb Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.5f, 0.5f, 2.2f));
@@ -819,9 +820,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
         {
             GameObject go = Make("Outline", parent, typeof(MeshFilter), typeof(MeshRenderer));
             var renderer = go.GetComponent<MeshRenderer>();
-            Material material = MakeMaterial("TV_Outline", "KatSoftware/JetSim/Tacview/Outline", Color.white);
-            material.enableInstancing = true;
-            renderer.sharedMaterial = material;
+            Material color = MakeMaterial("TV_Outline", "KatSoftware/JetSim/Tacview/Outline", Color.white);
+            Material depth = MakeMaterial("TV_OutlineDepth", "KatSoftware/JetSim/Tacview/Outline Depth", Color.white);
+            color.enableInstancing = true;
+            depth.enableInstancing = true;
+            renderer.sharedMaterials = new[] { color, depth }; // The mesh has one part, so it's drawn with both.
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             go.SetActive(false);
