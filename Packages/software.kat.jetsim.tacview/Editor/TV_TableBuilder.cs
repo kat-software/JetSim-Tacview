@@ -425,6 +425,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             GameObject reset = Row(list, "Reset Keys", new Color(0.35f, 0.16f, 0.15f, 1f), udon, "_ResetKeys");
             MakeIcon(reset.transform, 10f, 5f, 36f, TV_UIIcons._RESTART);
             TextMeshProUGUI resetText = MakeText(reset.transform, "Label", TV_Keybinds._RESET_LABEL, 54f, 3f, 600f, 40f, 24f);
+            BuildKeysAsk(window.transform, keybinds);
             window.gameObject.SetActive(false);
 
             TV_RecordingPanel recording = canvas.GetComponentInChildren<TV_RecordingPanel>(true);
@@ -440,6 +441,31 @@ namespace KatSoftware.JetSim.Tacview.Editor
             AddDimming(canvas);
             AddHighlight(canvas);
             return keybinds;
+        }
+
+        /// <summary>Over the keybinds, asks before a key is taken from another action. A click beside it cancels.</summary>
+        public static void BuildKeysAsk(Transform window, TV_Keybinds keybinds)
+        {
+            UdonBehaviour udon = Udon(keybinds);
+            Vector2 size = ((RectTransform)window).rect.size;
+            GameObject ask = Make("Keys Ask", window, typeof(RectTransform));
+            Place((RectTransform)ask.transform, 0f, 0f, size.x, size.y);
+            MakeOutside(ask.transform, size.x, size.y, udon, "_RebindCancel");
+            Image panel = MakeImage(ask.transform, "Keys Ask Panel", (size.x - 600f) / 2f, (size.y - 210f) / 2f, 600f, 210f, new Color(0.2f, 0.22f, 0.25f, 1f));
+            TextMeshProUGUI text = MakeText(panel.transform, "Question", "", 24f, 16f, 552f, 110f, 24f);
+            text.alignment = TextAlignmentOptions.Center;
+            text.enableWordWrapping = true;
+            MakeButton(panel.transform, "Cancel", 60f, 138f, 220f, 54f, udon, "_RebindCancel");
+            MakeButton(panel.transform, "Rebind", 320f, 138f, 220f, 54f, udon, "_Rebind").GetComponent<Image>().color = new Color(0.22f, 0.42f, 0.62f, 1f);
+            ask.SetActive(false);
+            Set(keybinds, ("askRoot", ask), ("askText", text));
+
+            var serialized = new SerializedObject(keybinds);
+            SerializedProperty names = serialized.FindProperty("actionNames");
+            names.arraySize = _keyActions.Length;
+            for (int i = 0; i < _keyActions.Length; i++) names.GetArrayElementAtIndex(i).stringValue = _keyActions[i];
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            UdonSharpEditorUtility.CopyProxyToUdon(keybinds);
         }
 
         /// <summary>Every key of a keyboard and the mouse's side buttons. Not Escape, which cancels, nor the buttons the UI is clicked with.</summary>
@@ -773,6 +799,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 case "_CancelRecord":
                 case "_CreditsBack":
                 case "_KeybindsBack":
+                case "_RebindCancel":
                     return "_Back";
                 case "_Open":
                 case "_SaveAs":
@@ -791,7 +818,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 case "_Stop":
                     return "_Off";
             }
-            if (eventName.StartsWith("_Bind") || eventName.StartsWith("_Unbind")) return null; // TV_Keybinds makes theirs.
+            if (eventName.StartsWith("_Bind") || eventName.StartsWith("_Unbind") || eventName == "_Rebind") return null; // TV_Keybinds makes theirs.
             return isPreference && !eventName.StartsWith("_Level") && !eventName.StartsWith("_Icons") && eventName != "_Reset" ? null : "_Click";
         }
 
@@ -888,6 +915,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
                     case "_Credits": IconBeside(button, TV_UIIcons._CREDITS); break;
                     case "_CreditsBack":
                     case "_KeybindsBack": IconBeside(button, TV_UIIcons._LEFT); break;
+                    case "_RebindCancel": IconBeside(button, TV_UIIcons._CLOSE); break;
+                    case "_Rebind": IconBeside(button, TV_UIIcons._CONFIRM); break;
                     case "_ModalConfirm": IconBeside(button, TV_UIIcons._CONFIRM, widest: "Replace"); break;
                     default:
                         Transform arrow = button.transform.Find("Box/Arrow");

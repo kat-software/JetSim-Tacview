@@ -41,6 +41,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TextMeshProUGUI[] keyTexts = new TextMeshProUGUI[0];
         [Tooltip("Says what to do while a key is being bound.")]
         [SerializeField] private TextMeshProUGUI hintText;
+        [Tooltip("Asks before a key is taken from another action. Point its buttons at _Rebind and _RebindCancel.")]
+        [SerializeField] private GameObject askRoot;
+        [SerializeField] private TextMeshProUGUI askText;
+        [Tooltip("What the actions are called, in order.")]
+        [SerializeField, HideInInspector] private string[] actionNames = new string[0];
         [Tooltip("What the reset button says. It asks before it resets.")]
         [SerializeField] private TextMeshProUGUI resetText;
         [Tooltip("The keys that can be bound, and what they're called.")]
@@ -70,6 +75,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _available;
         private bool _restored;
         private int _binding = _NONE; // The action whose key is being chosen.
+        private int _asking = _NONE; // The key it asks about, which another action has.
+        private bool _clicking; // Pressed the mouse since it started choosing.
+        private int _clickWait; // Frames until a click counts as outside, which its button hears about first.
+        private const int _CLICK_FRAMES = 2;
         private bool _resetting;
         private VRCTweenHandle _reset;
 
@@ -89,6 +98,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 #endif
             if (openButton) openButton.SetActive(_available);
             if (window) window.SetActive(false);
+            if (askRoot) askRoot.SetActive(false);
             if (hintText) hintText.text = _HINT;
             if (_restored) Load();
             Apply();
@@ -266,7 +276,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _StopResetting();
             _binding = _binding == action ? _NONE : action;
-            if (hintText) hintText.text = _binding == _NONE ? _HINT : "Press a key, or Esc to leave it as it is.";
+            _clicking = false; // This click.
+            _clickWait = 0;
+            if (hintText) hintText.text = _binding == _NONE ? _HINT : "Press a key. Esc or a click anywhere leaves it as it is.";
             if (feedback) feedback._Click();
             Apply();
         }
@@ -275,15 +287,40 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_binding == _NONE) return;
             _binding = _NONE;
+            _asking = _NONE;
+            if (askRoot) askRoot.SetActive(false);
             if (hintText) hintText.text = _HINT;
             Apply();
         }
 
-        /// <summary>A key that another action has goes to this one.</summary>
+        /// <summary>Waits for a key, or for something that cancels it.</summary>
         private void ChooseKey()
         {
+            if (_clickWait > 0 && --_clickWait == 0)
+            {
+                StopBinding();
+                return;
+            }
+            if (Input.GetMouseButtonUp(0) && _clicking)
+            {
+                // The button that was clicked, if any, hears about it this frame or the next.
+                _clicking = false;
+                _clickWait = _CLICK_FRAMES;
+                return;
+            }
             if (!Input.anyKeyDown) return;
             if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                StopBinding();
+                return;
+            }
+            if (_asking != _NONE) return; // Its own buttons answer it.
+            if (Input.GetMouseButtonDown(0))
+            {
+                _clicking = true;
+                return;
+            }
+            if (Input.GetMouseButtonDown(1))
             {
                 StopBinding();
                 return;
@@ -292,24 +329,44 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int k = 0; k < count; k++)
             {
                 if (!Input.GetKeyDown((KeyCode)keys[k])) continue;
-                SetKey(_binding, k);
+                Chosen(k);
                 return;
             }
         }
 
-        private void SetKey(int action, int key)
+        /// <summary>Binds a key, or asks first if another action has it.</summary>
+        private void Chosen(int key)
         {
-            string taken = "";
+            int owner = OwnerOf(key);
+            if (owner == _NONE || owner == _binding || !askRoot)
+            {
+                SetKey(_binding, key);
+                return;
+            }
+            _asking = key;
+            _clicking = false;
+            _clickWait = 0;
+            if (askText) askText.text = "<b>" + keyNames[key] + "</b> is bound to <b>" + actionNames[owner] + "</b>. Bind it to <b>" + actionNames[_binding] + "</b> instead?";
+            askRoot.SetActive(true);
+        }
+
+        private int OwnerOf(int key)
+        {
             int count = _bound.Length;
             for (int i = 0; i < count; i++)
-            {
-                if (i == action || _bound[i] != key) continue;
-                _bound[i] = _NONE;
-                taken = " It was another action's, which is unbound now.";
-            }
+                if (_bound[i] == key) return i;
+            return _NONE;
+        }
+
+        private void SetKey(int action, int key)
+        {
+            int owner = OwnerOf(key);
+            if (owner != _NONE) _bound[owner] = _NONE;
             _bound[action] = key;
             _binding = _NONE;
-            if (hintText) hintText.text = taken != "" ? "Bound to " + keyNames[key] + "." + taken : _HINT;
+            _asking = _NONE;
+            if (askRoot) askRoot.SetActive(false);
+            if (hintText) hintText.text = owner != _NONE && owner != action ? actionNames[action] + " is bound to " + keyNames[key] + ". " + actionNames[owner] + " is unbound now." : _HINT;
             if (feedback) feedback._On();
             Apply();
             Save();
@@ -344,10 +401,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (window) window.SetActive(false);
         }
 
+        public void _Rebind()
+        {
+            if (_binding != _NONE && _asking != _NONE) SetKey(_binding, _asking);
+        }
+        public void _RebindCancel() => StopBinding();
+
         /// <summary>The first click asks, and the second one within a few seconds resets.</summary>
         public void _ResetKeys()
         {
-            _binding = _NONE;
+            StopBinding();
             if (!_resetting)
             {
                 _resetting = true;
