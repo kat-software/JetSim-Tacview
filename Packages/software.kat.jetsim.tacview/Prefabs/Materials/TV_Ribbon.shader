@@ -2,8 +2,8 @@
 // in its side's light colour on top and dark one underneath. The mesh has both edges of the trail at the aircraft's place,
 // with a normal out to the wing tip. uv is the time and the bottom colour as one number, negative where the front of the
 // mesh is the bottom. The colour is the top's, with which edge it is in alpha. It's drawn after the aircraft, and where it's
-// inside its own, a little further back. Its tangent is the way it was flown, so its width on the screen is known, however
-// it's turned; see TV_Pixels.cginc for the anti-aliasing.
+// inside its own, a little further back. Its tangent is the way it was flown, for how wide one seen edge on is on the
+// screen, and w how far that moved a wing tip by turning; see TV_Pixels.cginc for the anti-aliasing.
 Shader "KatSoftware/JetSim/Tacview/Ribbon"
 {
     Properties
@@ -64,7 +64,7 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
                 float3 table : TEXCOORD1;
                 UNITY_FOG_COORDS(2)
                 nointerpolation float4 bottom : TEXCOORD3; // And whether the front is the top.
-                float3 across : TEXCOORD4; // Pixels from its middle, half what's drawn, and how much of that it covers.
+                float2 across : TEXCOORD4; // From -1 to 1 over what's drawn, and how much of that it covers.
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -83,10 +83,11 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
                 o.pos = UnityWorldToClipPos(world.xyz);
 
                 // Half its width on the screen, straight across the way it goes there. It's grown to a pixel, and by the
-                // pixel around it. Along the way it goes, the edge stays where it is.
+                // pixel around it. Along the way it goes, the edge stays where it is. One that turns more than it flies, such
+                // as in a spin, has edges that go some other way, so it only gets the pixel around it, along its wings.
                 float4 middle = UnityWorldToClipPos(mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1)).xyz);
                 float edge = v.color.a * 2 - 1;
-                o.across = float3(edge * 1e4, 1e4, 1);
+                o.across = float2(edge, 1);
                 if (min(middle.w, o.pos.w) > 1e-3)
                 {
                     float2 perNdc = PixelsPerNdc();
@@ -100,12 +101,15 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
                     float signedHalf = dot(out_, side);
                     float halfPixels = abs(signedHalf);
                     float drawn = DrawnHalf(halfPixels);
-                    out_ += side * ((signedHalf > 0 || (signedHalf == 0 && edge > 0) ? 1 : -1) * (drawn + _GROWN) - signedHalf);
+                    float2 straight = side * ((signedHalf > 0 || (signedHalf == 0 && edge > 0) ? 1 : -1) * (drawn + _GROWN) - signedHalf);
+                    float2 along = out_ / max(length(out_), 1e-6) * _GROWN;
+                    float flies = saturate(2 - 2 * v.tangent.w / max(length(v.tangent.xyz), 1e-6));
+                    out_ += lerp(along, straight, flies);
                     o.pos.xy = (middlePixels + out_) / perNdc * o.pos.w;
-                    o.across = float3(edge * (drawn + _GROWN), drawn, halfPixels / drawn);
+                    o.across.y = lerp(1, halfPixels / drawn, flies);
                 }
                 // Its tangent is metres a frame. Standing still, it's as long as a point, and it'd be grown to a pixel.
-                o.across.z *= saturate(length(v.tangent.xyz) * 2);
+                o.across.y *= saturate((length(v.tangent.xyz) + v.tangent.w) * 2);
                 o.table = mul(_WorldToTable, world).xyz;
                 o.time = v.uv.x;
                 // So its own aircraft isn't covered by it. Only there, or trails near the ground would be under it.
@@ -129,7 +133,9 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float age = _Now - i.time;
-                float alpha = saturate(i.across.y + 0.5 - abs(i.across.x)) * saturate(i.across.z) * EdgeCoverage(age, 0.1);
+                // Half of what's drawn, in pixels, straight across the edge it's a triangle of.
+                float drawn = 1 / max(length(float2(ddx(i.across.x), ddy(i.across.x))), 1e-6);
+                float alpha = saturate((1 - abs(i.across.x)) * drawn - _GROWN + 0.5) * saturate(i.across.y) * EdgeCoverage(age, 0.1);
                 float cut = min(min(_TableHalf.x - abs(i.table.x), _TableHalf.y - abs(i.table.z)), i.table.y - _TableHalf.w);
                 float cutCoverage = EdgeCoverage(cut, 0.01);
                 if (_TableHalf.z > 0) alpha *= cutCoverage;
@@ -137,7 +143,7 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
                 clip(alpha - 0.002);
                 // Underneath, the edges are the top's colour, as if it wrapped around.
                 bool top = facing * i.bottom.w > 0;
-                float edge = top ? 1 : EdgesShare(i.across.x, i.across.y, _Edge);
+                float edge = top ? 1 : EdgesShare(i.across.x * drawn, max(drawn - _GROWN, 0.5), _Edge);
                 fixed4 c = fixed4(lerp(i.bottom.rgb, i.color.rgb, edge), alpha);
                 UNITY_APPLY_FOG(i.fogCoord, c);
                 return c;

@@ -44,7 +44,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _ribbonCursor;
         private Vector3[] _ribbonVertices;
         private Vector3[] _ribbonNormals;
-        private Vector4[] _ribbonTangents; // The way it was flown, for the shader to know how wide it is on the screen.
+        private Vector4[] _ribbonTangents; // The way it was flown, for the shader to know how wide it is on the screen, and how far turning moved a wing tip.
         private Vector2[] _ribbonTimes; // With the bottom colour, negative where the aircraft flies backwards.
         private int[] _ribbonJumps = new int[16];
         private int _ribbonJumpCount;
@@ -226,6 +226,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Quaternion q0 = _rotations[frame * n + vehicle];
                 Quaternion q1 = _rotations[next * n + vehicle];
                 Vector3 tip = new Vector3(_halfSpans[vehicle], 0f, 0f);
+                Vector3 lastRight = q1 * tip;
+                curve.m30 = Vector3.Distance(lastRight, q0 * tip); // For the tangents' w.
                 // Flying backwards, the front of the mesh is the bottom.
                 float bottom = Vector3.Dot(q0 * Vector3.forward, move) < -0.5f ? -_bottomCodes[vehicle] : _bottomCodes[vehicle];
                 int slot = gap * _RIBBON_STEPS * n + vehicle;
@@ -235,7 +237,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     float s2 = s * s;
                     Vector3 right = Quaternion.Slerp(q0, q1, s) * tip;
                     _ribbonVertices[slot] = curve.MultiplyPoint3x4(new Vector3(s, s2, s2 * s));
-                    _ribbonTangents[slot] = curve.MultiplyVector(new Vector3(1f, 2f * s, 3f * s2));
+                    _ribbonTangents[slot] = curve * new Vector4(1f, 2f * s, 3f * s2, 0f);
                     _ribbonNormals[slot] = -right;
                     _ribbonNormals[half + slot] = right;
                     _ribbonTimes[slot] = new Vector2(t0 + length * s, bottom);
@@ -244,8 +246,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (gap + 1 < gaps) continue;
 
                 // The last frame ends it, and after it every row is that one again, so it has no size.
-                Vector3 lastRight = q1 * tip;
-                Vector4 lastTangent = curve.MultiplyVector(new Vector3(1f, 2f, 3f));
+                Vector4 lastTangent = curve * new Vector4(1f, 2f, 3f, 0f);
                 for (int row = gaps * _RIBBON_STEPS; row < _RIBBON_ROWS; row++)
                 {
                     _ribbonVertices[slot] = p1;
