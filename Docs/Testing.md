@@ -16,8 +16,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 
 6. A clicks **Lock / Unlock**. B's playback buttons grey out and do nothing. B can still preview and export their own recordings, but can't play one for everyone.
 7. B tries to play a recording for everyone anyway, through the API if it's handy. Nothing changes on anyone's table.
-8. A unlocks. B's buttons work again. The Lock button is grey for B either way, and for A in the preview.
-9. A, the instance owner, locks and leaves. B, the new master, can use the controls and unlock them, but C can't. When A comes back, only A can.
+8. A unlocks. B's buttons work again. The Lock button is grey for B either way, and for A in the preview. Then A, the instance owner, locks and leaves. B, the new master, can use the controls and unlock them, but C can't. When A comes back, only A can.
 
 ## Saved recordings
 
