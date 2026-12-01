@@ -102,13 +102,13 @@ Shader "KatSoftware/JetSim/Tacview/Label"
                 float inside = Inside(i.place, i.halfSize, _Corner);
                 float pixel = max(length(float2(ddx(inside), ddy(inside))), 1e-7);
                 float flat_ = max(length(fwidth(i.place)) * 0.7, 1e-7);
-                float coverage = saturate(inside / pixel + 0.5);
-                // Never thinner than a pixel, but as faint as it's thin.
-                float border = max(_Border, pixel);
-                float inBorder = saturate((border - inside) / pixel + 0.5) * min(_Border / pixel, 1);
+                // How much of the pixel is border, and how much is inside it. A border thinner than a pixel is only as faint as it's thin.
+                float near_ = inside - 0.5 * pixel, far_ = inside + 0.5 * pixel;
+                float border = saturate((min(far_, _Border) - max(near_, 0)) / pixel);
+                float fill = saturate((far_ - max(near_, _Border)) / pixel);
                 fixed4 edge = UNITY_ACCESS_INSTANCED_PROP(Props, _Color);
-                float alpha = lerp(_Fill.a, edge.a, inBorder);
-                fixed4 c = fixed4(alpha > 1e-4 ? lerp(_Fill.rgb * _Fill.a, edge.rgb * edge.a, inBorder) / alpha : edge.rgb, alpha);
+                float alpha = edge.a * border + _Fill.a * fill;
+                fixed4 c = fixed4(alpha > 1e-4 ? (edge.rgb * (edge.a * border) + _Fill.rgb * (_Fill.a * fill)) / alpha : edge.rgb, alpha);
                 float4 bars = UNITY_ACCESS_INSTANCED_PROP(Props, _Bars);
                 float barHalf = UNITY_ACCESS_INSTANCED_PROP(Props, _BarHalf);
                 fixed3 health = bars.x > 0.6 ? fixed3(0.1, 0.5, 0.17) : bars.x > 0.3 ? fixed3(0.72, 0.45, 0) : fixed3(0.75, 0.1, 0.08);
@@ -121,7 +121,7 @@ Shader "KatSoftware/JetSim/Tacview/Label"
                 #endif
                 Bar(c, i, flat_, bars.x, bars.y, barHalf, health, empty);
                 Bar(c, i, flat_, bars.z, bars.w, barHalf, fuel, empty);
-                c.a *= coverage * UNITY_ACCESS_INSTANCED_PROP(Props, _Fade);
+                c.a *= UNITY_ACCESS_INSTANCED_PROP(Props, _Fade);
                 clip(c.a - 0.004);
                 return c;
             }
