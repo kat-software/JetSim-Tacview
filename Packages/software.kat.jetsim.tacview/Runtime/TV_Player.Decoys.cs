@@ -61,7 +61,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             decoys.localRotation = Quaternion.identity;
             ParticleSystem system = copy.GetComponent<ParticleSystem>();
             ParticleSystem.LimitVelocityOverLifetimeModule air = system.limitVelocityOverLifetime;
-            air.drag = _DECOY_DRAG;
+            // Not its drag, which takes the same speed off a second whatever it is, and stops something this small at once.
+            // Dampening takes a share of what's over the limit, 30 times a second.
+            air.drag = 0f;
+            air.limit = 0f;
+            air.dampen = 1f - Mathf.Exp(-_DECOY_DRAG / 30f);
             if (_awake) system.Play();
             return system;
         }
