@@ -21,6 +21,7 @@ This system allows players to record and export Tacview `.acmi` files from VRCha
 * Cyan Player Object Pool [VCC](https://cyanlaser.github.io/CyanPlayerObjectPool/), [GitHub](https://github.com/CyanLaser/CyanPlayerObjectPool)
 * VRRefAssist [VCC](https://livedimensions.github.io/VRRefAssist/), [GitHub](https://github.com/LiveDimensions/VRRefAssist).
 * JetSim - Common [VCC](https://kitkat4191.github.io/JetSim-VCC-Listing/), [GitHub](https://github.com/kat-software/JetSim-Common).
+* TextMesh Pro's essentials in the project, for the labels and the UI: `Window > TextMeshPro > Import TMP Essential Resources`.
 
 ---
 
