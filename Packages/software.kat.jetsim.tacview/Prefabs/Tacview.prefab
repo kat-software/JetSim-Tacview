@@ -12,6 +12,7 @@ GameObject:
   - component: {fileID: 836611800282670562}
   - component: {fileID: 5911054769624770274}
   - component: {fileID: 4991471850759026892}
+  - component: {fileID: 1599603181612411541}
   m_Layer: 17
   m_Name: Record
   m_TagString: Untagged
@@ -146,6 +147,18 @@ MonoBehaviour:
           m_StringArgument: _On
           m_BoolArgument: 0
         m_CallState: 2
+--- !u!225 &1599603181612411541
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 395728589699890109}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
 --- !u!1 &442765769815266940
 GameObject:
   m_ObjectHideFlags: 0
@@ -1019,6 +1032,7 @@ GameObject:
   - component: {fileID: 8007685682424714307}
   - component: {fileID: 2803970437459294678}
   - component: {fileID: 6498282289162212442}
+  - component: {fileID: 7440491251610439000}
   m_Layer: 17
   m_Name: Cancel
   m_TagString: Untagged
@@ -1153,6 +1167,18 @@ MonoBehaviour:
           m_StringArgument: _Back
           m_BoolArgument: 0
         m_CallState: 2
+--- !u!225 &7440491251610439000
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3710225088259459381}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
 --- !u!1 &3771678650096867163
 GameObject:
   m_ObjectHideFlags: 0
@@ -1848,6 +1874,7 @@ GameObject:
   - component: {fileID: 3088562064575002548}
   - component: {fileID: 3886080363973333419}
   - component: {fileID: 2586993598813178855}
+  - component: {fileID: 5693884259038110309}
   m_Layer: 17
   m_Name: Stop
   m_TagString: Untagged
@@ -1982,6 +2009,18 @@ MonoBehaviour:
           m_StringArgument: _Off
           m_BoolArgument: 0
         m_CallState: 2
+--- !u!225 &5693884259038110309
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4582934406350445088}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
 --- !u!1 &4887627346810749980
 GameObject:
   m_ObjectHideFlags: 0
@@ -2382,6 +2421,7 @@ GameObject:
   - component: {fileID: 5809703758866154680}
   - component: {fileID: 1036500248977491613}
   - component: {fileID: 5525685394666929534}
+  - component: {fileID: 6635490013420754481}
   m_Layer: 17
   m_Name: Record Anyway
   m_TagString: Untagged
@@ -2516,6 +2556,18 @@ MonoBehaviour:
           m_StringArgument: _On
           m_BoolArgument: 0
         m_CallState: 2
+--- !u!225 &6635490013420754481
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6306063141738343752}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
 --- !u!1 &6522785462168719509
 GameObject:
   m_ObjectHideFlags: 0
@@ -3440,6 +3492,7 @@ GameObject:
   - component: {fileID: 1241299194749845797}
   - component: {fileID: 4147786989677203687}
   - component: {fileID: 6128566972837542557}
+  - component: {fileID: 7881553751918721882}
   m_Layer: 17
   m_Name: Save Recording
   m_TagString: Untagged
@@ -3574,6 +3627,18 @@ MonoBehaviour:
           m_StringArgument: _Click
           m_BoolArgument: 0
         m_CallState: 2
+--- !u!225 &7881553751918721882
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8869047882785353784}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
 --- !u!1 &8919629853970916617
 GameObject:
   m_ObjectHideFlags: 0
