@@ -123,10 +123,11 @@ The rest has nothing to do with the declutter level:
 * **Enlarge When Zoomed Out:** keeps them at least 1:600, so a 15 m jet is at least 25 mm on the table. Zoomed in past that, they're at the scale above. Off at first.
 * **White Outline:** around each aircraft, as Tacview's selected objects, and around missiles and bombs, where it's always as thick, so they show however small they are.
 * **Outline Thickness:** in pixels of a picture 1,440 pixels high, 0.5 to 8, 2 at first. A thicker one shows on smaller aircraft too.
+* **Icons:** which pack the buttons' icons are from: Lucide, Tabler, Phosphor, Material or Font Awesome.
 * **UI Sounds:** how loud the buttons' sounds are, from off to 200%.
 * **Haptics Strength:** how strong the pulse is when a VR hand points at a button, from off to 200%.
 
-A UI of your own gets both from a `TV_UIFeedback` on its canvas. It needs buttons with a Color Tint transition. A click's sound is another entry in the button's **On Click**, such as `_Click` or `_Back`.
+A UI of your own gets sounds and haptics from a `TV_UIFeedback` on its canvas. It needs buttons with a Color Tint transition. A click's sound is another entry in the button's **On Click**, such as `_Click` or `_Back`. Its icons are RawImages listed in a `TV_UIIcons` on the canvas. The icons' licenses are in `Prefabs/Icons`.
 
 ---
 

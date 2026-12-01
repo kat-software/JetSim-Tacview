@@ -277,6 +277,9 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TV_UIFeedback feedback = AddFeedback(canvasObject);
             Set(preferences, ("feedback", feedback));
             Set(saved, ("feedback", feedback));
+            TV_UIIcons icons = AddIcons(canvasObject);
+            Set(preferences, ("icons", icons));
+            ShowWithIcons(controls, canvasObject);
 
             foreach (Transform t in canvasObject.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = _UI_LAYER;
             return canvasObject;
@@ -355,11 +358,19 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI thickness = StepRow(list, "Outline Thickness", udon, "_OutlineThinner", "_OutlineThicker");
 
             // For the recording panels too.
-            HeadingRow(list, "Sounds and Haptics");
+            HeadingRow(list, "Interface");
+            TextMeshProUGUI iconPack = MenuRow(list, "Icons", "Icons", udon, "_IconsMenu");
+            var iconChecks = new List<GameObject>();
+            var iconRows = new List<GameObject>();
+            for (int i = 0; i < _packNames.Length; i++) iconRows.Add(CheckRow(list, _packNames[i], _packNames[i], 40f, udon, "_Icons" + i, iconChecks));
             TextMeshProUGUI sounds = StepRow(list, "UI Sounds", udon, "_SoundsQuieter", "_SoundsLouder");
             TextMeshProUGUI haptics = StepRow(list, "Haptics Strength", udon, "_HapticsWeaker", "_HapticsStronger");
 
-            Set(preferences, ("soundsText", sounds), ("hapticsText", haptics));
+            Set(preferences, ("soundsText", sounds), ("hapticsText", haptics), ("iconsText", iconPack));
+            SetArray(preferences, "iconOptions", iconRows);
+            SetArray(preferences, "iconChecks", iconChecks);
+            SetNames(preferences);
+            foreach (GameObject option in iconRows) option.SetActive(false);
             Set(preferences, ("window", window), ("levelText", level), ("speedText", speed), ("energyText", energy), ("fuelText", fuel), ("textSizeText", textSize),
                 ("scaleText", scale), ("enlargeCheck", displayChecks[0]), ("outlineCheck", displayChecks[1]), ("thicknessText", thickness), ("opacityText", opacity));
             SetArray(preferences, "levelOptions", levels);
@@ -427,6 +438,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 case "_SpeedMenu":
                 case "_EnergyMenu":
                 case "_FuelMenu":
+                case "_IconsMenu":
                     return "_Open";
                 case "_Record":
                 case "_ConfirmRecord":
@@ -434,7 +446,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 case "_Stop":
                     return "_Off";
             }
-            return isPreference && !eventName.StartsWith("_Level") ? null : "_Click";
+            return isPreference && !eventName.StartsWith("_Level") && !eventName.StartsWith("_Icons") ? null : "_Click";
         }
 
         private static AudioClip Sound(string name) => AssetDatabase.LoadAssetAtPath<AudioClip>(_SOUNDS + name + ".wav");
@@ -453,6 +465,145 @@ namespace KatSoftware.JetSim.Tacview.Editor
             spatial.EnableSpatialization = false;
             spatial.Gain = 0f;
             return source;
+        }
+
+        private const string _ICONS = "Packages/software.kat.jetsim.tacview/Prefabs/Icons/TV_Icons_";
+        private static readonly string[] _packNames = { "Lucide", "Tabler", "Phosphor", "Material", "Font Awesome" };
+
+        private static void SetNames(TV_Preferences preferences)
+        {
+            var serialized = new SerializedObject(preferences);
+            SerializedProperty names = serialized.FindProperty("iconNames");
+            names.arraySize = _packNames.Length;
+            for (int i = 0; i < _packNames.Length; i++) names.GetArrayElementAtIndex(i).stringValue = _packNames[i];
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            UdonSharpEditorUtility.CopyProxyToUdon(preferences);
+        }
+
+        /// <summary>Puts icons on a canvas's buttons, by what they do, and on the arrows of its menus.</summary>
+        public static TV_UIIcons AddIcons(GameObject canvas)
+        {
+            var icons = canvas.GetComponent<TV_UIIcons>();
+            if (!icons) icons = Add<TV_UIIcons>(canvas);
+            var packs = new List<Texture>();
+            foreach (string name in _packNames) packs.Add(AssetDatabase.LoadAssetAtPath<Texture>(_ICONS + name.Replace(" ", "") + ".png"));
+
+            foreach (Button button in canvas.GetComponentsInChildren<Button>(true))
+            {
+                if (button.transition == Selectable.Transition.None || button.onClick.GetPersistentEventCount() == 0) continue;
+                PutIcon(button, EventOf(button));
+            }
+            var images = new List<RawImage>(canvas.GetComponentsInChildren<RawImage>(true));
+            foreach (RawImage image in images) image.texture = packs[0];
+            SetArray(icons, "images", images);
+            SetArray(icons, "packs", packs);
+            return icons;
+        }
+
+        private static string EventOf(Button button) =>
+            new SerializedObject(button).FindProperty("m_OnClick.m_PersistentCalls.m_Calls.Array.data[0].m_Arguments.m_StringArgument").stringValue;
+
+        private static void PutIcon(Button button, string eventName)
+        {
+            if (button.name == "Less") IconOnly(button, TV_UIIcons._LESS);
+            else if (button.name == "More") IconOnly(button, TV_UIIcons._MORE);
+            else
+                switch (eventName)
+                {
+                    case "_Restart": IconOnly(button, TV_UIIcons._RESTART); break;
+                    case "_TogglePlay": IconOnly(button, TV_UIIcons._PLAY); break;
+                    case "_Slower": IconOnly(button, TV_UIIcons._SLOWER); break;
+                    case "_Faster": IconOnly(button, TV_UIIcons._FASTER); break;
+                    case "_PreviousKill": IconBeside(button, TV_UIIcons._PREVIOUS, "Kill"); break;
+                    case "_NextKill": IconBeside(button, TV_UIIcons._NEXT, "Kill", right: true); break;
+                    case "_ToggleShown": IconBeside(button, TV_UIIcons._SHOW, "Show", widest: "Show"); break;
+                    case "_ToggleLock": IconBeside(button, TV_UIIcons._LOCK, "Lock", widest: "Unlock"); break;
+                    case "_TogglePreview": IconBeside(button, TV_UIIcons._PREVIEW); break;
+                    case "_PlayForEveryone": IconBeside(button, TV_UIIcons._EVERYONE); break;
+                    case "_ExportToLog": IconBeside(button, TV_UIIcons._EXPORT); break;
+                    case "_ToggleFollowHeight": IconBeside(button, TV_UIIcons._HEIGHT, widest: "Following Height"); break;
+                    case "_Open": IconBeside(button, TV_UIIcons._PREFERENCES); break;
+                    case "_PreviousOwner": IconBeside(button, TV_UIIcons._LEFT, "Player"); break;
+                    case "_NextOwner": IconBeside(button, TV_UIIcons._RIGHT, "Player", right: true); break;
+                    case "_Save":
+                    case "_SaveAsConfirm": IconBeside(button, TV_UIIcons._SAVE); break;
+                    case "_SaveAs": IconBeside(button, TV_UIIcons._SAVE_AS); break;
+                    case "_Load": IconBeside(button, TV_UIIcons._LOAD); break;
+                    case "_Delete": IconBeside(button, TV_UIIcons._DELETE); break;
+                    case "_Copy": IconBeside(button, TV_UIIcons._COPY); break;
+                    case "_LoadFromField": IconBeside(button, TV_UIIcons._DOWNLOAD); break;
+                    case "_Record":
+                    case "_ConfirmRecord": IconBeside(button, TV_UIIcons._RECORD); break;
+                    case "_Stop": IconBeside(button, TV_UIIcons._STOP); break;
+                    case "_Close":
+                    case "_CancelRecord":
+                    case "_SaveAsCancel":
+                    case "_ModalCancel": IconBeside(button, TV_UIIcons._CLOSE); break;
+                    case "_ModalConfirm": IconBeside(button, TV_UIIcons._CONFIRM, widest: "Replace"); break;
+                    default:
+                        Transform arrow = button.transform.Find("Box/Arrow");
+                        if (!arrow || arrow.GetComponent<RawImage>()) break;
+                        Object.DestroyImmediate(arrow.gameObject);
+                        MakeIcon(button.transform.Find("Box"), 278f, 2f, 32f, TV_UIIcons._DOWN).name = "Arrow";
+                        break;
+                }
+        }
+
+        private static void IconOnly(Button button, int icon)
+        {
+            if (button.transform.Find("Icon")) return;
+            Vector2 size = ((RectTransform)button.transform).rect.size;
+            float side = Mathf.Min(44f, size.y - 4f);
+            MakeIcon(button.transform, (size.x - side) / 2f, (size.y - side) / 2f, side, icon);
+            Object.DestroyImmediate(button.transform.Find("Text").gameObject);
+        }
+
+        /// <summary>An icon to the left or right of the text, with both in the middle of the button. Room is left for the widest text it can have.</summary>
+        private static void IconBeside(Button button, int icon, string label = null, bool right = false, string widest = null)
+        {
+            if (button.transform.Find("Icon")) return;
+            const float margin = 4f;
+            const float gap = 2f;
+            Vector2 size = ((RectTransform)button.transform).rect.size;
+            float side = Mathf.Min(36f, size.y - 8f);
+            var text = button.transform.Find("Text").GetComponent<TextMeshProUGUI>();
+            if (label != null) text.text = label;
+            float room = size.x - side - gap - 2f * margin;
+            text.enableWordWrapping = true;
+            float width = Mathf.Min(room, text.GetPreferredValues(widest ?? text.text, room, size.y).x + 4f);
+            text.enableAutoSizing = true;
+            text.fontSizeMax = text.fontSize;
+            text.fontSizeMin = 12f;
+            float left = (size.x - side - gap - width) / 2f;
+            MakeIcon(button.transform, right ? left + width + gap : left, (size.y - side) / 2f, side, icon);
+            Place(text.rectTransform, right ? left : left + side + gap, 0f, width, size.y);
+            text.alignment = TextAlignmentOptions.Center;
+        }
+
+        private static RawImage MakeIcon(Transform parent, float x, float y, float side, int icon)
+        {
+            GameObject go = Make("Icon", parent, typeof(RectTransform), typeof(RawImage));
+            go.layer = parent.gameObject.layer;
+            Place((RectTransform)go.transform, x, y, side, side);
+            var image = go.GetComponent<RawImage>();
+            image.material = AssetDatabase.LoadAssetAtPath<Material>(_UI_MATERIAL);
+            image.uvRect = TV_Utils.IconRect(icon);
+            image.raycastTarget = false;
+            return image;
+        }
+
+        /// <summary>The icons that change with what a click does.</summary>
+        private static void ShowWithIcons(TV_PlaybackControls controls, GameObject canvas)
+        {
+            foreach (Button button in canvas.GetComponentsInChildren<Button>(true))
+            {
+                if (button.onClick.GetPersistentEventCount() == 0 || button.transform.Find("Icon") == null) continue;
+                string eventName = EventOf(button);
+                var icon = button.transform.Find("Icon").GetComponent<RawImage>();
+                if (eventName == "_TogglePlay") Set(controls, ("playIcon", icon));
+                else if (eventName == "_ToggleShown") Set(controls, ("shownIcon", icon), ("shownText", button.GetComponentInChildren<TextMeshProUGUI>(true)));
+                else if (eventName == "_ToggleLock") Set(controls, ("lockIcon", icon), ("lockText", button.GetComponentInChildren<TextMeshProUGUI>(true)));
+            }
         }
 
         private static GameObject Row(RectTransform list, string name, Color color, UdonBehaviour target, string eventName)

@@ -16,6 +16,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return (whole / 60) + ":" + (whole % 60).ToString("00");
         }
 
+        /// <summary>An icon's part of a pack's texture, for a RawImage.</summary>
+        public static UnityEngine.Rect IconRect(int icon) => new UnityEngine.Rect(icon % 8 * 0.125f, 0.75f - icon / 8 * 0.25f, 0.125f, 0.25f);
+
         /// <summary>How strong sounds or haptics are, from 0 to 2, from the display preferences. Step 0 is what's saved from before there were any.</summary>
         public static float FeedbackStrength(int display, int shift)
         {

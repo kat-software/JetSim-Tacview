@@ -107,12 +107,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject outlineCheck;
         [SerializeField] private TextMeshProUGUI thicknessText;
         [SerializeField] private TextMeshProUGUI opacityText;
+        [Tooltip("The chosen icons.")]
+        [SerializeField] private TextMeshProUGUI iconsText;
+        [SerializeField] private GameObject[] iconOptions = new GameObject[0];
+        [Tooltip("The check mark of each icon pack.")]
+        [SerializeField] private GameObject[] iconChecks = new GameObject[0];
+        [Tooltip("The icon packs' names.")]
+        [SerializeField] private string[] iconNames = new string[0];
         [SerializeField] private TextMeshProUGUI soundsText;
         [SerializeField] private TextMeshProUGUI hapticsText;
 
         [Tooltip("The table's, which hears about changes straight away. Other ones hear once they're saved.")]
         [SerializeField] private TV_UIFeedback feedback;
+        [Tooltip("The table's, likewise.")]
+        [SerializeField] private TV_UIIcons icons;
 
+        public const string _ICONS_KEY = "JetSimTacview-Icons";
         private const string _KEY = "JetSimTacview-Preferences";
         public const string _DISPLAY_KEY = "JetSimTacview-Display";
         private const int _VERSION_SHIFT = 28;
@@ -125,6 +135,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _settings = _DEFAULT;
         private int _level = _LEVEL_DEFAULT;
         private int _display = _DISPLAY_DEFAULT;
+        private int _icons;
         private bool _unsaved;
         private VRCTweenHandle _save;
 
@@ -138,9 +149,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _localPlayer = Networking.LocalPlayer;
             if (window) window.SetActive(false);
-            SetMenus(false, false, false, false);
+            SetMenus(false, false, false, false, false);
             Apply();
             ApplyDisplay();
+            ApplyIcons();
         }
 
         #endregion // UNITY
@@ -168,6 +180,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void Load(VRCPlayerApi from)
         {
             LoadLevel(from);
+            LoadIcons(from);
             if (!PlayerData.TryGetInt(from, _DISPLAY_KEY, out int display)) return;
             if (display >> _VERSION_SHIFT != _VERSION) return;
             display &= (1 << _VERSION_SHIFT) - 1;
@@ -177,6 +190,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (display == _display) return;
             _display = display;
             ApplyDisplay();
+        }
+
+        private void LoadIcons(VRCPlayerApi from)
+        {
+            if (!PlayerData.TryGetInt(from, _ICONS_KEY, out int saved)) return;
+            if (saved == _icons || saved < 0 || saved >= iconNames.Length) return;
+            _icons = saved;
+            ApplyIcons();
         }
 
         private void LoadLevel(VRCPlayerApi from)
@@ -208,6 +229,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _unsaved = false;
             PlayerData.SetInt(_KEY, _VERSION << _VERSION_SHIFT | _level << _LEVEL_SHIFT | _settings);
             PlayerData.SetInt(_DISPLAY_KEY, _VERSION << _VERSION_SHIFT | _display);
+            PlayerData.SetInt(_ICONS_KEY, _icons);
         }
 
         #endregion // SAVING
@@ -218,7 +240,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void SetLevel(int level)
         {
-            SetMenus(false, false, false, false);
+            SetMenus(false, false, false, false, false);
             if (level == _level) return;
             _level = level;
             if (level != _LEVEL_CUSTOM) _settings = Profile(level);
@@ -306,6 +328,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (hapticsText) hapticsText.text = haptics > 0f ? (haptics * 100f).ToString("0") + "%" : "Off";
         }
 
+        private void SetIcons(int pack)
+        {
+            SetMenus(false, false, false, false, false);
+            if (pack == _icons) return;
+            _icons = pack;
+            ApplyIcons();
+            SaveSoon();
+        }
+
+        private void ApplyIcons()
+        {
+            if (icons) icons._SetPack(_icons);
+            if (iconsText) iconsText.text = iconNames[_icons];
+            int count = iconChecks.Length;
+            for (int i = 0; i < count; i++) iconChecks[i].SetActive(i == _icons);
+        }
+
         private string Chosen(int a, string nameA, int b, string nameB, int c, string nameC)
         {
             string chosen = (_settings & a) != 0 ? nameA : "";
@@ -314,12 +353,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return chosen != "" ? chosen : "None";
         }
 
-        private void SetMenus(bool levels, bool speeds, bool energies, bool fuels)
+        private void SetMenus(bool levels, bool speeds, bool energies, bool fuels, bool packs)
         {
             foreach (GameObject option in levelOptions) option.SetActive(levels);
             foreach (GameObject option in speedOptions) option.SetActive(speeds);
             foreach (GameObject option in energyOptions) option.SetActive(energies);
             foreach (GameObject option in fuelOptions) option.SetActive(fuels);
+            foreach (GameObject option in iconOptions) option.SetActive(packs);
         }
 
         private bool IsOpen(GameObject[] options) => options.Length > 0 && options[0].activeSelf;
@@ -337,15 +377,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         public void _Close()
         {
-            SetMenus(false, false, false, false);
+            SetMenus(false, false, false, false, false);
             if (window) window.SetActive(false);
             _SaveNow();
         }
 
-        public void _LevelMenu() => SetMenus(!IsOpen(levelOptions), false, false, false);
-        public void _SpeedMenu() => SetMenus(false, !IsOpen(speedOptions), false, false);
-        public void _EnergyMenu() => SetMenus(false, false, !IsOpen(energyOptions), false);
-        public void _FuelMenu() => SetMenus(false, false, false, !IsOpen(fuelOptions));
+        public void _LevelMenu() => SetMenus(!IsOpen(levelOptions), false, false, false, false);
+        public void _SpeedMenu() => SetMenus(false, !IsOpen(speedOptions), false, false, false);
+        public void _EnergyMenu() => SetMenus(false, false, !IsOpen(energyOptions), false, false);
+        public void _FuelMenu() => SetMenus(false, false, false, !IsOpen(fuelOptions), false);
+        public void _IconsMenu() => SetMenus(false, false, false, false, !IsOpen(iconOptions));
+
+        public void _Icons0() => SetIcons(0);
+        public void _Icons1() => SetIcons(1);
+        public void _Icons2() => SetIcons(2);
+        public void _Icons3() => SetIcons(3);
+        public void _Icons4() => SetIcons(4);
 
         public void _LevelNone() => SetLevel(_LEVEL_NONE);
         public void _LevelNames() => SetLevel(_LEVEL_NAMES);

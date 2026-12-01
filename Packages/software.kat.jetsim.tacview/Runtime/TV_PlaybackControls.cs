@@ -64,6 +64,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TextMeshProUGUI zoomText;
         [Tooltip("Says whether the zoomed in view follows the aircraft's height, such as the text of a button whose On Click is _ToggleFollowHeight.")]
         [SerializeField] private TextMeshProUGUI followHeightText;
+        [Tooltip("Play or pause, whichever a click does.")]
+        [SerializeField] private RawImage playIcon;
+        [Tooltip("Show or hide, whichever a click does.")]
+        [SerializeField] private RawImage shownIcon;
+        [SerializeField] private TextMeshProUGUI shownText;
+        [Tooltip("Lock or unlock, whichever a click does.")]
+        [SerializeField] private RawImage lockIcon;
+        [SerializeField] private TextMeshProUGUI lockText;
         [Tooltip("Greyed out for players who can't use the controls while they're locked.")]
         [SerializeField] private Selectable[] lockedSelectables = new Selectable[0];
         [Tooltip("Shown while locked.")]
@@ -903,6 +911,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float duration = player.IsLoaded ? player.Duration : 0f;
             float time = player.IsLoaded ? player.CurrentTime : 0f;
             if (timeline) timeline.SetValueWithoutNotify(duration > 0f ? time / duration : 0f);
+            if (playIcon) playIcon.uvRect = TV_Utils.IconRect(player.IsPlaying ? TV_UIIcons._PAUSE : TV_UIIcons._PLAY);
             UpdateTimeText();
         }
 
@@ -922,6 +931,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 selectable.interactable = canControl;
             if (lockedIndicator) lockedIndicator.SetActive(_syncedLocked);
             if (unlockedIndicator) unlockedIndicator.SetActive(!_syncedLocked);
+            if (shownIcon) shownIcon.uvRect = TV_Utils.IconRect(_syncedShown ? TV_UIIcons._HIDE : TV_UIIcons._SHOW);
+            if (shownText) shownText.text = _syncedShown ? "Hide" : "Show";
+            if (lockIcon) lockIcon.uvRect = TV_Utils.IconRect(_syncedLocked ? TV_UIIcons._UNLOCK : TV_UIIcons._LOCK);
+            if (lockText) lockText.text = _syncedLocked ? "Unlock" : "Lock";
             if (previewIndicator) previewIndicator.SetActive(_previewing);
             if (previewButton) previewButton.interactable = _previewing || CanPreview();
             if (exportButton) exportButton.interactable = CanExport();
