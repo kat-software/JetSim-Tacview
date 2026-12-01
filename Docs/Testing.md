@@ -39,6 +39,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - Pointing at a button plays a sound, in VR with a pulse in the hand that points at it, and not in the other, with either hand and with both on the UI. A click plays another: closing and cancelling, opening, on and off, and steps differ. Greyed-out buttons do neither, and nor does the dark part around the window. Lists still scroll by dragging a row. On the recording panel by the runway too.
 - **Reset to the World's Defaults** asks first, then puts every setting back, also after rejoining. A fresh player starts with the world's defaults.
 - **Credits** opens over the preferences and scrolls, **Back** goes back to them, and a click beside the window closes both.
+- Disabled buttons' text and icons are dim, and bright again when they're enabled: lock and unlock, select and deselect a recording, start and stop recording.
 - **Icons** changes every icon to another pack, on the runway panel a second later. They're crisp from close and from across the table, also in VR. Play, Show and Lock show what a click does.
 - A step up sounds higher than a step down, and higher values higher.
 - **UI Sounds** and **Haptics Strength** go from Off to 200%, straight away.

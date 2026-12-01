@@ -1042,11 +1042,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool busy = _encodingAction != _ACTION_NONE || reader.IsDecoding;
             bool selected = _selected >= 0 && _selected < _entryCount;
             bool canSave = _restored && !busy && controls._CanSave();
-            if (saveButton) saveButton.interactable = canSave;
-            if (saveAsButton) saveAsButton.interactable = canSave;
-            if (loadButton) loadButton.interactable = selected && !busy;
-            if (deleteButton) deleteButton.interactable = mine && _restored && selected && !busy;
-            if (copyButton) copyButton.interactable = !mine && _restored && selected && !busy;
+            if (saveButton) TV_Utils.SetInteractable(saveButton, canSave);
+            if (saveAsButton) TV_Utils.SetInteractable(saveAsButton, canSave);
+            if (loadButton) TV_Utils.SetInteractable(loadButton, selected && !busy);
+            if (deleteButton) TV_Utils.SetInteractable(deleteButton, mine && _restored && selected && !busy);
+            if (copyButton) TV_Utils.SetInteractable(copyButton, !mine && _restored && selected && !busy);
         }
 
         private string When(int entry) =>

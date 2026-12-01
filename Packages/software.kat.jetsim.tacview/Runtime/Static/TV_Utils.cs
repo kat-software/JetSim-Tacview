@@ -16,6 +16,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return (whole / 60) + ":" + (whole % 60).ToString("00");
         }
 
+        private const float _DISABLED_ALPHA = 0.25f;
+
+        /// <summary>Turns a button on or off. Its tint only reaches its background, so a CanvasGroup on it, if there's one, dims its text and icon too.</summary>
+        public static void SetInteractable(UnityEngine.UI.Selectable selectable, bool interactable)
+        {
+            if (selectable.interactable == interactable) return;
+            selectable.interactable = interactable;
+            UnityEngine.CanvasGroup group = selectable.GetComponent<UnityEngine.CanvasGroup>();
+            if (group) group.alpha = interactable ? 1f : _DISABLED_ALPHA;
+        }
+
         /// <summary>An icon's part of a pack's texture, for a RawImage.</summary>
         public static UnityEngine.Rect IconRect(int icon) => new UnityEngine.Rect(icon % 8 * 0.125f, 0.75f - icon / 8 * 0.25f, 0.125f, 0.25f);
 

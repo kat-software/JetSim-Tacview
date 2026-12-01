@@ -633,7 +633,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (progressRoot) progressRoot.SetActive(stage != "");
             if (progressBar) progressBar.SetValueWithoutNotify(ProgressValue());
             if (progressText) progressText.text = stage;
-            if (exportButton) exportButton.interactable = CanExport();
+            if (exportButton) TV_Utils.SetInteractable(exportButton, CanExport());
             if (stage != "") _progressTick = VRCTween.DelayedCall(this, nameof(_ProgressTick), _PROGRESS_INTERVAL);
         }
 
@@ -928,7 +928,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!_IsNear()) return;
             bool canControl = _previewing || CanControl();
             foreach (Selectable selectable in lockedSelectables)
-                selectable.interactable = canControl;
+                TV_Utils.SetInteractable(selectable, canControl);
             if (lockedIndicator) lockedIndicator.SetActive(_syncedLocked);
             if (unlockedIndicator) unlockedIndicator.SetActive(!_syncedLocked);
             if (shownIcon) shownIcon.uvRect = TV_Utils.IconRect(_syncedShown ? TV_UIIcons._HIDE : TV_UIIcons._SHOW);
@@ -936,15 +936,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (lockIcon) lockIcon.uvRect = TV_Utils.IconRect(_syncedLocked ? TV_UIIcons._UNLOCK : TV_UIIcons._LOCK);
             if (lockText) lockText.text = _syncedLocked ? "Unlock" : "Lock";
             if (previewIndicator) previewIndicator.SetActive(_previewing);
-            if (previewButton) previewButton.interactable = _previewing || CanPreview();
-            if (exportButton) exportButton.interactable = CanExport();
+            if (previewButton) TV_Utils.SetInteractable(previewButton, _previewing || CanPreview());
+            if (exportButton) TV_Utils.SetInteractable(exportButton, CanExport());
             UpdateStatusUI();
             if (savedRecordings) savedRecordings._OnTableChanged();
         }
 
         private void UpdateStatusUI()
         {
-            if (playForEveryoneButton) playForEveryoneButton.interactable = _previewing && !_sharing && CanControl();
+            if (playForEveryoneButton) TV_Utils.SetInteractable(playForEveryoneButton, _previewing && !_sharing && CanControl());
             if (!statusText) return;
 
             string status = _status;

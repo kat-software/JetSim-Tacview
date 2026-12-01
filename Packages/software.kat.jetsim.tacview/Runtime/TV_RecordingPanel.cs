@@ -99,14 +99,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _tick.Kill();
             bool recording = recorder_Singleton.IsRecording;
             bool ready = recorder_Singleton.CanStartRecording;
-            if (recordButton) recordButton.interactable = ready;
-            if (stopButton) stopButton.interactable = recording;
+            if (recordButton) TV_Utils.SetInteractable(recordButton, ready);
+            if (stopButton) TV_Utils.SetInteractable(stopButton, recording);
             if (_saving && !savedRecordings._IsSaving())
             {
                 _saving = false;
                 if (recorder_Singleton.HasUnsavedRecording) _problem = savedRecordings.Status;
             }
-            if (saveButton) saveButton.interactable = ready && !_saving && recorder_Singleton.HasUnsavedRecording;
+            if (saveButton) TV_Utils.SetInteractable(saveButton, ready && !_saving && recorder_Singleton.HasUnsavedRecording);
 
             _lit = recording && !_lit;
             if (recordingLight) recordingLight.SetActive(_lit);

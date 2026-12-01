@@ -129,7 +129,7 @@ The rest has nothing to do with the declutter level:
 
 **Reset to the World's Defaults**, at the end, puts everything back to what the world has, after asking. Set what that is in **World Defaults** on the table's `TV_Preferences`. It's also what players have until they change something. With several tables, give them the same.
 
-A UI of your own gets sounds and haptics from a `TV_UIFeedback` on its canvas. It needs buttons with a Color Tint transition. A click's sound is another entry in the button's **On Click**, such as `_Click` or `_Back`. Its icons are RawImages listed in a `TV_UIIcons` on the canvas.
+A UI of your own gets sounds and haptics from a `TV_UIFeedback` on its canvas. It needs buttons with a Color Tint transition. A click's sound is another entry in the button's **On Click**, such as `_Click` or `_Back`. Its icons are RawImages listed in a `TV_UIIcons` on the canvas. Add a CanvasGroup to a button to dim its text and icon while it's disabled.
 
 **Credits** in the preferences says who made what's in the package. Please keep it, or put the same credits somewhere else in the world.
 

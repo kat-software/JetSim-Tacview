@@ -278,6 +278,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Set(preferences, ("feedback", feedback));
             Set(saved, ("feedback", feedback));
             TV_UIIcons icons = AddIcons(canvasObject);
+            AddDimming(canvasObject);
             Set(preferences, ("icons", icons));
             ShowWithIcons(controls, canvasObject);
 
@@ -643,6 +644,14 @@ namespace KatSoftware.JetSim.Tacview.Editor
             image.uvRect = TV_Utils.IconRect(icon);
             image.raycastTarget = false;
             return image;
+        }
+
+        /// <summary>Lets TV_Utils.SetInteractable dim the text and icons of the buttons that can be disabled.</summary>
+        public static void AddDimming(GameObject canvas)
+        {
+            foreach (Button button in canvas.GetComponentsInChildren<Button>(true))
+                if (button.transform.Find("Icon") && button.name != "Less" && button.name != "More" && !button.GetComponent<CanvasGroup>())
+                    button.gameObject.AddComponent<CanvasGroup>();
         }
 
         /// <summary>The icons that change with what a click does.</summary>
