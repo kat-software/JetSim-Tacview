@@ -30,7 +30,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 16. Build a world with the table and no `Tacview Player Object`. The build adds one, and saving works.
 
 - **Save** on the table's recording panel, after stopping a recording, opens **Save As** with it. **Save** on the `Tacview` prefab's panel saves it whole straight away, named after the date, also with another recording in the table's preview and far from the table. Both are grey while recording and once it's saved. With no room left, the panel says it's too big.
-- A recording saved with an earlier build (format versions 3 to 8) still loads and plays. Ones kept in player data aren't read any more.
+- A recording saved before the first release isn't read. It stays in the list and can be deleted.
 
 ## Preferences
 
@@ -41,11 +41,11 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - In VR, in both eyes: the lift vector is solid red, the waterline dashed, and the lines stay on the aircraft while zooming and end at the table's edges.
 - The white outline in VR, in both eyes, moving your head and zooming: it doesn't shimmer, and it's the same width on every side. Turn it off and on in the preferences. A plane that's destroyed fades without turning white. A near plane keeps its line in front of a far one, and labels behind a plane are hidden by it. Lines and trails show over planes behind them, and a plane, also a taxiing one, isn't covered by its own trail.
 - Judge the defaults: 200% text, 200% scale, not enlarged, a 2 px outline, 20% trails, callsign and type, fuel in percent, and the distance lines.
-- **Fuel** on the label matches the cockpit gauge, in percent, in pounds with **Full Fuel Kilograms** set, or both. In a shared and a saved recording it changes in steps of about 10 seconds. A recording from before fuel was saved has no fuel line.
-- **HP** on the label is 100%, drops as the plane is hit in the replay, and is the same in a shared and a saved recording. A recording from before health was saved has no HP line.
+- **Fuel** on the label matches the cockpit gauge, in percent, in pounds with **Full Fuel Kilograms** set, or both. In a shared and a saved recording it changes in steps of about 10 seconds.
+- **HP** on the label is 100%, drops as the plane is hit in the replay, and is the same in a shared and a saved recording.
 - Labels, lines and effects behind the menu don't show through it, and ones in front of it do show.
 - The trail of an aircraft that tumbles or spins has no light lines across it.
-- Lines and trails start at an aircraft's centre of mass, and its model sits where it did, with its wheels on the ground when parked. In an older recording they start where they used to.
+- Lines and trails start at an aircraft's centre of mass, and its model sits where it did, with its wheels on the ground when parked.
 - Clicking a slider and then walking with the keys or a thumbstick moves neither it nor anything else in the UI.
 - The lines of a parked aircraft are as wide and smooth as those of one in the air.
 - A line with the distance in nautical miles joins each aircraft to its nearest living bandit, follows both, and goes away when either dies or leaves the table. Two that are each other's nearest share one. Parked aircraft count too. The setting turns them off and on.
@@ -55,7 +55,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 
 - A table model with an opaque material has no white inside its shape. It doesn't receive shadows.
 - Drag the timeline back and forth, fast and slowly. It stays smooth, and the trails of aircraft and weapons are back soon after it stops.
-- An AGM has its own model on the table, also in a recording from an earlier build.
+- An AGM has its own model on the table.
 - Missiles and bombs have a thin line behind them, in their launcher's light colour, that stays a while after they hit. Turning **Trail Opacity** off hides it.
 - Missiles and bombs are at the same scale as the aircraft, with a white outline that shows them at every zoom. The outline setting turns theirs off too. Flares and chaff show at every zoom.
 - A second realtime light doesn't change the models, the terrain or the table top.

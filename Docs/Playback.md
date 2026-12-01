@@ -218,7 +218,7 @@ Recorded alongside the aircraft, exported to Tacview, sent in the compact format
 Guided weapons (missiles, AGMs) fly where their seeker takes them, so they're sampled. Unguided bombs fall with gravity and drag, so like bullets they're only recorded where they start and where they end, and the fall in between is worked out.
 
 - **`TV_WeaponRecorder`**, flight-system agnostic, goes on a weapon object. Turning on starts a track, turning off ends it, and a subclass can end it sooner. It names its kind (guided, guided ground attack or a bomb), a display name such as "AIM-9", and the vehicle that launched it.
-- **`SaccWeaponRecorder`** ends the track when the controller's `Exploding` turns true. The SaccFlight vehicle recorder's build step adds one to each of its launchers' weapon objects, with the launcher's vehicle filled in. Copies made from the weapon object keep those references. `DFUNC_AAM` weapons are guided, `DFUNC_AGM` ones guided ground attack, and `DFUNC_Bomb` ones bombs. The two guided kinds are recorded the same way; the table only shows them with different models. In recordings from before there were two, a missile whose name starts with AGM is shown as a ground attack one.
+- **`SaccWeaponRecorder`** ends the track when the controller's `Exploding` turns true. The SaccFlight vehicle recorder's build step adds one to each of its launchers' weapon objects, with the launcher's vehicle filled in. Copies made from the weapon object keep those references. `DFUNC_AAM` weapons are guided, `DFUNC_AGM` ones guided ground attack, and `DFUNC_Bomb` ones bombs. The two guided kinds are recorded the same way; the table only shows them with different models.
 - **Guided:** `TV_Recorder` samples them 10 times a second while they fly, plus at launch and at the end, with the floating origin offset removed. The samples are thinned like aircraft frames: the writer keeps only the ones the curve through the others would miss by more than the tolerance, so a missile's hard turns keep the samples they need and its straight runs keep few.
 - **Bombs:** the release, taken on the first frame after the bomb turns on so its launch velocity is in: time, position, velocity, the rigidbody's drag, and `Time.fixedDeltaTime`, which VRChat changes with the headset's refresh rate. Then the end time and where it ended. Between them the position is Unity's drag step, `v = (v + g·dt)·(1 − drag·dt)`, solved for any number of steps, as in `TrajectoryPredictor`. A torpedo's run after it hits the water isn't covered.
 - A weapon already in flight when a recording starts isn't recorded. Stopping the recording ends the tracks still in flight.
@@ -226,12 +226,12 @@ Guided weapons (missiles, AGMs) fly where their seeker takes them, so they're sa
 
 ### Tacview
 
-- Text export version 5 added `WEAPONS` (the tracks) and `WSAMPLES` (the samples), before `TRIM` and `END`.
+- The text export has `WEAPONS` (the tracks) and `WSAMPLES` (the samples), before `TRIM` and `END`.
 - Each track is an object from launch to its end: `Weapon+Missile` or `Weapon+Bomb`, with its name, and its launcher as `Parent`. One that exploded gets a small explosion where it ended. A bomb's fall is written as steps worked out from the release, like a bullet's.
 
 ### Compact format
 
-- After the events: the track count, then per track its kind, launcher, start and length in hundredths of a second, whether it exploded, its end position and its name. A guided weapon then has its kept samples, thinned the same way as aircraft frames: times in hundredths, positions in whole metres, yaw, pitch and roll in 1/512 turns. A bomb has its release time, position in metres and velocity in dm/s, its drag in 1e-5 and the fixed timestep in µs. "Layout, version 3" below has the details.
+- After the events: the track count, then per track its kind, launcher, start and length in hundredths of a second, whether it exploded, its end position and its name. A guided weapon then has its kept samples, thinned the same way as aircraft frames: times in hundredths, positions in whole metres, yaw, pitch and roll in 1/512 turns. A bomb has its release time, position in metres and velocity in dm/s, its drag in 1e-5 and the fixed timestep in µs. "Layout" below has the details.
 - Trimming keeps the tracks that overlap the range, cut to it.
 
 ### Table
@@ -243,7 +243,7 @@ Guided weapons (missiles, AGMs) fly where their seeker takes them, so they're sa
 All of the above is built and tested headless:
 
 - **Recording:** a missile flown by hand and a bomb dropped with Unity's physics. Gravity and drag put the bomb within 0.001 m of where physics did after a 407 m fall over 2.3 s, with the release taken on a physics step. Taken in `Update` before that, it was 0.3 m off. The converter's tests also check the closed form against Unity's step loop, to within 5 cm after 10 s, for drags of 0, 0.1 and 2 and both 50 and 90 Hz.
-- **Tacview:** version 5 exports, and the converter on the harness's own log, with the trimmed export starting a bomb partway through its fall.
+- **Tacview:** text exports, and the converter on the harness's own log, with the trimmed export starting a bomb partway through its fall.
 - **Compact:** a 10 s missile weaving 25 g turns, sampled 10 times a second, and a bomb add 269 bytes, and the missile comes back within 1.8 m and 2.1°. The C# and Udon readers decode the same bytes to the same samples.
 - **Table:** a missile between its samples, a bomb on its fall nose first, and an exploded weapon's burst.
 - **SaccFlight:** the build step's lookup finds each test vehicle's AAM and AGM (guided) and bomb as scene objects. The step itself wasn't run in the open editor, since it adds components to the scene.
@@ -289,7 +289,7 @@ Sending, saving and exporting a recording all use the compact format. The export
 The reference implementation is `Compact` and `CompactCoding` in the converter. `TV_CompactWriter` (a singleton next to the recorder) and `TV_CompactReader` follow it in Udon:
 
 - **API:** `StartEncode(trimStart, trimEnd, listener, doneEvent)` and `StartDecode(data, listener, doneEvent)` work over several frames at about 2 ms a frame, then send the listener its event; `Encoded` and `HasRecording` give the result. `Encode` and `Decode` do it in one go, for small recordings and tests. The reader's arrays are laid out like the recorder's read API, indexed `[frame * VehicleCount + vehicle]`. The writer's `coder` field (or its `Coder` property) picks the range coder, the default, or Huffman.
-- **Cost, headless on Unity 6, the harness's 10-minute dogfight of 4 jets:** 9.0 KB, down from 27.0 KB in version 2. Encoding takes about 690 to 950 ms of Udon in all, spread over 2.5 s of frames; decoding about 350 to 580 ms, over 1.4 s, from run to run. Version 2 took 400 and 140 ms: the range coder costs more per value, and the writer now does a coding pass after picking the frames.
+- **Cost, headless on Unity 6, the harness's 10-minute dogfight of 4 jets:** 9.0 KB. Encoding takes about 690 to 950 ms of Udon in all, spread over 2.5 s of frames; decoding about 350 to 580 ms, over 1.4 s, from run to run.
 - **Bullets:** the writer's `bulletDetail` field (or its `BulletDetail` property) picks bursts, the default, or every recorded bullet. See "Bursts" below.
 - **Checked:** the Udon round trip stays within 2.37 m and 2.45° on the dogfight. The Udon reader rebuilds the C# writer's files, in both coders, exactly as the C# reader does: 0 mm apart on every frame, weapon sample, bullet and hit of the harness's own 13-frame recording, and the C# reader rebuilds the Udon writer's 2,400-frame dogfight as the Udon reader does (0 mm and 0.08° apart). Both coders decode to the same frames. The sliced and one-go versions give the same bytes and frames.
 - **Bullets and hits** are checked with ones put into a gunless bullet source by hand, including a repeat, since the harness has no guns.
@@ -342,7 +342,7 @@ Each vehicle's health and how full its tank is, in whole percent, on every frame
 - **Size:** the harness's 10-minute dogfight of 4 jets, with each tank burned in about 6 minutes at a rate that changes, refuelled when empty, and a hit every 40 s or so, goes from 9,017 to 9,246 bytes.
 - **Tacview** gets `Health`, and `FuelWeight` for a vehicle with **Full Fuel Kilograms** set, since ACMI has no fuel fraction.
 - **The table's labels** show the fuel, as `_fuels` at the frame before the clock, in pounds or percent, and the health from `_healths` in percent.
-- **Tested headless:** health within half a percent and fuel as the rule above says, unknown where they were, in both coders, sliced, and trimmed after decoding. The C# and Udon readers read each other's files the same. A version 4 recording loads without them, and trims into a version 5 one.
+- **Tested headless:** health within half a percent and fuel as the rule above says, unknown where they were, in both coders, sliced, and trimmed after decoding. The C# and Udon readers read each other's files the same.
 
 ### The recorded point
 
@@ -350,55 +350,27 @@ A vehicle's position is recorded at its centre of mass, which it turns around, a
 
 - **Where:** `TV_VehicleRecorder.Centre`: the **Centre** field, else the flight system's centre of mass (`FindCentre`, SaccFlight's `SaccEntity.CenterOfMass`), else the tracked transform.
 - **The offset** from the tracked transform's pivot, along its axes, goes in the recording, so the table can put the model's pivot where it belongs. It's measured on build, since SaccFlight moves a vehicle's root to its centre of mass when it starts, after which a tracked root has no offset. A vehicle registered later is measured then.
-- **On the table** the model is drawn that far from the recorded point. Lines, trails, labels and the explosion are at the point itself. Recordings from before version 9 have no offset, so they're drawn as they were recorded.
+- **On the table** the model is drawn that far from the recorded point. Lines, trails, labels and the explosion are at the point itself.
 - **In Tacview** aircraft are at their centre of mass. Nothing else changes.
 - **Tested headless:** recorded positions and offsets for a centre away from the pivot, also when the root moves to it after the build; models within a centimetre on and between frames; offsets to a centimetre through both coders, after trimming, and between the C# and Udon readers.
 
-### Layout, version 9
+### Layout
 
-Version 9 added the recorded point to version 8: after each vehicle's full tank in the header, 3 ints, its offset from the model's pivot in centimetres.
+Every value is predicted from the ones before it, and the differences are coded with a range coder, or with Huffman codes when the header says so. See Compression.md for why. The version is 1; readers refuse any other. The unreleased versions before the first release aren't read any more.
 
-
-Version 8 made it 8% smaller on real flights (see Compression.md), by keeping rotations and positions on frames of their own:
-
-- **A track** is its kept rotations first: their count and gaps, then yaw, pitch and roll by time. Then its kept positions: their count and gaps (context 53, or 54 for weapons), speed, and x, y and z. Versions 3 to 7 have one count and one list of gaps for both.
-- **The nose** at a kept position is on a line by time between the yaw and pitch of the kept rotations on either side, rounded halves away from zero.
-- **Reading** rebuilds positions and speeds from the kept positions, and rotations from the kept rotations. Both are picked as before, each with only its own tolerance.
-- Two more contexts, 55 in all. The trained tables are version 7's.
-
-Version 7 made it 23% smaller on real flights (see Compression.md):
-
-- **The position guess** is the last kept position, moved along the nose as before, plus the last guess's error without this part, times the two gaps' ratio, rounded halves away from zero, from the third kept frame on.
-- **Texts,** in the header and the values, are a number first (a uint in the header, context 52 in the values): 0 is empty, 1 is a new one, which follows as before, and 2 and up is the number, less 2, of one there's been already.
-- **Event times** are in hundredths of a second.
-- **The range coder's** tables for contexts 0 to 9 start from `_trainedFrequencies` and `_trainedBits` for bit lengths 0 to 12, rather than flat.
-- The writer takes out kept frames that turn out not to be needed. Readers don't have to know.
-
-
-Version 6 added a checksum to version 5: the last 4 bytes, lowest first, over everything before them. `TV_Checksum` and `Compact.Checksum` take 8 bytes at a time, then the bytes left over and the length. Readers check it before anything after the header, and refuse a recording that doesn't match. Versions 3 to 5 have none, so some damage in them still reads as another recording, but none of it halts the reader. In the header, a whole number that can be negative is zigzagged into 32 bits without a sign.
-
-Version 5 added health and fuel to version 4: 4 more contexts, what each vehicle's full tank weighs in kg as a uint after its 5 texts, and after all the vehicles' tracks, per vehicle its health and then its fuel. Each is the count of changes, then per change the frames since the last one (minus the gap before it), and the percent minus the last one. -1 is unknown, which is how each starts. Both readers still read versions 5 and 4; 4 has none of it.
-
-Version 4 added bursts to version 3: a uint in the header, right after the coder, that's 0 for every bullet and 1 for bursts, and 9 more contexts. Both readers still read version 3, which has neither. Everything else below is the same.
-
-With bursts, these are in place of 3 and 4 below:
-
-1. The gun count, then per gun its vehicle (or -1 for one in the world's axes), place in decimetres (x, y, z), speed in m/s, spread in 1/1000 rad and gravity scale in thousandths.
-2. The burst count, then per burst by start time: its start in hundredths of a second minus the last one's, length in hundredths, gun, bullet count, life in hundredths minus the same gun's last, and a code for how many aims follow (0 for 1, else 2^(code-1) + 1, up to 6). Each aim is yaw and pitch in 1/2048 turns, relative to the vehicle, minus the gun's last aim.
-
-Version 3 predicts every value from the ones before it and codes the differences with a range coder, or with Huffman codes when the header says so. See Compression.md for why. The converter still reads versions 1 and 2; the Udon reader reads versions 3 to 9.
+The last 4 bytes are a checksum, lowest first, over everything before them. `TV_Checksum` and `Compact.Checksum` take 8 bytes at a time, then the bytes left over and the length. Readers check it before anything after the header, and refuse a recording that doesn't match.
 
 **The header** is one bit stream, filled from each byte's lowest bit, so a saved recording can be listed without decoding it:
 
 - **uint:** 7 bits at a time from the lowest, each group followed by a bit that's 1 if more groups follow.
-- **int:** zigzagged (`(v << 1) ^ (v >> 31)`), then a uint.
-- **text:** a uint byte count, then the UTF-8 bytes, 8 bits each.
+- **int:** zigzagged (`(v << 1) ^ (v >> 31)`) into 32 bits without a sign, then a uint.
+- **text:** a uint first: 0 is empty, 1 is a new one, which follows as a uint byte count and the UTF-8 bytes, 8 bits each, and 2 and up is the number, less 2, of one there's been already, in the header or the values.
 
-In order: `JSTC` as 4 bytes, the version, the coder (0 for the range coder, 1 for Huffman) and, from version 4, the bullet detail (0 for every bullet, 1 for bursts) as uints. Reference latitude and longitude as ints in 1e-7 degrees, sea level as an int in millimetres. The start time as uint Unix seconds and uint milliseconds. The length in hundredths of a second. Gravity as 3 ints in mm/s². The display name of the player who recorded it. The vehicle count, then per vehicle 5 texts: type, object type, colour, callsign, and the pilot at the first frame.
+In order: `JSTC` as 4 bytes, the version, the coder (0 for the range coder, 1 for Huffman) and the bullet detail (0 for every bullet, 1 for bursts) as uints. Reference latitude and longitude as ints in 1e-7 degrees, sea level as an int in millimetres. The start time as uint Unix seconds and uint milliseconds. The length in hundredths of a second. Gravity as 3 ints in mm/s². The display name of the player who recorded it. The vehicle count, then per vehicle 5 texts: type, object type, colour, callsign, and the pilot at the first frame. Then what its full tank weighs in kg as a uint, and the recorded point's offset from the model's pivot as 3 ints in centimetres.
 
-**The values** start at the next whole byte. Each is an int with a context, one of 55 (53 in version 7, 52 in versions 5 and 6, 48 in 4, 39 in 3), that says what it is; the coder keeps separate statistics per context. A value `v` is zigzagged to `u`, and `n` is the bit length of `u` (0 for 0):
+**The values** start at the next whole byte. Each is an int with a context, one of 55, that says what it is; the coder keeps separate statistics per context. A value `v` is zigzagged to `u`, and `n` is the bit length of `u` (0 for 0):
 
-- **Range coder:** LZMA's binary range coder (11-bit probabilities, shift 5). `n` is one symbol from an adaptive frequency table per context: 33 counts starting at 1, each use adds 24, and all are halved, rounding up, once the total passes 65,536. Then the two bits under `u`'s leading one, each with its own adaptive probability per context and `n`. Then the rest of `u`'s bits, plain, in groups of up to 16, top group first. The stream ends with 5 flush bytes.
+- **Range coder:** LZMA's binary range coder (11-bit probabilities, shift 5). `n` is one symbol from an adaptive frequency table per context: 33 counts starting at 1, each use adds 24, and all are halved, rounding up, once the total passes 65,536. For contexts 0 to 9, the counts and probabilities for bit lengths 0 to 12 start from `_trainedFrequencies` and `_trainedBits` instead. Then the two bits under `u`'s leading one, each with its own adaptive probability per context and `n`. Then the rest of `u`'s bits, plain, in groups of up to 16, top group first. The stream ends with 5 flush bytes.
 - **Huffman:** first a table per context: 1 bit for whether it's used, then the highest `n` in 6 bits, then a 4-bit code length for each `n` up to it. Codes are canonical, at most 15 bits. Each value is then its code, top bit first, then the `n − 1` bits under the leading one, lowest first.
 
 The predictions are all in integers, so the writer and reader agree exactly. "By time" is a straight line through the two values before at their times, rounded halves away from zero; "linear" is `2 * previous - the one before`; "delta" is the value before. The first value of each predicts from 0, the second from the first.
@@ -406,15 +378,19 @@ The predictions are all in integers, so the writer and reader agree exactly. "By
 In order, with each field's prediction:
 
 1. The frame count, then the frame times in hundredths of a second, linear.
-2. Per vehicle, before version 8 (see above): the kept frame count K, the gaps between kept frames (the first frame's index, then each one minus the last kept minus 1). Then yaw, pitch and roll in 1/512 turns, each unwrapped to within half a turn of the frame before, by time; the reader's rotation is `Quaternion.Euler(pitch, yaw, roll)` in those steps. Then speed in 2 m/s, by time. Then position x, y and z in metres: the last kept position, moved along the average of the two frames' noses at their speeds for the time between them (`CompactCoding.NoseStep`, with a 129-entry quarter-sine table in 1/16384 so it's exact).
+2. Per vehicle, a track. Its kept rotations first: their count, the gaps between them (the first frame's index, then each one minus the last kept minus 1), then yaw, pitch and roll in 1/512 turns, each unwrapped to within half a turn of the frame before, by time; the reader's rotation is `Quaternion.Euler(pitch, yaw, roll)` in those steps. Then its kept positions, on frames of their own: their count and gaps, speed in 2 m/s by time, then x, y and z in metres. A position's guess is the last kept position, moved along the average of the two noses at their speeds for the time between them (`CompactCoding.NoseStep`, with a 129-entry quarter-sine table in 1/16384 so it's exact), plus the last guess's error without this part, times the two gaps' ratio, rounded halves away from zero, from the third kept position on. The nose at a kept position is on a line by time between the yaw and pitch of the kept rotations on either side, rounded halves away from zero. After all the tracks, per vehicle its health and then its fuel: the count of changes, then per change the frames since the last one (minus the gap before it), and the percent minus the last one. -1 is unknown, which is how each starts.
 3. Bullets, sorted by sample time and then age, without repeats: the count, then sample time in ms (delta), age at the sample in hundredths of a second (minus the bullet before's if they share a sample), lifetime from spawn in hundredths (delta), position x, y, z in 2 m on the line through the two bullets before when all three share a sample (else delta), velocity in 4 m/s (delta) and gravity scale in thousandths (delta).
 4. Hits, sorted by time: the count, then time in twentieths of a second (delta), position in 4 m (delta), then each radius in metres.
-5. Events, sorted by time: the count, then per event the time in hundredths (ms before version 7) minus the last event's, kind, vehicle, other vehicle and text (its byte count, then its bytes, as values).
-6. Weapons: the count, then per track its kind, launcher, start and length in hundredths, whether it exploded, its end in metres, and its name. A bomb then has its release time in hundredths, position in metres, velocity in dm/s, drag in 1e-5 and fixed timestep in µs. A guided weapon has its sample count and sample times (linear), then its kept samples like a vehicle's frames without speed, with positions by time.
+   With bursts, these are in place of 3 and 4:
+
+   - The gun count, then per gun its vehicle (or -1 for one in the world's axes), place in decimetres (x, y, z), speed in m/s, spread in 1/1000 rad and gravity scale in thousandths.
+   - The burst count, then per burst by start time: its start in hundredths of a second minus the last one's, length in hundredths, gun, bullet count, life in hundredths minus the same gun's last, and a code for how many aims follow (0 for 1, else 2^(code-1) + 1, up to 6). Each aim is yaw and pitch in 1/2048 turns, relative to the vehicle, minus the gun's last aim.
+5. Events, sorted by time: the count, then per event the time in hundredths minus the last event's, kind, vehicle, other vehicle and text (numbered as in the header, and a new one is its byte count, then its bytes, as values).
+6. Weapons: the count, then per track its kind, launcher, start and length in hundredths, whether it exploded, its end in metres, and its name. A bomb then has its release time in hundredths, position in metres, velocity in dm/s, drag in 1e-5 and fixed timestep in µs. A guided weapon has its sample count and sample times (linear), then a track like a vehicle's without speed, with positions by time.
 
 Reading rebuilds every vehicle on all frames, exactly as `TV_Player` plays a frame pair: a Hermite curve with Catmull-Rom tangents from the kept frames on either side, and a slerp between rotations. Speed is a straight line. Frames before the first kept frame or after the last hold.
 
-Writing picks the kept frames in two passes. A greedy pass skips ahead as far as it can, at most 32 frames, with tangents guessed from the recorded neighbours. Then every frame is rebuilt from the kept ones as a reader would, and any frame more than 2 m or 2° from its quantized value is kept, until none is. So the tolerance holds exactly, against the quantized frames; quantizing adds up to 0.87 m and about 0.35° more.
+Writing picks the kept frames in two passes. A greedy pass skips ahead as far as it can, at most 32 frames, with tangents guessed from the recorded neighbours. Then every frame is rebuilt from the kept ones as a reader would, and any frame more than 2 m or 2° from its quantized value is kept, until none is. Last, kept frames that turn out not to be needed are taken out. Rotations and positions are each picked with only their own tolerance. So the tolerance holds exactly, against the quantized frames; quantizing adds up to 0.87 m and about 0.35° more.
 
 **Units.** Size only matters for what goes through Udon sync, which is everything in this format, so each field is as coarse as it can be without showing:
 
@@ -426,19 +402,6 @@ Writing picks the kept frames in two passes. A greedy pass skips ahead as far as
 A trimmed recording keeps the frames from the last one at or before the trim start to the first one at or after its end, and its times start at the first kept frame. The start time moves by the same amount. Each vehicle's pilot is the pilot at that frame. A vehicle that's left gets a Left event at 0, and one still destroyed keeps its Destroyed event at its negative time, so it stays hidden until it respawns. Bullets alive in the range and the hits and events in it are kept.
 
 Events are stored as they are. A death is only the Destroyed event: the explosion and the fade-out are worked out from it on playback, so they cost nothing to store.
-
-Measured with the reference writer, on the simulated 10-minute dogfight of 4 jets in the converter tests: **11.6 KB** in version 3, against 27.0 KB in version 2, which had a worst error of 1.98 m and 2.26°. That's more than the estimate below, because the second pass keeps the frames the estimate's guessed tangents got wrong. In version 2, the real sample log in the tests (2 jets, 28 seconds, 56 bullets, 189 hits) was 1,124 bytes, against 18 KB of export text.
-
-The estimates made before version 1, on simulated dogfights, 10 minutes, 4 jets, 4 frames a second (2,500 samples per jet), with 0.3 m of noise per sample to stand in for network smoothing:
-
-| Encoding | All flying | Parked for half |
-|---|---|---|
-| Fixed 14 bytes per sample (the earlier plan) | 140 KB | 140 KB |
-| The same, through deflate | 132 KB | 81 KB |
-| Steps 1 and 3, every frame | 48 KB | 32 KB |
-| Steps 1 to 3, 2 m and 2°, rotation in 1/1024 steps | 26 KB | 14 KB |
-| Steps 1 to 3, 2 m and 2°, rotation in 1/256 steps | **23 KB** | **13 KB** |
-| Steps 1 to 3, 5 m and 3°, rotation in 1/1024 steps | 20 KB | 11 KB |
 
 - Bit-packing matches what deflate or LZMA gets from the same differences (within 10%), so VRChat's own compression adds little on top. The format's size is known before saving, which matters because the limit counts VRChat's compressed size and Udon can't predict that.
 - The coarser rotation steps save 12%. They saved 23% with every frame kept, but dropping frames already removes most of the smooth rotation they shrink.
@@ -498,7 +461,7 @@ Any player can copy a recording into their own storage:
 
 `TV_SavedRecordings`, with a `TV_CompactReader` on the same object, and a `TV_RecordingStore` in the player object prefab:
 
-- **A named list, not slots:** the store holds one array: `JSTL`, a version byte, then for each recording its name's UTF-8 byte count as 1 byte, the name (at most 32 characters), its length as 4 bytes, and its compact bytes. It's the store's one synced array. Version 2's header has who recorded each recording, when, and how long it is, so the list reads each header in place (`PeekAt`) and decodes nothing. The list shows the newest first.
+- **A named list, not slots:** the store holds one array: `JSTL`, a version byte, then for each recording its name's UTF-8 byte count as 1 byte, the name (at most 32 characters), its length as 4 bytes, and its compact bytes. It's the store's one synced array. The header has who recorded each recording, when, and how long it is, so the list reads each header in place (`PeekAt`) and decodes nothing. The list shows the newest first.
 - **Damage:** an entry that doesn't fit in its list ends it. The recordings before it still show, and the next save goes over what's after it. A list from a newer version isn't read or written over. At most 200 recordings are listed, the newest.
 - **Finding the player object store:** nothing searches the player objects. Every player's copy of the `TV_RecordingStore` keeps the scene copy's VRRefAssist reference to `TV_SavedRecordings`, and registers itself once its owner's data has loaded. A player leaving takes their entry with them. This is how JetSim-FloatingOrigin's player stations reach the manager.
 - **The prefab:** building adds `Tacview Player Object` to a scene that saves recordings and has no `TV_RecordingStore`, before field automation, which gives the store its reference.
@@ -526,11 +489,11 @@ Any player can copy a recording into their own storage:
 
 A button on the table exports the recording on the table to the log, for the converter to turn into a `.acmi` file, the same as the live export:
 
-- **Your own recording, in the preview:** the text export from the recorder's full-rate arrays (now version 9), ending with `TRIM <start> <end>` when it's trimmed. The converter cuts it with the same `Trimming` the compact writer uses, so Udon doesn't need to trim it. Its log ID gets `-trimmed`.
+- **Your own recording, in the preview:** the text export from the recorder's full-rate arrays, ending with `TRIM <start> <end>` when it's trimmed. The converter cuts it with the same `Trimming` the compact writer uses, so Udon doesn't need to trim it. Its log ID gets `-trimmed`.
 - **A shared, saved or loaded recording:** the compact bytes, base64 encoded, in the same chunked log lines after `JSTVC 1`, one line a frame. Its log ID gets `-shared`. At 27 KB per 10 minutes of 4 jets that's about 36 KB of text, a fraction of the text export, so it takes a few frames instead of seconds.
 - **Frames are taken on a physics step, at its time** (`TV_Recorder.BeginFrame` and `FinishFrame`). A body that physics moves on this client is read in `FixedUpdate`, where its transform has no interpolation or extrapolation in it. Everything else, such as other players' aircraft, is read there and again in `PostLateUpdate`, once scripts have moved it, and interpolated to the step's time. Missiles and bombs that physics moves are read on physics steps too. Headless, at 150 m/s, vehicles that scripts move were up to 1.7 m from where they were at the recorded time, and 2.3 m in circles; now 0.001 m. A bomb's fall was 0.3 m off where physics put it, now 0.001 m.
 - **The text export is the full quality recording:** every recorded frame, bullet and hit, with positions to a millimetre, times to 0.1 ms and rotations to a float's own precision. `TV_Recorder`'s EXPORT region has the layout. Recording times come from `Time.timeAsDouble`: a float clock would be 4 ms coarse after 9 hours in an instance, a metre of flight.
-- **Version 6 added what Tacview can show beyond the flight:** who recorded it, the world's title and comments, each vehicle's registration, group, coalition and country, vertical g and throttle on every frame, and the afterburner, gear, flaps, air brakes, tailhook, on the ground, health and fuel as they change. Version 7 has fuel as a fraction, and what a full tank weighs. Version 8 dropped the height above ground that versions 6 and 7 had. Version 9 has the recorded point. Bullets say which vehicle and gun fired them. Values a recorder doesn't know are left out.
+- **What Tacview can show beyond the flight is in it too:** who recorded it, the world's title and comments, each vehicle's registration, group, coalition and country, vertical g and throttle on every frame, and the afterburner, gear, flaps, air brakes, tailhook, on the ground, health and fuel as they change. Fuel is a fraction, with what a full tank weighs. Bullets say which vehicle and gun fired them. Values a recorder doesn't know are left out.
 - **In Tacview** that's `Author`, `Title`, `Comments` (with the recording's quality), `Registration`, `Group`, `Coalition`, `Country`, `VerticalGForce`, `Throttle`, `Afterburner`, `LandingGear`, `Flaps`, `AirBrakes`, `Tailhook`, `OnGround`, `Health` and `FuelWeight`. A destroyed vehicle is `Disabled` until it respawns. `TriggerPressed` follows the recorded bullets. Bullets and weapons get their vehicle as `Parent` and its colour and coalition. Positions are written to a millimetre, angles to 0.001° and times to 1 ms.
 - **Left out on purpose:** the height above ground, which needs a raycast per vehicle and frame; SaccFlight's angle of attack, which other clients only get as the larger of its two parts without a sign; indicated airspeed and Mach, which would be guesses about the air; and the fuel's weight unless **Full Fuel Kilograms** is set, since SaccFlight's fuel has no unit. On a client that isn't flying it, SaccFlight's airspeed is ground speed, since wind isn't synced.
 - The converter decodes the compact format itself, a C# port of the Udon reader, and rebuilds the dropped frames with the same Hermite curve as the table. Its tests check that the C# and Udon readers give the same frames.
