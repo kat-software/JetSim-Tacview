@@ -6,15 +6,6 @@ using VRRefAssist;
 
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
-    /// <summary>How the compact format codes its values. The header says which, so a reader handles both.</summary>
-    public enum TV_CompactCoder
-    {
-        /// <summary>The smallest. The default.</summary>
-        Range = 0,
-        /// <summary>About 8% bigger, and about twice as fast to decode.</summary>
-        Huffman = 1,
-    }
-
     /// <summary>How the compact format stores bullets. The header says which, so a reader handles both.</summary>
     public enum TV_BulletDetail
     {
@@ -45,8 +36,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region PUBLIC FIELDS
 
-        [Tooltip("Range is the smallest. Huffman is about 8% bigger and decodes about twice as fast.")]
-        [SerializeField] private TV_CompactCoder coder;
         [Tooltip("Bursts stores when each gun fired and makes tracers up from that, for about half the size of a gunfight. All stores every recorded bullet. The log export always has every one.")]
         [SerializeField] private TV_BulletDetail bulletDetail;
 
@@ -166,7 +155,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const uint _TOP = 16777216u;
         private const uint _FREQUENCY_STEP = 24u;
         private const uint _FREQUENCY_LIMIT = 65536u;
-        private const int _MAX_CODE = 15;
 
         // Event kinds, as TV_Recorder stores them.
         private const int _EVENT_PILOT = 0;
@@ -197,7 +185,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int[] _valueData = new int[0];
         private byte[] _valueContexts = new byte[0];
         private int _valueCount;
-        private bool _huffman;
 
         // The range coder's state, per context: bit length frequencies and their totals, then the adaptive bits.
         private ulong _low;
@@ -207,18 +194,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private uint[] _frequencies = new uint[0];
         private uint[] _totals = new uint[0];
         private uint[] _probs = new uint[0];
-
-        // Huffman: bit length counts per context, then each length's code, bits reversed to write lowest first, and length.
-        private int[] _histogram = new int[0];
-        private int[] _codes = new int[0];
-        private int[] _codeLengths = new int[0];
-        private int _tableContext;
-        private readonly int[] _tableCounts = new int[33];
-        private readonly int[] _tableLengths = new int[33];
-        private readonly int[] _treeWeights = new int[66];
-        private readonly int[] _treeParents = new int[66];
-        private readonly bool[] _treeAlive = new bool[66];
-        private readonly int[] _treeSymbols = new int[33];
 
         // One track's quantized values on every frame, by channel: position x, y, z, yaw, pitch, roll, speed. Positions and
         // rotations as a reader rebuilds them, for the tolerance checks. Then the frames its rotations are kept on, or after
@@ -347,7 +322,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _FIELD_CHUNK = 64;
         private const int _LEVEL_CHUNK = 64;
         private const int _CODE_CHUNK = 64;
-        private const int _COUNT_CHUNK = 64; // Values counted for Huffman.
         private const int _PHASE_IDLE = 0;
         private const int _PHASE_VEHICLES = 1;
         private const int _PHASE_BULLETS = 2;
@@ -556,14 +530,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return _encoded;
         }
 
-        /// <summary>How the next encodings code their values.</summary>
-        [JetBrains.Annotations.PublicAPI]
-        public TV_CompactCoder Coder
-        {
-            get => coder;
-            set => coder = value;
-        }
-
         /// <summary>How the next encodings of the recorder's recording store bullets. A decoded recording keeps how it came.</summary>
         [JetBrains.Annotations.PublicAPI]
         public TV_BulletDetail BulletDetail
@@ -724,7 +690,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _shift = allFrames > 0 ? frameTimes[first] : 0f;
             _end = allFrames > 0 ? frameTimes[last] : 0f;
             _frameCount = allFrames > 0 ? last - first + 1 : 0;
-            _huffman = (int)coder == (int)TV_CompactCoder.Huffman;
             // Bursts can't be turned back into the bullets they came from, and a decoded bullet doesn't say which gun fired it.
             _bursts = _sourceReader ? _sourceReader.HasBursts : (int)bulletDetail == (int)TV_BulletDetail.Bursts;
             _shotSource = 0;
@@ -759,7 +724,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Bits(84u, 8);
             Bits(67u, 8);
             UInt(_VERSION);
-            UInt(_huffman ? 1 : 0);
             UInt(_bursts ? 1 : 0);
             Int((int)Math.Round(_srcReferenceLatitude * 1e7));
             Int((int)Math.Round(_srcReferenceLongitude * 1e7));
@@ -2656,66 +2620,25 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region CODING
 
-        /// <summary>A chunk of the coding: the range coder's values, or Huffman's counts, tables and codes.</summary>
+        /// <summary>A chunk of the values, through the range coder.</summary>
         private void StepCode()
         {
             if (_stage == 0)
             {
-                if (_huffman) StartHuffman();
-                else StartRange();
+                StartRange();
                 _stage = 1;
                 _cursor = 0;
                 return;
             }
 
             int count = _valueCount;
-            int chunk = _huffman && _stage == 1 ? _COUNT_CHUNK : _CODE_CHUNK;
-            int end = _cursor + chunk < count ? _cursor + chunk : count;
+            int end = _cursor + _CODE_CHUNK < count ? _cursor + _CODE_CHUNK : count;
             int[] data = _valueData;
             byte[] contexts = _valueContexts;
-            if (!_huffman)
-            {
-                for (int i = _cursor; i < end; i++) EncodeRange(contexts[i], data[i]);
-                _cursor = end;
-                if (_cursor < count) return;
-                for (int i = 0; i < 5; i++) ShiftLow();
-                BeginCheck();
-                return;
-            }
-
-            if (_stage == 1)
-            {
-                int[] histogram = _histogram;
-                for (int i = _cursor; i < end; i++) histogram[contexts[i] * 33 + BitLength(Zigzag(data[i]))]++;
-                _cursor = end;
-                if (_cursor < count) return;
-                _stage = 3;
-                _tableContext = 0;
-                return;
-            }
-
-            if (_stage == 3)
-            {
-                WriteHuffmanTable(_tableContext++);
-                if (_tableContext < _CONTEXTS) return;
-                _stage = 2;
-                _cursor = 0;
-                return;
-            }
-
-            int[] codes = _codes;
-            int[] lengths = _codeLengths;
-            for (int i = _cursor; i < end; i++)
-            {
-                uint u = Zigzag(data[i]);
-                int n = BitLength(u);
-                int symbol = contexts[i] * 33 + n;
-                Bits((uint)codes[symbol], lengths[symbol]);
-                if (n > 1) Bits(u & ((1u << (n - 1)) - 1u), n - 1);
-            }
+            for (int i = _cursor; i < end; i++) EncodeRange(contexts[i], data[i]);
             _cursor = end;
             if (_cursor < count) return;
-            if (_bitCount > 0) Push((byte)(_bits & 0xFF));
+            for (int i = 0; i < 5; i++) ShiftLow();
             BeginCheck();
         }
 
@@ -2859,18 +2782,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _low = (_low & 0x00FFFFFFUL) << 8;
         }
 
-        private void StartHuffman()
-        {
-            int symbols = _CONTEXTS * 33;
-            if (_histogram.Length != symbols)
-            {
-                _histogram = new int[symbols];
-                _codes = new int[symbols];
-                _codeLengths = new int[symbols];
-            }
-            Array.Clear(_histogram, 0, symbols);
-        }
-
         /// <summary>Fills an array by copying what's filled so far, so Udon does a handful of copies instead of a loop.</summary>
         private static void Fill(uint[] values, uint value)
         {
@@ -2878,106 +2789,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             values[0] = value;
             for (int filled = 1; filled < count; filled *= 2)
                 Array.Copy(values, 0, values, filled, filled < count - filled ? filled : count - filled);
-        }
-
-        /// <summary>
-        /// One context's table: a bit for whether it's used, then its highest bit length in 6 bits, then each length's code
-        /// length in 4 bits. Also each code, canonical, with its bits reversed so they go out top bit first.
-        /// </summary>
-        private void WriteHuffmanTable(int c)
-        {
-            int[] lengths = _tableLengths;
-            int table = c * 33;
-            Array.Copy(_histogram, table, _tableCounts, 0, 33);
-            CodeLengths(_tableCounts, lengths, _treeWeights, _treeParents, _treeAlive, _treeSymbols);
-
-            int highest = -1;
-            for (int s = 0; s < 33; s++)
-                if (lengths[s] > 0) highest = s;
-            Bits(highest >= 0 ? 1u : 0u, 1);
-            if (highest < 0) return;
-            Bits((uint)highest, 6);
-            for (int s = 0; s <= highest; s++) Bits((uint)lengths[s], 4);
-
-            int code = 0;
-            for (int l = 1; l <= _MAX_CODE; l++)
-            {
-                for (int s = 0; s <= highest; s++)
-                {
-                    if (lengths[s] != l) continue;
-                    int reversed = 0;
-                    for (int b = 0; b < l; b++) reversed |= ((code >> b) & 1) << (l - 1 - b);
-                    _codes[table + s] = reversed;
-                    _codeLengths[table + s] = l;
-                    code++;
-                }
-                code <<= 1;
-            }
-        }
-
-        /// <summary>
-        /// Huffman code lengths of at most 15 bits: a tree built from the two lightest nodes up, with the counts halved until
-        /// it's shallow enough. Any lengths that make a prefix code will do, since the tables are written out.
-        /// </summary>
-        private static void CodeLengths(int[] counts, int[] lengths, int[] weights, int[] parents, bool[] alive, int[] leafSymbols)
-        {
-            while (true)
-            {
-                for (int s = 0; s < 33; s++) lengths[s] = 0;
-                int leaves = 0;
-                for (int s = 0; s < 33; s++)
-                {
-                    if (counts[s] <= 0) continue;
-                    weights[leaves] = counts[s];
-                    parents[leaves] = -1;
-                    alive[leaves] = true;
-                    leafSymbols[leaves] = s;
-                    leaves++;
-                }
-                if (leaves == 0) return;
-                if (leaves == 1)
-                {
-                    lengths[leafSymbols[0]] = 1;
-                    return;
-                }
-
-                int nodes = leaves;
-                for (int remaining = leaves; remaining > 1; remaining--)
-                {
-                    int a = -1;
-                    int b = -1;
-                    for (int i = 0; i < nodes; i++)
-                    {
-                        if (!alive[i]) continue;
-                        if (a < 0 || weights[i] < weights[a])
-                        {
-                            b = a;
-                            a = i;
-                        }
-                        else if (b < 0 || weights[i] < weights[b]) b = i;
-                    }
-                    weights[nodes] = weights[a] + weights[b];
-                    parents[nodes] = -1;
-                    alive[nodes] = true;
-                    parents[a] = nodes;
-                    parents[b] = nodes;
-                    alive[a] = false;
-                    alive[b] = false;
-                    nodes++;
-                }
-
-                int deepest = 0;
-                for (int i = 0; i < leaves; i++)
-                {
-                    int depth = 0;
-                    for (int p = parents[i]; p >= 0; p = parents[p]) depth++;
-                    lengths[leafSymbols[i]] = depth;
-                    if (depth > deepest) deepest = depth;
-                }
-                if (deepest <= _MAX_CODE) return;
-                for (int s = 0; s < 33; s++)
-                    if (counts[s] > 0) counts[s] = (counts[s] + 1) / 2;
-            }
         }
 
         private static uint Zigzag(int value) => (uint)((value << 1) ^ (value >> 31));

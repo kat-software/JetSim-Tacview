@@ -1,15 +1,15 @@
 namespace KatSoftware.JetSim.Tacview.Converter;
 
 /// <summary>
-/// The coding under the compact format: every value after the header is an integer with a context, coded either by
-/// an adaptive range coder or by Huffman-coded bit lengths. TV_CompactWriter and TV_CompactReader do the same in Udon, so
+/// The coding under the compact format: every value after the header is an integer with a context, coded by an
+/// adaptive range coder. TV_CompactWriter and TV_CompactReader do the same in Udon, so
 /// everything a prediction depends on is integer arithmetic that both sides get exactly the same.
 /// </summary>
 public static class CompactCoding
 {
     #region CONTEXTS
 
-    // Each kind of value has its own context: its own adaptive model, or its own Huffman table.
+    // Each kind of value has its own context: its own adaptive model.
     public const int Count = 0; // Counts of frames, kept frames, bullets, hits, events, weapons, samples.
     public const int FrameTime = 1;
     public const int KeptGap = 2;
@@ -134,23 +134,15 @@ public static class CompactCoding
             Write(TextByte, utf8.Length);
             foreach (byte b in utf8) Write(TextByte, b);
         }
-
-        /// <summary>The coded bytes: the range coder's, or the Huffman tables and codes.</summary>
-        public byte[] Code(bool huffman) => huffman ? HuffmanCode(this) : RangeCode(this);
     }
 
-    public interface IValueReader
-    {
-        int Read(int context);
-    }
-
-    public static string ReadText(IValueReader r, TextTable texts)
+    public static string ReadText(RangeReader r, TextTable texts)
     {
         int reference = r.Read(TextRef);
         return reference == TextTable.New ? texts.Add(ReadText(r)) : texts.Get(reference);
     }
 
-    static string ReadText(IValueReader r)
+    static string ReadText(RangeReader r)
     {
         var utf8 = new byte[r.Read(TextByte)];
         for (int i = 0; i < utf8.Length; i++) utf8[i] = (byte)r.Read(TextByte);
@@ -262,7 +254,7 @@ public static class CompactCoding
         }
     }
 
-    static byte[] RangeCode(ValueWriter w)
+    public static byte[] RangeCode(ValueWriter w)
     {
         Model[] models = Models();
         var output = new List<byte>();
@@ -344,7 +336,7 @@ public static class CompactCoding
         return output.ToArray();
     }
 
-    public sealed class RangeReader : IValueReader
+    public sealed class RangeReader
     {
         readonly byte[] _data;
         int _position;
@@ -424,152 +416,6 @@ public static class CompactCoding
                 Normalize();
             }
             return Unzigzag(u);
-        }
-    }
-
-    #endregion
-
-    #region HUFFMAN
-
-    /// <summary>The longest code, so a reader's lookup and tables stay small.</summary>
-    public const int MaxCodeLength = 15;
-
-    // Each value's bit length as a canonical Huffman code per context, top bit first, then its bits under the leading one
-    // as they are. The tables come first: per context, a bit for whether it's used, then the highest bit length in 6 bits,
-    // then each length's code length in 4 bits.
-    static byte[] HuffmanCode(ValueWriter w)
-    {
-        var histograms = new long[Contexts][];
-        for (int c = 0; c < Contexts; c++) histograms[c] = new long[33];
-        for (int i = 0; i < w.Values.Count; i++) histograms[w.ContextsOf[i]][BitLength(Zigzag(w.Values[i]))]++;
-
-        var bits = new BitWriter();
-        var codes = new (uint code, int length)[Contexts][];
-        for (int c = 0; c < Contexts; c++)
-        {
-            int[] lengths = CodeLengths(histograms[c]);
-            int highest = Array.FindLastIndex(lengths, l => l > 0);
-            bits.Bits(highest >= 0 ? 1u : 0u, 1);
-            if (highest < 0) continue;
-            bits.Bits((uint)highest, 6);
-            for (int s = 0; s <= highest; s++) bits.Bits((uint)lengths[s], 4);
-            codes[c] = Canonical(lengths);
-        }
-
-        for (int i = 0; i < w.Values.Count; i++)
-        {
-            uint u = Zigzag(w.Values[i]);
-            int n = BitLength(u);
-            (uint code, int length) = codes[w.ContextsOf[i]][n];
-            for (int b = length - 1; b >= 0; b--) bits.Bits((code >> b) & 1, 1);
-            if (n > 1) bits.Bits(u & ((1u << (n - 1)) - 1), n - 1);
-        }
-        return bits.ToArray();
-    }
-
-    /// <summary>Huffman code lengths, at most MaxCodeLength: the counts are halved until the tree is shallow enough.</summary>
-    public static int[] CodeLengths(long[] histogram)
-    {
-        long[] counts = (long[])histogram.Clone();
-        while (true)
-        {
-            var lengths = new int[counts.Length];
-            var nodes = new PriorityQueue<int[], (long weight, int order)>();
-            int order = 0;
-            for (int s = 0; s < counts.Length; s++)
-                if (counts[s] > 0) nodes.Enqueue([s], (counts[s], order++));
-            if (nodes.Count == 0) return lengths;
-            if (nodes.Count == 1)
-            {
-                nodes.TryDequeue(out int[] only, out _);
-                lengths[only[0]] = 1;
-                return lengths;
-            }
-            while (nodes.Count > 1)
-            {
-                nodes.TryDequeue(out int[] a, out var wa);
-                nodes.TryDequeue(out int[] b, out var wb);
-                foreach (int s in a) lengths[s]++;
-                foreach (int s in b) lengths[s]++;
-                nodes.Enqueue([.. a, .. b], (wa.weight + wb.weight, order++));
-            }
-            if (lengths.Max() <= MaxCodeLength) return lengths;
-            for (int s = 0; s < counts.Length; s++)
-                if (counts[s] > 0) counts[s] = (counts[s] + 1) / 2;
-        }
-    }
-
-    /// <summary>Canonical codes from code lengths: shortest first, then by symbol.</summary>
-    public static (uint code, int length)[] Canonical(int[] lengths)
-    {
-        var codes = new (uint, int)[lengths.Length];
-        uint code = 0;
-        int previous = 0;
-        foreach (int s in Enumerable.Range(0, lengths.Length).Where(s => lengths[s] > 0).OrderBy(s => lengths[s]).ThenBy(s => s))
-        {
-            code <<= lengths[s] - previous;
-            previous = lengths[s];
-            codes[s] = (code, lengths[s]);
-            code++;
-        }
-        return codes;
-    }
-
-    public sealed class HuffmanReader : IValueReader
-    {
-        readonly BitReader _bits;
-        // Per context: how many codes of each length, the first code of each length, and the symbols in canonical order.
-        readonly int[][] _countOfLength = new int[Contexts][];
-        readonly uint[][] _firstOfLength = new uint[Contexts][];
-        readonly int[][] _firstIndexOfLength = new int[Contexts][];
-        readonly int[][] _symbols = new int[Contexts][];
-
-        public HuffmanReader(BitReader bits)
-        {
-            _bits = bits;
-            for (int c = 0; c < Contexts; c++)
-            {
-                if (bits.Bits(1) == 0) continue;
-                int highest = (int)bits.Bits(6);
-                var lengths = new int[33];
-                for (int s = 0; s <= highest; s++) lengths[s] = (int)bits.Bits(4);
-                var counts = new int[MaxCodeLength + 1];
-                foreach (int l in lengths) if (l > 0) counts[l]++;
-                var first = new uint[MaxCodeLength + 1];
-                var firstIndex = new int[MaxCodeLength + 1];
-                uint code = 0;
-                int index = 0;
-                for (int l = 1; l <= MaxCodeLength; l++)
-                {
-                    code = (code + (uint)counts[l - 1]) << 1;
-                    first[l] = code;
-                    firstIndex[l] = index;
-                    index += counts[l];
-                }
-                _countOfLength[c] = counts;
-                _firstOfLength[c] = first;
-                _firstIndexOfLength[c] = firstIndex;
-                _symbols[c] = Enumerable.Range(0, 33).Where(s => lengths[s] > 0).OrderBy(s => lengths[s]).ThenBy(s => s).ToArray();
-            }
-        }
-
-        public int Read(int context)
-        {
-            int[] counts = _countOfLength[context] ?? throw new FormatException("A value in a context with no table.");
-            uint code = 0;
-            for (int l = 1; l <= MaxCodeLength; l++)
-            {
-                code = (code << 1) | _bits.Bits(1);
-                uint offset = code - _firstOfLength[context][l];
-                if (offset < (uint)counts[l])
-                {
-                    int n = _symbols[context][_firstIndexOfLength[context][l] + (int)offset];
-                    if (n == 0) return 0;
-                    uint u = (1u << (n - 1)) | (n > 1 ? _bits.Bits(n - 1) : 0u);
-                    return Unzigzag(u);
-                }
-            }
-            throw new FormatException("A Huffman code that isn't in its table.");
         }
     }
 

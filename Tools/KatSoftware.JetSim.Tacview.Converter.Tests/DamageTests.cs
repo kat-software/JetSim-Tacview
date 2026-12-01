@@ -27,12 +27,10 @@ public class DamageTests
         }
     }
 
-    [Theory]
-    [InlineData(Compact.Coder.Range)]
-    [InlineData(Compact.Coder.Huffman)]
-    public void Compact_IsAlwaysRefused(Compact.Coder coder)
+    [Fact]
+    public void Compact_IsAlwaysRefused()
     {
-        byte[] whole = Compact.Encode(Sample(), coder: coder);
+        byte[] whole = Compact.Encode(Sample());
         Compact.Decode(whole);
         foreach (byte[] bad in Damaged(whole, 2000, 6))
             if (!bad.SequenceEqual(whole)) Assert.Throws<FormatException>(() => Compact.Decode(bad));

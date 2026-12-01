@@ -61,7 +61,7 @@ What made the range coder faster:
 - **The bit length as one symbol** (−15% more, the same size): each value's bit length comes from an adaptive frequency table per channel, with one division and a short search, instead of a unary run of about five binary decisions. The table adds 24 to a symbol each time it's seen, and halves when its total passes 65,536.
 - **The top bits under the leading one** stay adaptive. Three cost about 80 ms of the 358. Two keep nearly all the size (within 0.1 to 0.8%); one costs 1.5 to 3%, and none 4 to 6% for 280 ms.
 
-**Huffman bit lengths** are the other coder: about 8% more bytes, decoded about twice as fast.
+**Huffman bit lengths** were the other choice: about 8% more bytes, decoded about twice as fast. They were an option until just before the first release, but nothing used them.
 
 In all, the harness's 10-minute dogfight of 4 jets encodes in 573 and 788 ms in two runs and decodes in 212 and 266 ms, sliced at 2 ms a frame.
 
@@ -97,4 +97,4 @@ How known techniques compare:
 
 The first table's corpus is mostly synthetic. The only real recording is the sample log, which is short and parked. The dogfights fly a random walk of pitch, yaw and roll rates with 0.3 m of noise, and their velocity lags the nose by 0.6 s, so turns have an angle of attack. The guns fire bursts of 0.5 to 2 s every 15 to 45 s at 100 rounds a second, a quarter recorded, checked every 0.2 s like `TV_ParticleBulletSource`, with 4 m/s of spread. 15% of recorded bullets hit something. A real dogfight log from SaccFlight would say more about how many hits there are.
 
-The C# and Udon readers read each other's files to the same positions, 0 mm apart, in both coders, with guns, weapons and telemetry.
+The C# and Udon readers read each other's files to the same positions, 0 mm apart, with guns, weapons and telemetry.

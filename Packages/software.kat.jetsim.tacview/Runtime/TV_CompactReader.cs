@@ -11,7 +11,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// </summary>
     /// <remarks>
     /// Follows the converter's Compact and CompactCoding classes, the reference implementation, value for value: a plain
-    /// header, then every value predicted from the ones before it and coded with a range coder or Huffman-coded bit lengths.
+    /// header, then every value predicted from the ones before it and coded with a range coder.
     /// Frame data is indexed [frame * VehicleCount + vehicle], as in the recorder.
     /// </remarks>
     [AddComponentMenu("/")]
@@ -87,11 +87,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const uint _FREQUENCY_STEP = 24u;
         private const uint _FREQUENCY_LIMIT = 65536u;
 
-        // Huffman codes are at most 15 bits; a 9-bit lookup table finds the common short ones at once.
-        private const int _MAX_CODE = 15;
-        private const int _LOOKUP_BITS = 9;
-        private const int _LOOKUP = 1 << _LOOKUP_BITS;
-
         // Bursts, as CompactBursts in the converter.
         private const int _AIM_STEPS = 2048; // Per turn.
         private const int _MAX_AIM_CODE = 6;
@@ -122,7 +117,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private byte[] _payload = new byte[0];
         private int _payloadLength;
         private int _in;
-        private bool _huffman;
         private uint _range;
         private uint _code;
         // What the tracks' statistics usually are, which the range coder starts from: per context from 0 to 9, how often each
@@ -158,12 +152,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private uint[] _frequencies = new uint[0];
         private uint[] _totals = new uint[0];
         private uint[] _probs = new uint[0];
-        private int[] _lookup = new int[0]; // Per context: the symbol and its code length times 64, or 0 for a longer code.
-        private int[] _lengthCounts = new int[0]; // Per context and code length, how many codes.
-        private int[] _firstCodes = new int[0];
-        private int[] _firstIndices = new int[0];
-        private int[] _symbols = new int[0]; // Per context, in canonical order.
-        private bool[] _hasTable = new bool[0];
 
         // Where the reading has got to: the section, the field within it, and the value within the field.
         private const float _STEP_MILLISECONDS = 2f;
@@ -182,8 +170,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _SECTION_DONE = 6;
         private const int _SECTION_BURSTS = 7; // Instead of bullets and hits.
         private const int _SECTION_LEVELS = 8; // Health and fuel.
-        private const int _SECTION_TABLES = 9; // Before the times, for Huffman.
-        private const int _SECTION_CHECK = 10; // The first.
+        private const int _SECTION_CHECK = 9; // The first.
         private const int _CHECK_CHUNK = 128; // Words of 8 bytes.
         private const int _CHECKSUM_BYTES = 4;
         private ulong _checksum;
@@ -198,7 +185,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _vehicle;
         private int _segment; // While rebuilding a vehicle's frames, the kept frame it's got to.
         private int _filled; // Frames after it that are already rebuilt.
-        private int[] _codeLengths = new int[33];
         private UdonSharpBehaviour _listener;
         private string _doneEvent;
 
@@ -274,7 +260,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float _peekLength;
         private Vector3 _peekGravity;
         private string _peekRecordedBy = "";
-        private bool _peekHuffman;
         private bool _peekBursts;
         private string[] _texts = new string[16]; // The texts so far. After the first time, each is its number.
         private int _textCount;
@@ -418,7 +403,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             get
             {
                 if (!_decoding) return 1f;
-                if (_section == _SECTION_TIMES || _section == _SECTION_TABLES || _section == _SECTION_CHECK) return 0f;
+                if (_section == _SECTION_TIMES || _section == _SECTION_CHECK) return 0f;
                 if (_section > _SECTION_VEHICLES || _vehicleCount == 0) return 0.95f;
                 float within = _segment < 0 ? 0f : 0.5f + 0.5f * (_keptCount > 1 ? (float)_segment / (_keptCount - 1) : 1f);
                 return 0.95f * Mathf.Clamp01((_vehicle + within) / _vehicleCount);
@@ -451,7 +436,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _length = _peekLength;
             _gravity = _peekGravity;
             _recordedBy = _peekRecordedBy;
-            _huffman = _peekHuffman;
             _hasBursts = _peekBursts;
             _dataLength = data.Length - _CHECKSUM_BYTES;
 
@@ -485,8 +469,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Array.Copy(_data, start, _payload, 0, _payloadLength);
             Array.Clear(_payload, _payloadLength, _payload.Length - _payloadLength);
             _in = 0;
-            if (_huffman) StartHuffman();
-            else StartRange();
+            StartRange();
             if (_failed) return false;
 
             NextSection(_SECTION_CHECK);
@@ -514,9 +497,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (Bits(8) != 74u || Bits(8) != 83u || Bits(8) != 84u || Bits(8) != 67u) return false; // "JSTC"
             if (UInt() != _VERSION) return false;
             _textCount = 0;
-            int coder = UInt();
-            if (coder < 0 || coder > 1) return false;
-            _peekHuffman = coder == 1;
             int detail = UInt();
             if (detail < 0 || detail > 1) return false;
             _peekBursts = detail == 1;
@@ -564,7 +544,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 else if (_section == _SECTION_BURSTS) StepBursts();
                 else if (_section == _SECTION_LEVELS) StepLevels();
                 else if (_section == _SECTION_EVENTS) StepEvents();
-                else if (_section == _SECTION_TABLES) StepTables();
                 else if (_section == _SECTION_CHECK) StepCheck();
                 else StepWeapons();
                 if (_failed)
@@ -592,7 +571,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _failed = true;
                 return;
             }
-            NextSection(_huffman ? _SECTION_TABLES : _SECTION_TIMES);
+            NextSection(_SECTION_TIMES);
         }
 
         /// <summary>A count, which can't be more values than the payload could hold.</summary>
@@ -1793,114 +1772,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Array.Copy(values, 0, values, filled, filled < count - filled ? filled : count - filled);
         }
 
-        private void StartHuffman()
-        {
-            _bits = 0;
-            _bitCount = 0;
-            if (_lookup.Length != _CONTEXTS * _LOOKUP)
-            {
-                _lookup = new int[_CONTEXTS * _LOOKUP];
-                _lengthCounts = new int[_CONTEXTS * (_MAX_CODE + 1)];
-                _firstCodes = new int[_CONTEXTS * (_MAX_CODE + 1)];
-                _firstIndices = new int[_CONTEXTS * (_MAX_CODE + 1)];
-                _symbols = new int[_CONTEXTS * 33];
-                _hasTable = new bool[_CONTEXTS];
-            }
-            Array.Clear(_hasTable, 0, _CONTEXTS);
-        }
-
-        /// <summary>
-        /// Reads the next context's Huffman table: whether it's used, its highest bit length, and each length's code length.
-        /// Then builds the canonical decoding and a lookup for codes of up to 9 bits.
-        /// </summary>
-        private void StepTables()
-        {
-            int c = _cursor;
-            if (c >= _CONTEXTS)
-            {
-                NextSection(_SECTION_TIMES);
-                return;
-            }
-            _cursor++;
-            if (_in > _payloadLength + _PADDING / 2)
-            {
-                _failed = true; // A cut-off recording. A table is under 18 bytes, so it can't read past the padding.
-                return;
-            }
-            bool used = PayloadBits(1) == 1u;
-            _hasTable[c] = used;
-            if (!used) return;
-            int highest = (int)PayloadBits(6);
-            if (highest > 32)
-            {
-                _failed = true;
-                return;
-            }
-
-            int lengthBase = c * (_MAX_CODE + 1);
-            Array.Clear(_lengthCounts, lengthBase, _MAX_CODE + 1);
-            int[] lengths = _codeLengths;
-            Array.Clear(lengths, 0, 33);
-            for (int s = 0; s <= highest; s++)
-            {
-                int length = (int)PayloadBits(4);
-                if (length == 0) continue;
-                lengths[s] = length;
-                _lengthCounts[lengthBase + length]++;
-            }
-            int code = 0;
-            int index = 0;
-            for (int l = 1; l <= _MAX_CODE; l++)
-            {
-                code = (code + _lengthCounts[lengthBase + l - 1]) << 1;
-                _firstCodes[lengthBase + l] = code;
-                _firstIndices[lengthBase + l] = index;
-                index += _lengthCounts[lengthBase + l];
-            }
-
-            // Symbols in canonical order, and the lookup: each short code, read lowest bit first, fills every entry that
-            // starts with it.
-            int lookupBase = c * _LOOKUP;
-            Array.Clear(_lookup, lookupBase, _LOOKUP);
-            int next = c * 33;
-            for (int l = 1; l <= _MAX_CODE; l++)
-            {
-                if (_lengthCounts[lengthBase + l] == 0) continue;
-                int lengthCode = _firstCodes[lengthBase + l];
-                for (int s = 0; s <= highest; s++)
-                {
-                    if (lengths[s] != l) continue;
-                    _symbols[next] = s;
-                    next++;
-                    if (l <= _LOOKUP_BITS)
-                    {
-                        int reversed = 0;
-                        for (int b = 0; b < l; b++) reversed |= ((lengthCode >> b) & 1) << (l - 1 - b);
-                        int step = 1 << l;
-                        int entry = s | (l << 6);
-                        int end = lookupBase + _LOOKUP;
-                        for (int i = lookupBase + reversed; i < end; i += step) _lookup[i] = entry;
-                    }
-                    lengthCode++;
-                }
-            }
-        }
-
-        /// <summary>Reads Huffman bits from the payload, lowest first.</summary>
-        private uint PayloadBits(int width)
-        {
-            if (width == 0) return 0u;
-            while (_bitCount < width)
-            {
-                _bits |= (ulong)_payload[_in++] << _bitCount;
-                _bitCount += 8;
-            }
-            uint value = (uint)(_bits & ((1UL << width) - 1UL));
-            _bits >>= width;
-            _bitCount -= width;
-            return value;
-        }
-
         /// <summary>The next value, coded in one of the contexts. Inlined, since it runs for every value in the recording.</summary>
         private int ReadValue(int context)
         {
@@ -1909,59 +1780,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 // Read past the end: a cut-off or garbled recording.
                 _failed = true;
                 return 0;
-            }
-            uint u;
-            if (_huffman)
-            {
-                while (_bitCount < 48)
-                {
-                    _bits |= (ulong)_payload[_in++] << _bitCount;
-                    _bitCount += 8;
-                }
-                if (!_hasTable[context])
-                {
-                    _failed = true;
-                    return 0;
-                }
-                int entry = _lookup[context * _LOOKUP + (int)(_bits & (_LOOKUP - 1))];
-                int n;
-                if (entry != 0)
-                {
-                    n = entry & 63;
-                    int length = entry >> 6;
-                    _bits >>= length;
-                    _bitCount -= length;
-                }
-                else
-                {
-                    // A long code, top bit first, one bit at a time.
-                    int lengthBase = context * (_MAX_CODE + 1);
-                    int code = 0;
-                    n = -1;
-                    for (int l = 1; l <= _MAX_CODE; l++)
-                    {
-                        code = (code << 1) | (int)(_bits & 1UL);
-                        _bits >>= 1;
-                        _bitCount--;
-                        int offset = code - _firstCodes[lengthBase + l];
-                        if (offset >= 0 && offset < _lengthCounts[lengthBase + l])
-                        {
-                            n = _symbols[context * 33 + _firstIndices[lengthBase + l] + offset];
-                            break;
-                        }
-                    }
-                    if (n < 0)
-                    {
-                        _failed = true;
-                        return 0;
-                    }
-                }
-                if (n == 0) return 0;
-                int m = n - 1;
-                u = (1u << m) | (uint)(_bits & ((1UL << m) - 1UL));
-                _bits >>= m;
-                _bitCount -= m;
-                return (int)(u >> 1) ^ -(int)(u & 1u);
             }
 
             // The bit length: where the code falls in the context's frequency table.
@@ -2002,7 +1820,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (symbol == 0) return 0;
 
             // The two bits under the leading one, adaptive, then the rest plain in groups of up to 16.
-            u = 1u;
+            uint u = 1u;
             int adaptive = symbol - 1 < _ADAPTIVE_BITS ? symbol - 1 : _ADAPTIVE_BITS;
             int probBase = (context * 33 + symbol) * _ADAPTIVE_BITS;
             for (int j = 0; j < adaptive; j++)

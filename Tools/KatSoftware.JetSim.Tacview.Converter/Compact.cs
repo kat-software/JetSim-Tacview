@@ -6,7 +6,7 @@ namespace KatSoftware.JetSim.Tacview.Converter;
 
 /// <summary>
 /// The compact format: what the world shares, saves and exports. A plain header, then every value predicted
-/// from the ones before it and coded with a range coder or Huffman-coded bit lengths. See Docs/Compression.md for why, and
+/// from the ones before it and coded with a range coder. See Docs/Compression.md for why, and
 /// Docs/Playback.md for the layout.
 /// </summary>
 /// <remarks>The reference implementation. TV_CompactWriter and TV_CompactReader follow it in Udon, value for value.</remarks>
@@ -24,12 +24,6 @@ public static class Compact
 
     public const int FuelInterval = 1000; // Hundredths of a second between looks at the fuel, which changes slowly.
     public const int FuelJump = 5; // Percent of change that's stored at once, like refuelling.
-
-    public enum Coder
-    {
-        Range = 0, // The default: the smallest.
-        Huffman = 1, // About 8% bigger, and faster to decode in Udon.
-    }
 
     public enum BulletDetail
     {
@@ -64,7 +58,7 @@ public static class Compact
     #region ENCODING
 
     /// <summary>Encodes the part of a recording between two times. Frames bracketing the range are kept, and times start at the first one.</summary>
-    public static byte[] Encode(Recording recording, float trimStart = 0f, float trimEnd = float.PositiveInfinity, Coder coder = Coder.Range,
+    public static byte[] Encode(Recording recording, float trimStart = 0f, float trimEnd = float.PositiveInfinity,
         BulletDetail detail = BulletDetail.All)
     {
         Recording.Frame[] allFrames = recording.Frames;
@@ -82,7 +76,6 @@ public static class Compact
         var header = new BitWriter();
         foreach (byte b in _magic) header.Bits(b, 8);
         header.UInt(Version);
-        header.UInt((int)coder);
         // Bursts need to know which gun fired each bullet.
         if (recording.Bullets.Any(b => b.Gun < 0)) detail = BulletDetail.All;
         header.UInt((int)detail);
@@ -163,7 +156,7 @@ public static class Compact
         }
 
         WriteWeapons(w, recording.Trimmed(trimStart, trimEnd), texts);
-        byte[] all = [.. header.ToArray(), .. w.Code(coder == Coder.Huffman)];
+        byte[] all = [.. header.ToArray(), .. RangeCode(w)];
         var sum = new byte[_checksumBytes];
         BinaryPrimitives.WriteUInt32LittleEndian(sum, Checksum(all));
         return [.. all, .. sum];
@@ -328,7 +321,7 @@ public static class Compact
         }
     }
 
-    static void ReadLevel(IValueReader r, Recording.Frame[] frames, int vehicle, int index, int gapContext, int valueContext)
+    static void ReadLevel(RangeReader r, Recording.Frame[] frames, int vehicle, int index, int gapContext, int valueContext)
     {
         int count = ReadCount(r);
         int frame = 0, gap = 0, value = 0, filled = 0, held = -1;
@@ -656,7 +649,6 @@ public static class Compact
             if (r.Bits(8) != b) throw new FormatException("Not a compact recording.");
         ReadVersion(r);
         r.UInt();
-        r.UInt();
         r.Int();
         r.Int();
         r.Int();
@@ -678,15 +670,6 @@ public static class Compact
     {
         int reference = r.UInt();
         return reference == TextTable.New ? texts.Add(r.Text()) : texts.Get(reference);
-    }
-
-    /// <summary>Which coder a recording uses.</summary>
-    public static Coder CoderOf(byte[] data)
-    {
-        var r = new BitReader(data);
-        for (int i = 0; i < 4; i++) r.Bits(8);
-        ReadVersion(r);
-        return (Coder)r.UInt();
     }
 
     /// <summary>Decodes a compact recording, rebuilding every vehicle's frames on the full frame grid.</summary>
@@ -715,7 +698,6 @@ public static class Compact
         for (int i = 0; i < _magic.Length; i++) r.Bits(8);
         r.UInt();
 
-        var coder = (Coder)r.UInt();
         var detail = (BulletDetail)r.UInt();
         if (detail is not (BulletDetail.All or BulletDetail.Bursts)) throw new FormatException($"Unknown bullet detail {(int)detail}.");
         double latitude = r.Int() / 1e7;
@@ -734,12 +716,7 @@ public static class Compact
         }
 
         int payload = (r.BitPosition + 7) / 8;
-        IValueReader values = coder switch
-        {
-            Coder.Range => new RangeReader(data, payload),
-            Coder.Huffman => new HuffmanReader(new BitReader(data[payload..])),
-            _ => throw new FormatException($"Unknown coder {(int)coder}."),
-        };
+        var values = new RangeReader(data, payload);
 
         int frameCount = ReadCount(values, MaxCount / Math.Max(vehicles.Length, 1));
         var times = new int[frameCount];
@@ -831,14 +808,14 @@ public static class Compact
     }
 
     /// <summary>A count, which can't be more than a recording could hold, so damage can't ask for gigabytes.</summary>
-    static int ReadCount(IValueReader r, int most = MaxCount, int context = Count)
+    static int ReadCount(RangeReader r, int most = MaxCount, int context = Count)
     {
         int count = r.Read(context);
         if (count < 0 || count > most) throw new FormatException($"A count of {count}.");
         return count;
     }
 
-    static Recording.Bullet[] ReadBursts(IValueReader r, Recording.Frame[] frames, int vehicleCount)
+    static Recording.Bullet[] ReadBursts(RangeReader r, Recording.Frame[] frames, int vehicleCount)
     {
         var guns = new CompactBursts.Gun[ReadCount(r)];
         for (int g = 0; g < guns.Length; g++)
@@ -878,7 +855,7 @@ public static class Compact
     }
 
     /// <summary>A track, as WriteTrack wrote it.</summary>
-    static Track ReadTrack(IValueReader r, int[] times, int gapContext, int yawContext, int positionGapContext, int speedContext, int positionContext,
+    static Track ReadTrack(RangeReader r, int[] times, int gapContext, int yawContext, int positionGapContext, int speedContext, int positionContext,
         bool hasSpeed)
     {
         (int[] turned, int[] turnedTimes) = ReadKept(r, times, gapContext);
@@ -904,7 +881,7 @@ public static class Compact
         return new Track(moved, turned, channels);
     }
 
-    static (int[] kept, int[] times) ReadKept(IValueReader r, int[] times, int gapContext)
+    static (int[] kept, int[] times) ReadKept(RangeReader r, int[] times, int gapContext)
     {
         var kept = new int[ReadCount(r, times.Length)];
         for (int i = 0; i < kept.Length; i++) kept[i] = r.Read(gapContext) + (i == 0 ? 0 : kept[i - 1] + 1);
@@ -919,7 +896,7 @@ public static class Compact
         CompactCurve.Rebuild(track.Turned, times, _ => Vector3.Zero, track.Rotation, (f, _, rotation) => set(f, positions[f], rotation));
     }
 
-    static Recording.Bullet[] ReadBullets(IValueReader r)
+    static Recording.Bullet[] ReadBullets(RangeReader r)
     {
         int count = ReadCount(r);
         var sample = new int[count];
@@ -954,7 +931,7 @@ public static class Compact
         return bullets;
     }
 
-    static Recording.Hit[] ReadHits(IValueReader r)
+    static Recording.Hit[] ReadHits(RangeReader r)
     {
         int count = ReadCount(r);
         var time = new int[count];
@@ -971,7 +948,7 @@ public static class Compact
         return hits;
     }
 
-    static (Recording.WeaponTrack[], Recording.WeaponSample[]) ReadWeapons(IValueReader r, TextTable texts)
+    static (Recording.WeaponTrack[], Recording.WeaponSample[]) ReadWeapons(RangeReader r, TextTable texts)
     {
         var tracks = new Recording.WeaponTrack[ReadCount(r)];
         var samples = new List<Recording.WeaponSample>();

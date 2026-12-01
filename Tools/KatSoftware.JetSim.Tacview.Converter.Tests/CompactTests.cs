@@ -81,28 +81,6 @@ public class CompactTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void BothCoders_DecodeTheSame()
-    {
-        Recording recording = Dogfight(jets: 4, seconds: 120, seed: 12);
-        byte[] range = Compact.Encode(recording);
-        byte[] huffman = Compact.Encode(recording, coder: Compact.Coder.Huffman);
-        output.WriteLine($"Dogfight, 4 jets, 2 minutes: range coder {range.Length} bytes, Huffman {huffman.Length} bytes.");
-
-        Assert.Equal(Compact.Coder.Range, Compact.CoderOf(range));
-        Assert.Equal(Compact.Coder.Huffman, Compact.CoderOf(huffman));
-        Recording a = Compact.Decode(range), b = Compact.Decode(huffman);
-        Assert.Equal(a.Frames.Length, b.Frames.Length);
-        for (int f = 0; f < a.Frames.Length; f++)
-            for (int v = 0; v < a.Vehicles.Length; v++)
-            {
-                // A record compares its array by reference, so the telemetry is compared by itself.
-                Assert.Equal(a.Frames[f].States[v] with { Telemetry = null }, b.Frames[f].States[v] with { Telemetry = null });
-                Assert.Equal(a.Frames[f].States[v].Telemetry, b.Frames[f].States[v].Telemetry);
-            }
-        Assert.True(huffman.Length > range.Length);
-    }
-
-    [Fact]
     public void SineTable_MatchesSine()
     {
         for (int k = -600; k < 1200; k++)

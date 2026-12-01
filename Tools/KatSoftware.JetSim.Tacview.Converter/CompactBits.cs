@@ -2,7 +2,7 @@ using System.Text;
 
 namespace KatSoftware.JetSim.Tacview.Converter;
 
-/// <summary>The header's bits, and Huffman's. Writes bits from the lowest up, into bytes from the first.</summary>
+/// <summary>The header's bits. Writes bits from the lowest up, into bytes from the first.</summary>
 public sealed class BitWriter
 {
     private readonly List<byte> _bytes = [];

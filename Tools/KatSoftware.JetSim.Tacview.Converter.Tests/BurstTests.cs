@@ -54,13 +54,11 @@ public class BurstTests(ITestOutputHelper output)
         };
     }
 
-    [Theory]
-    [InlineData(Compact.Coder.Range)]
-    [InlineData(Compact.Coder.Huffman)]
-    public void Bursts_RebuildBulletsThatLookTheSame(Compact.Coder coder)
+    [Fact]
+    public void Bursts_RebuildBulletsThatLookTheSame()
     {
         Recording recording = Shooting();
-        byte[] all = Compact.Encode(recording, coder: coder), bursts = Compact.Encode(recording, coder: coder, detail: Compact.BulletDetail.Bursts);
+        byte[] all = Compact.Encode(recording), bursts = Compact.Encode(recording, detail: Compact.BulletDetail.Bursts);
         Recording decoded = Compact.Decode(bursts);
         output.WriteLine($"{recording.Bullets.Length} bullets: {all.Length} bytes with every one, {bursts.Length} as bursts");
 
@@ -127,10 +125,8 @@ public class BurstTests(ITestOutputHelper output)
         Assert.Equal(56, decoded.Bullets.Length);
     }
 
-    [Theory]
-    [InlineData(Compact.Coder.Range)]
-    [InlineData(Compact.Coder.Huffman)]
-    public void Texts_AreWrittenOnce(Compact.Coder coder)
+    [Fact]
+    public void Texts_AreWrittenOnce()
     {
         Recording With(string pilot, int events)
         {
@@ -143,20 +139,18 @@ public class BurstTests(ITestOutputHelper output)
             };
         }
         const string name = "A pilot with a name that's rather long ｜◎｜";
-        int few = Compact.Encode(With(name, 2), coder: coder).Length, many = Compact.Encode(With(name, 60), coder: coder).Length;
+        int few = Compact.Encode(With(name, 2)).Length, many = Compact.Encode(With(name, 60)).Length;
         Assert.True(many - few < 58 * 4, $"{many - few} bytes for 58 more events");
 
-        Recording decoded = Compact.Decode(Compact.Encode(With(name, 60), coder: coder));
+        Recording decoded = Compact.Decode(Compact.Encode(With(name, 60)));
         Assert.Equal(name, decoded.RecordedBy);
         Assert.All(decoded.Vehicles, v => Assert.Equal(name, v.Pilot));
-        Assert.Equal(name, Compact.Peek(Compact.Encode(With(name, 60), coder: coder)).RecordedBy);
+        Assert.Equal(name, Compact.Peek(Compact.Encode(With(name, 60))).RecordedBy);
         for (int i = 0; i < 60; i++) Assert.Equal((MathF.Round(0.01f * (i + 1), 2), i % 2 == 0 ? name : ""), (MathF.Round(decoded.Events[i].Time, 2), decoded.Events[i].Text));
     }
 
-    [Theory]
-    [InlineData(Compact.Coder.Range)]
-    [InlineData(Compact.Coder.Huffman)]
-    public void HealthAndFuel_SurviveCompact(Compact.Coder coder)
+    [Fact]
+    public void HealthAndFuel_SurviveCompact()
     {
         const int health = Recording.TelemetryIndex.Health, fuel = Recording.TelemetryIndex.Fuel;
         Recording recording = Shooting();
@@ -171,7 +165,7 @@ public class BurstTests(ITestOutputHelper output)
                 recording.Frames[f].States[v] = recording.Frames[f].States[v] with { Telemetry = telemetry };
             }
         recording.Vehicles[0] = recording.Vehicles[0] with { FullFuelKilograms = 3200f };
-        byte[] data = Compact.Encode(recording, coder: coder);
+        byte[] data = Compact.Encode(recording);
         Recording decoded = Compact.Decode(data);
 
         Assert.Equal(3200f, decoded.Vehicles[0].FullFuelKilograms);
@@ -194,26 +188,24 @@ public class BurstTests(ITestOutputHelper output)
         Assert.DoesNotContain(lines, l => l.StartsWith("2,") && l.Contains("FuelWeight"));
 
         // Trimmed, it starts with what it had at the cut.
-        Recording cut = Compact.Decode(Compact.Encode(decoded, 10f, 12f, coder));
+        Recording cut = Compact.Decode(Compact.Encode(decoded, 10f, 12f));
         Assert.Equal(decoded.Frames[40].States[0].Telemetry![health], cut.Frames[0].States[0].Telemetry![health]);
         Assert.Equal(decoded.Frames[44].States[0].Telemetry![fuel], cut.Frames[4].States[0].Telemetry![fuel]);
         // A decoded recording isn't looked at that rarely again: cut 2.5 s before its next look, the fuel still changes there.
-        Recording late = Compact.Decode(Compact.Encode(decoded, 7.5f, 15f, coder));
+        Recording late = Compact.Decode(Compact.Encode(decoded, 7.5f, 15f));
         for (int f = 0; f < late.Frames.Length; f++) Assert.Equal(decoded.Frames[30 + f].States[0].Telemetry![fuel], late.Frames[f].States[0].Telemetry![fuel]);
     }
 
-    [Theory]
-    [InlineData(Compact.Coder.Range)]
-    [InlineData(Compact.Coder.Huffman)]
-    public void Centres_SurviveCompact(Compact.Coder coder)
+    [Fact]
+    public void Centres_SurviveCompact()
     {
         Recording recording = Shooting();
         recording.Vehicles[0] = recording.Vehicles[0] with { Centre = new(0f, 1.5f, -0.88f) };
         recording.Vehicles[1] = recording.Vehicles[1] with { Centre = new(-12.346f, 0f, 250.004f) };
-        Recording decoded = Compact.Decode(Compact.Encode(recording, coder: coder));
+        Recording decoded = Compact.Decode(Compact.Encode(recording));
         Assert.Equal(new System.Numerics.Vector3(0f, 1.5f, -0.88f), decoded.Vehicles[0].Centre);
         Assert.Equal(new System.Numerics.Vector3(-12.35f, 0f, 250f), decoded.Vehicles[1].Centre);
-        Assert.Equal(recording.Vehicles[0].Centre, Compact.Decode(Compact.Encode(decoded, 10f, 12f, coder)).Vehicles[0].Centre);
+        Assert.Equal(recording.Vehicles[0].Centre, Compact.Decode(Compact.Encode(decoded, 10f, 12f)).Vehicles[0].Centre);
     }
 
     [Fact]
