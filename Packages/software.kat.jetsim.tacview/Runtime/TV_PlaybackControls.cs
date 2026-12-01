@@ -856,7 +856,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float duration = player.IsLoaded ? player.Duration : 0f;
             float time = player.IsLoaded ? player.CurrentTime : 0f;
             if (timeText) timeText.text = TV_Utils.FormatTime(time) + " / " + TV_Utils.FormatTime(duration);
-            if (speedText) speedText.text = (_previewing ? player.Speed : _syncedSpeed).ToString("0.##") + "×";
+            if (speedText) speedText.text = ((_previewing ? player.Speed : _syncedSpeed) * 100f).ToString("0") + "%";
         }
 
         private void UpdatePermissionUI()
@@ -931,7 +931,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             // Each step along the slider zooms by the same factor.
             player.SetZoom(Mathf.Pow(TV_Player._MAX_ZOOM, zoomSlider.value));
-            if (zoomText) zoomText.text = player.Zoom.ToString("0.#") + "×";
+            if (zoomText) zoomText.text = (player.Zoom * 100f).ToString("0") + "%";
         }
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
