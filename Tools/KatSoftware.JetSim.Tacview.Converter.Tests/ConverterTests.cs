@@ -65,7 +65,7 @@ public class ConverterTests
         string folder = Directory.CreateTempSubdirectory("JetSimTacview").FullName;
         string path = Path.Combine(folder, AcmiWriter.FileName(recording));
 
-        AcmiWriter.WriteZip(recording, path);
+        File.WriteAllBytes(path, AcmiWriter.WriteZip(recording));
 
         using (ZipArchive zip = ZipFile.OpenRead(path))
         {

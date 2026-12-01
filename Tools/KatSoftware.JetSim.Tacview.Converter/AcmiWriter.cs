@@ -50,11 +50,17 @@ public static class AcmiWriter
     public static string FileName(Recording recording) =>
         $"VRChat-{recording.StartUtc.ToString("yyyy-MM-dd'T'HH-mm-ss'Z'", CultureInfo.InvariantCulture)}.zip.acmi";
 
-    /// <summary>Writes the zipped ACMI file Tacview opens. The entry inside is named data.acmi, like the old web converter did.</summary>
-    public static void WriteZip(Recording recording, string path)
+    /// <summary>The zipped ACMI file Tacview opens. The entry inside is named data.acmi.</summary>
+    public static byte[] WriteZip(Recording recording)
     {
-        using var file = File.Create(path);
-        using var zip = new ZipArchive(file, ZipArchiveMode.Create);
+        using var file = new MemoryStream();
+        WriteZip(recording, file);
+        return file.ToArray();
+    }
+
+    private static void WriteZip(Recording recording, Stream file)
+    {
+        using var zip = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true);
         ZipArchiveEntry entry = zip.CreateEntry("data.acmi", CompressionLevel.Optimal);
         using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false));
         writer.Write(Write(recording));

@@ -60,19 +60,15 @@ static int Convert(string[] args)
     {
         try
         {
-            Recording recording = Recording.FromLog(logRecording.Payload);
-            // A trimmed or shared export of the same flight starts in the same second, so its ID's suffix keeps the files apart.
-            string name = AcmiWriter.FileName(recording);
-            int dash = logRecording.Id.IndexOf('-');
-            if (dash >= 0) name = name.Replace(".zip.acmi", logRecording.Id[dash..] + ".zip.acmi");
-            string path = Path.Combine(outputFolder, name);
-            AcmiWriter.WriteZip(recording, path);
-            Console.WriteLine($"Wrote {path} ({recording.Vehicles.Length} vehicles, {recording.Frames.Length} frames, {recording.Bullets.Length} bullets, {EventCount(recording, Recording.EventKind.Hit)} hits on aircraft, {EventCount(recording, Recording.EventKind.Flares)} flare and {EventCount(recording, Recording.EventKind.Chaff)} chaff drops, {recording.Events.Length} events)");
+            Conversion conversion = Conversion.From(logRecording);
+            string path = Path.Combine(outputFolder, conversion.FileName);
+            File.WriteAllBytes(path, conversion.Acmi);
+            Console.WriteLine($"Wrote {path} ({conversion.Summary})");
 
-            // The compact format beside it, to host for a VRCUrl. A compact export is written as it came, not thinned again.
-            string compactPath = path.Replace(".zip.acmi", Recording.CompactExtension);
-            File.WriteAllBytes(compactPath, Recording.CompactFromLog(logRecording.Payload) ?? Compact.Encode(recording));
-            Console.WriteLine($"Wrote {compactPath} ({new FileInfo(compactPath).Length / 1000f:F1} KB, for loading in the world from a URL)");
+            string compactPath = Path.Combine(outputFolder, conversion.CompactFileName);
+            byte[] compact = conversion.Compact();
+            File.WriteAllBytes(compactPath, compact);
+            Console.WriteLine($"Wrote {compactPath} ({compact.Length / 1000f:F1} KB, for loading in the world from a URL)");
         }
         // One that can't be read or written mustn't stop the others.
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -84,8 +80,6 @@ static int Convert(string[] args)
 
     return failures == 0 ? 0 : 1;
 }
-
-static int EventCount(Recording recording, Recording.EventKind kind) => recording.Events.Count(e => e.Kind == kind);
 
 static string? NewestVRChatLog()
 {
