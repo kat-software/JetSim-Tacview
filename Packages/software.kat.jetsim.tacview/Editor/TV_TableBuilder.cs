@@ -597,13 +597,19 @@ namespace KatSoftware.JetSim.Tacview.Editor
         {
             Image shade = MakeImage(parent, "Save As Window", 0f, 0f, width, height, new Color(0f, 0f, 0f, 0.7f)); // Blocks clicks behind it.
             Image panel = MakeImage(shade.transform, "Save As Panel", (width - 620f) / 2f, (height - 250f) / 2f, 620f, 250f, new Color(0.14f, 0.15f, 0.17f, 1f));
-            MakeText(panel.transform, "Title", "Save As", 30f, 20f, 560f, 40f, 28f);
+            MakeText(panel.transform, "Title", "Save As", 30f, 20f, 160f, 40f, 28f);
+            TextMeshProUGUI source = MakeText(panel.transform, "Source", "", 190f, 22f, 400f, 40f, 20f);
+            source.alignment = TextAlignmentOptions.MidlineRight;
             TMP_InputField field = MakeNameField(panel.transform, "Name", 30f, 76f, 560f, 56f);
-            MakeText(panel.transform, "Limit", "Up to " + TV_SavedRecordings._MAX_NAME + " characters", 30f, 134f, 560f, 28f, 18f).color = new Color(1f, 1f, 1f, 0.55f);
-            MakeButton(panel.transform, "Cancel", 60f, 176f, 230f, 56f, saving, "_SaveAsCancel");
-            Button confirm = MakeButton(panel.transform, "Save", 330f, 176f, 230f, 56f, saving, "_SaveAsConfirm");
+            MakeText(panel.transform, "Limit", "Up to " + TV_SavedRecordings._MAX_NAME + " characters", 30f, 136f, 290f, 28f, 18f).color = new Color(1f, 1f, 1f, 0.55f);
+            Button other = MakeButton(panel.transform, "Other Recording", 350f, 136f, 240f, 32f, saving, "_SaveAsOther");
+            var otherText = other.GetComponentInChildren<TextMeshProUGUI>();
+            otherText.text = "Save the shared one";
+            otherText.fontSize = 18f;
+            MakeButton(panel.transform, "Cancel", 60f, 180f, 230f, 56f, saving, "_SaveAsCancel");
+            Button confirm = MakeButton(panel.transform, "Save", 330f, 180f, 230f, 56f, saving, "_SaveAsConfirm");
             confirm.GetComponent<Image>().color = new Color(0.22f, 0.42f, 0.62f, 1f);
-            Set(saved, ("saveAsRoot", shade.gameObject), ("nameField", field));
+            Set(saved, ("saveAsRoot", shade.gameObject), ("nameField", field), ("saveAsText", source), ("saveAsOther", other.gameObject), ("saveAsOtherText", otherText));
             shade.gameObject.SetActive(false);
         }
 
