@@ -43,6 +43,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - **Fuel** on the label matches the cockpit gauge, in pounds with **Full Fuel Kilograms** set and percent without. In a shared and a saved recording it changes in steps of about 10 seconds. A recording from before fuel was saved has no fuel line.
 - **HP** on the label is 100%, drops as the plane is hit in the replay, and is the same in a shared and a saved recording. A recording from before health was saved has no HP line.
 - Labels, lines and effects behind the menu don't show through it, and ones in front of it do show.
+- The trail of an aircraft that tumbles or spins has no light lines across it.
 - Lines and trails start at an aircraft's centre of mass, and its model sits where it did, with its wheels on the ground when parked. In an older recording they start where they used to.
 - Clicking a slider and then walking with the keys or a thumbstick moves neither it nor anything else in the UI.
 - The lines of a parked aircraft are as wide and smooth as those of one in the air.
