@@ -29,6 +29,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 15. Scroll the list with a VR laser and with a mouse, by dragging it or its scrollbar, with more recordings than fit. Walking around with a thumbstick doesn't scroll it or move the selection.
 16. Build a world with the table and no `Tacview Player Object`. The build adds one, and saving works.
 
+- **Save** on the table's recording panel, after stopping a recording, opens **Save As** with it. **Save** on the `Tacview` prefab's panel saves it whole straight away, named after the date, also with another recording in the table's preview and far from the table. Both are grey while recording and once it's saved. With no room left, the panel says it's too big.
 - A recording saved with an earlier build (format versions 3 to 8) still loads and plays. Ones kept in player data aren't read any more.
 
 ## Preferences
