@@ -503,9 +503,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _models[i].localScale = _modelSources[i].transform.localScale * scale;
                 _centreOffsets[i] = _centres[i] * scale;
             }
-            float weaponScale = WeaponScale();
-            foreach (Transform missile in _missiles) missile.localScale = missileModel.transform.localScale * weaponScale;
-            foreach (Transform bomb in _bombs) bomb.localScale = bombModel.transform.localScale * weaponScale;
+            foreach (Transform missile in _missiles) missile.localScale = missileModel.transform.localScale * scale;
+            foreach (Transform bomb in _bombs) bomb.localScale = bombModel.transform.localScale * scale;
             ScaleLines();
         }
 

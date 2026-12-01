@@ -370,10 +370,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 int grownCount = grown.Length;
                 for (int i = pool.Length; i < grownCount; i++)
                 {
-                    GameObject model = Instantiate(bomb ? bombModel : missileModel);
+                    GameObject prefab = bomb ? bombModel : missileModel;
+                    GameObject model = Instantiate(prefab);
                     model.name = bomb ? "Replay Bomb " + i : "Replay Missile " + i;
                     model.transform.SetParent(_mapRoot, false);
-                    model.transform.localScale = (bomb ? bombModel : missileModel).transform.localScale * WeaponScale();
+                    model.transform.localScale = prefab.transform.localScale * (_inverseScale * _objectScale);
+                    AddWeaponOutline(model, prefab);
                     model.SetActive(false);
                     grown[i] = model.transform;
                 }

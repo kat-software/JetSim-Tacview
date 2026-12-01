@@ -17,29 +17,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField, HideInInspector] private Mesh[] outlineMeshes = new Mesh[0];
 
         private const int _MODEL_QUEUE = 2995; // After the outlines, which models cover the inside of, and their depth.
+        private const float _WEAPON_OUTLINE_MOST = 1000f; // Of half the length, which is no limit.
         private const float _OUTLINE_FADE = 5f; // Times as fast as its model, which it would show through.
 
         private Renderer[] _outlines = new Renderer[0]; // One per vehicle slot, under its model. Null if that has no mesh for it.
         private Color _outlineColor;
         private Material[] _earlyMaterials = new Material[0]; // Models' that are drawn before their outlines, such as opaque ones.
         private Material[] _lateMaterials = new Material[0]; // The same, drawn after them.
-        private Material[] _outlineMaterials = new Material[0]; // Every outline's, made from the prefab's.
+        private Material[] _outlineMaterials = new Material[0]; // Every aircraft's outline's, made from the prefab's.
+        private Renderer[] _weaponOutlines = new Renderer[0];
+        private Material[] _weaponOutlineMaterials = new Material[0];
 
         /// <summary>Gives a vehicle slot's new model its outline.</summary>
         private void PrepareOutline(int vehicle, GameObject prefab)
         {
             _outlines[vehicle] = null;
-            if (!outlinePrefab) return;
-            int index = System.Array.IndexOf(outlineModels, prefab);
-            if (index < 0) return;
-            GameObject outline = Instantiate(outlinePrefab);
-            outline.name = "Replay Outline " + vehicle;
-            outline.GetComponent<MeshFilter>().sharedMesh = outlineMeshes[index];
-            outline.transform.SetParent(_models[vehicle], false);
-            outline.transform.localPosition = Vector3.zero;
-            outline.transform.localRotation = Quaternion.identity;
-            outline.transform.localScale = Vector3.one;
-            Renderer outlineRenderer = outline.GetComponent<MeshRenderer>();
+            Renderer outlineRenderer = MakeOutline(_models[vehicle], prefab);
+            if (!outlineRenderer) return;
+            outlineRenderer.name = "Replay Outline " + vehicle;
             if (_outlineMaterials.Length == 0)
             {
                 _outlineMaterials = outlineRenderer.materials;
@@ -48,7 +43,43 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             outlineRenderer.sharedMaterials = _outlineMaterials;
             _outlineColor = _outlineMaterials[0].GetColor("_Color");
             _outlines[vehicle] = outlineRenderer;
-            outline.SetActive(_outlined);
+            outlineRenderer.gameObject.SetActive(_outlined);
+        }
+
+        /// <summary>Gives a new missile or bomb its outline.</summary>
+        private void AddWeaponOutline(GameObject model, GameObject prefab)
+        {
+            DrawAfterOutlines(model.GetComponentsInChildren<Renderer>(true));
+            Renderer outlineRenderer = MakeOutline(model.transform, prefab);
+            if (!outlineRenderer) return;
+            outlineRenderer.name = "Replay Weapon Outline";
+            if (_weaponOutlineMaterials.Length == 0)
+            {
+                _weaponOutlineMaterials = outlineRenderer.materials;
+                ApplyOutlineWidth();
+            }
+            outlineRenderer.sharedMaterials = _weaponOutlineMaterials;
+            int count = _weaponOutlines.Length;
+            var grown = new Renderer[count + 1];
+            _weaponOutlines.CopyTo(grown, 0);
+            grown[count] = outlineRenderer;
+            _weaponOutlines = grown;
+            outlineRenderer.gameObject.SetActive(_outlined);
+        }
+
+        /// <summary>A model's outline, under it, or null if it has no mesh for one.</summary>
+        private Renderer MakeOutline(Transform model, GameObject prefab)
+        {
+            if (!outlinePrefab) return null;
+            int index = System.Array.IndexOf(outlineModels, prefab);
+            if (index < 0) return null;
+            GameObject outline = Instantiate(outlinePrefab);
+            outline.GetComponent<MeshFilter>().sharedMesh = outlineMeshes[index];
+            outline.transform.SetParent(model, false);
+            outline.transform.localPosition = Vector3.zero;
+            outline.transform.localRotation = Quaternion.identity;
+            outline.transform.localScale = Vector3.one;
+            return outline.GetComponent<MeshRenderer>();
         }
 
         /// <summary>
@@ -104,15 +135,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             foreach (Renderer outline in _outlines)
                 if (outline) outline.gameObject.SetActive(_outlined);
+            foreach (Renderer outline in _weaponOutlines) outline.gameObject.SetActive(_outlined);
         }
 
-        /// <summary>A thicker line may be more of a small aircraft too.</summary>
+        /// <summary>A thicker line may be more of a small aircraft too. A weapon's is always as thick, or it would be too thin to see.</summary>
         private void ApplyOutlineWidth()
         {
             foreach (Material material in _outlineMaterials)
             {
                 material.SetFloat("_Pixels", _outlinePixels);
                 material.SetFloat("_Most", _OUTLINE_MOST * Mathf.Max(_outlinePixels / _USUAL_OUTLINE, 1f));
+            }
+            foreach (Material material in _weaponOutlineMaterials)
+            {
+                material.SetFloat("_Pixels", _outlinePixels);
+                material.SetFloat("_Most", _WEAPON_OUTLINE_MOST);
             }
         }
 
