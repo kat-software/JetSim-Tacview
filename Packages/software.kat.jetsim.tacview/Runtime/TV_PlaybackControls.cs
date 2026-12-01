@@ -1137,7 +1137,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
-        public void _ToggleLock() => SetLocked_Internal(!_syncedLocked);
+        public void _ToggleLock()
+        {
+            if (!_previewing) SetLocked_Internal(!_syncedLocked); // Nothing to do with a preview, which is only here.
+        }
 
         /// <remarks>Public for the trim sliders' On Value Changed. Don't call this.</remarks>
         public void _OnTrimChanged()
