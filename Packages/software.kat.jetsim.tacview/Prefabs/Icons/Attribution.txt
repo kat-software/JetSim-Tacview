@@ -1,0 +1,9 @@
+The icons in these pictures are from:
+
+TV_Icons_Lucide.png: Lucide 1.84.0, https://lucide.dev. ISC License, and MIT for the ones from Feather, in "Lucide LICENSE.txt".
+TV_Icons_Tabler.png: Tabler Icons 3.54.0, https://tabler.io/icons. MIT License, in "Tabler LICENSE.txt".
+TV_Icons_Phosphor.png: Phosphor Icons 2.1.1, https://phosphoricons.com. MIT License, in "Phosphor LICENSE.txt".
+TV_Icons_Material.png: Material Icons by Google, https://fonts.google.com/icons, from @material-design-icons/svg 0.14.15. Apache License 2.0, in "Material LICENSE.txt".
+TV_Icons_FontAwesome.png: Font Awesome Free 7.3.1 by Fonticons, Inc., https://fontawesome.com. CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, in "Font Awesome LICENSE.txt".
+
+Changes: drawn from SVG in white, scaled to the same size, and put together in one picture each.
