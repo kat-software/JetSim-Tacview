@@ -41,6 +41,27 @@ The worst error over everything is 2.57 m and 2.48° against the recorded flight
 
 Loosening the tolerances is a separate lever: at the first table's stage, 3 m and 3° took the dogfight from 15.4 to 12.7 KB, and 5 m and 4° to 10.9 KB. On the table at 1:12,500, 5 m is 0.4 mm; in Tacview it's visible up close.
 
+## Real network noise
+
+Measured on a real dogfight: two players in SF-1s, 10 minutes, 2,407 frames at 4 a second, recorded on one of their PCs. The noise is how far each frame is from a cubic through the two before and the two after, scaled for what the cubic's own points add. It includes the jet's real jerk, so the noise itself is less.
+
+| | Recorder's own jet | The other player's |
+|---|---|---|
+| Position, median | 0.17 m | 0.14 m |
+| Position, 99% | 0.89 m | 0.98 m |
+| Worst error after thinning | 2.33 m, 2.35° | 2.41 m, 2.29° |
+
+The other player's jet is no noisier than the recorder's own, and both are well inside the 2 m tolerance, so no frames are kept for the sake of noise. Rotations can't be told apart like that: the jets turn at 60° a second in the median and 200° at the 95th percentile, so a frame is 2° off a line between its neighbours in the median, and 55% of rotations are kept. That's flying, not noise.
+
+| Tolerance | Every bullet | Bursts |
+|---|---|---|
+| 1 m, 1° | 21,769 B | 15,598 B |
+| 2 m, 2° | 20,250 B | 14,079 B |
+| 3 m, 3° | 19,126 B | 12,954 B |
+| 5 m, 4° | 17,990 B | 11,819 B |
+
+So it stays at 2 m and 2°. Half again as much error would save 8% of a share. This was one fight on one connection. A worse connection hasn't been measured.
+
 ## The decoder's cost in Udon
 
 Measured headless in Udon (Unity 6), decoding a gunfight's 61,471 values, five runs each, every decoder checked against the values' checksum.

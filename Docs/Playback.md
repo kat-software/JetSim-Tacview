@@ -413,7 +413,7 @@ Events are stored as they are. A death is only the Destroyed event: the explosio
 
 - Bit-packing matches what deflate or LZMA gets from the same differences (within 10%), so VRChat's own compression adds little on top. The format's size is known before saving, which matters because the limit counts VRChat's compressed size and Udon can't predict that.
 - The coarser rotation steps save 12%. They saved 23% with every frame kept, but dropping frames already removes most of the smooth rotation they shrink.
-- These are simulated flights. The noise level decides how many frames step 2 can drop, so check the numbers against a real recording before settling the tolerances.
+- These are simulated flights. A real dogfight has since been measured, and the tolerances stayed: see "Real network noise" in Compression.md.
 - Bullets: the recorder already keeps every Nth one. See "Units" for how they're quantized.
 
 Choosing the frames to drop at encode time turned out cheap enough once it's sliced, so the recorder doesn't do it as it captures.
@@ -534,7 +534,7 @@ A recording hosted somewhere VRChat can load strings from. The converter writes 
 1. **Persistence:** how long 100 KB of player object data takes to reach the other players (at the measured 8 KB a second, about 12 s), and whether a late joiner gets it before they open the table. ClientSim doesn't sync, so this needs two real clients.
 2. **String loading:** which domains `VRCStringDownloader` allows, how often it can be called, and whether players have to paste URLs into a `VRCUrlInputField`.
 3. **Decoding in Udon:** bit-unpacking is measured (see "Compact format"). A VRCUrl download comes back as bytes, so there's nothing else to decode.
-4. **Real noise:** run the encoder over a real recording to set the drop tolerances.
+4. **Real noise:** done. See "Real network noise" in Compression.md.
 5. **Sending:** that a late joiner gets the synced bytes, and that 280,496 bytes really fit in one serialization. The calculator already measured the rate, about 8 KB a second. Needs two real clients.
 
 ## Steps
