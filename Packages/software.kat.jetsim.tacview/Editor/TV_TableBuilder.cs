@@ -237,7 +237,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             SetArray(controls, "trimShadesBefore", new List<RectTransform> { timelineBefore, barBefore });
             SetArray(controls, "trimShadesAfter", new List<RectTransform> { timelineAfter, barAfter });
 
-            BuildRecordingPanel(Make("Recording", c, typeof(RectTransform)), 20f, 534f);
+            TV_RecordingPanel recording = BuildRecordingPanel(Make("Recording", c, typeof(RectTransform)), 20f, 534f);
+            Set(recording, ("asksForName", true), ("savedRecordings", saved));
 
             // Saved recordings: whose, a scrolling list of them beside the selected one's details, and what to do with it.
             UdonBehaviour saving = Udon(saved);
@@ -431,7 +432,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
         public const float _PANEL_WIDTH = 740f;
         public const float _PANEL_HEIGHT = 150f;
 
-        /// <summary>Starts and stops recordings, with how long it's been going. Its warning covers it while it asks.</summary>
+        /// <summary>Starts, stops and saves recordings, with how long it's been going. Its warning covers it while it asks.</summary>
         public static TV_RecordingPanel BuildRecordingPanel(GameObject go, float x, float y)
         {
             Place((RectTransform)go.transform, x, y, _PANEL_WIDTH, _PANEL_HEIGHT);
@@ -447,11 +448,17 @@ namespace KatSoftware.JetSim.Tacview.Editor
             time.alignment = TextAlignmentOptions.MidlineRight;
             Slider bar = MakeSlider(p, "Time Bar", 14f, 56f, _PANEL_WIDTH - 28f, 14f, null, null, false);
             bar.fillRect.GetComponent<Image>().color = new Color(0.95f, 0.2f, 0.15f, 1f);
-            TextMeshProUGUI last = MakeText(p, "Last Recording", "", 16f, 80f, 380f, 60f, 22f);
+            TextMeshProUGUI last = MakeText(p, "Last Recording", "", 16f, 78f, 316f, 64f, 22f);
             last.enableWordWrapping = true;
-            Button record = MakeButton(p, "Record", 410f, 82f, 150f, 56f, udon, "_Record");
+            last.enableAutoSizing = true; // Why it couldn't be saved can be long.
+            last.fontSizeMin = 14f;
+            last.fontSizeMax = 22f;
+            Button record = MakeButton(p, "Record", 344f, 82f, 120f, 56f, udon, "_Record");
             record.GetComponent<Image>().color = new Color(0.55f, 0.16f, 0.14f, 1f);
-            Button stop = MakeButton(p, "Stop", 576f, 82f, 150f, 56f, udon, "_Stop");
+            Button stop = MakeButton(p, "Stop", 475f, 82f, 120f, 56f, udon, "_Stop");
+            Button save = MakeButton(p, "Save", 606f, 82f, 120f, 56f, udon, "_Save");
+            save.name = "Save Recording"; // The saved recordings have a Save too.
+            save.GetComponent<Image>().color = new Color(0.22f, 0.42f, 0.62f, 1f);
 
             Image warning = MakeImage(p, "Warning", 0f, 0f, _PANEL_WIDTH, _PANEL_HEIGHT, new Color(0.2f, 0.12f, 0.06f, 1f)); // Blocks clicks behind it.
             TextMeshProUGUI warningText = MakeText(warning.transform, "Warning Text", "", 16f, 6f, _PANEL_WIDTH - 32f, 72f, 24f);
@@ -462,7 +469,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             replace.GetComponent<Image>().color = new Color(0.55f, 0.2f, 0.18f, 1f);
             warning.gameObject.SetActive(false);
 
-            Set(panel, ("recordButton", record), ("stopButton", stop), ("stateText", state), ("timeText", time), ("timeBar", bar), ("recordingLight", light.gameObject),
+            Set(panel, ("recordButton", record), ("stopButton", stop), ("saveButton", save), ("stateText", state), ("timeText", time), ("timeBar", bar), ("recordingLight", light.gameObject),
                 ("lastText", last), ("warningRoot", warning.gameObject), ("warningText", warningText));
             return panel;
         }
@@ -1025,6 +1032,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                     case Object reference: property.objectReferenceValue = reference; break;
                     case float number: property.floatValue = number; break;
                     case int number: property.intValue = number; break;
+                    case bool on: property.boolValue = on; break;
                     case Vector2 vector: property.vector2Value = vector; break;
                     default: throw new Exception($"Can't set {name} to a {value.GetType().Name}.");
                 }
