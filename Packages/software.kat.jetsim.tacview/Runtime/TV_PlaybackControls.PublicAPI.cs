@@ -104,7 +104,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void SetSpeed(float speed) => SetSpeed_Internal(speed);
 
-        /// <summary>Only the instance owner, the master and the allow list can lock or unlock the controls.</summary>
+        /// <summary>Only the instance owner, the allow list, and the master while the instance owner isn't there can lock or unlock the controls.</summary>
         [PublicAPI]
         public void SetLocked(bool locked) => SetLocked_Internal(locked);
     }

@@ -10,7 +10,7 @@ This is the plan, not the build. Things to check before building on them are und
 |---|---|
 | Where | On a table, as a scaled-down 3D map |
 | Models | The world creator supplies the map and a simplified model per aircraft type |
-| Who controls | Like ProTV's lock: unlocked, anyone can; locked, only the instance owner, the master and an allow list |
+| Who controls | Like ProTV's lock: unlocked, anyone can; locked, only the instance owner and an allow list, and the master while the instance owner isn't there |
 | Recording | Entirely local. Nothing about starting or stopping a recording is synced |
 | After recording | The recorder previews it on the table, just for them, and can trim it |
 | Sharing | From the preview, the recorder plays it for everyone. That sends the trimmed recording over the network and saves nothing |
@@ -269,7 +269,7 @@ All of the above is built and tested headless:
 Modelled on ProTV's controls lock:
 
 - **Unlocked:** anyone can use the controls. Using one takes ownership of `TV_PlaybackControls`, then syncs the new state.
-- **Locked:** only the instance owner, the master and an allow list set by the world creator can use them, or unlock them. Everyone else's buttons are greyed out.
+- **Locked:** only the instance owner and an allow list set by the world creator can use them, or unlock them. The master can too while there's no instance owner there, as in public and group instances, so it's never locked for good. When the instance owner comes back, the master can't any more. Everyone else's buttons are greyed out.
 - **Synced state:** playing or paused, speed, the lock, and the recording time at a network timestamp. Each client works out the current time from that, so there's no stream of updates.
 - **Which recording:** the shared recording, sent by whoever played it for everyone. The local preview has its own, unsynced controls.
 
@@ -278,7 +278,7 @@ Built so far (`TV_PlaybackControls`, manual sync):
 - **Synced:** shown or hidden, a load counter (each Show makes everyone load the latest recording), playing, speed, the lock, and the recording time at a `Networking.GetServerTimeInMilliseconds` timestamp. Each action takes ownership, then serializes once.
 - **Drift:** while playing, a `VRCTween.DelayedCall` tick four times a second updates the time text and checks that the player is within 0.25 s of the synced clock, and seeks if it isn't. The timeline slides along with `VRCTween.TweenValue`. That tween fires the slider's On Value Changed, so the controls ignore a value that matches where the tween should be from its own progress. Each tick restarts the tween from the player's time, so the slider catches up after a hitch.
 - **The end:** a replay that ran to the end stops there. The next action settles that first, so scrubbing back afterwards doesn't start it playing again, and Play starts over.
-- **Lock:** `OnOwnershipRequest` refuses everyone but the instance owner, the master and the allow list while locked, so a locked state can't be taken over.
+- **Lock:** `OnOwnershipRequest` refuses everyone else while locked, so a locked state can't be taken over.
 - **UI:** optional timeline slider, time and speed texts, locked and unlocked indicators, and a list of selectables greyed out for players who can't use the controls. Buttons call `_TogglePlay`, `_Restart`, `_Faster`, `_Slower`, `_ToggleShown` and `_ToggleLock`; the timeline calls `_OnTimelineChanged`. No prefab yet.
 - **Preview:** `OpenPreview` (or a button on `_TogglePreview`) loads the local player's last recording at normal speed, paused at the start. Play, pause, seek and speed then drive the player directly, sync nothing, and work while the controls are locked. There's no drift check. Synced changes from others are kept but not applied until `ClosePreview`, which reloads the shared replay at the synced time. The preview button can only be clicked once there's a finished recording. `TV_Recorder` tells the controls when a recording starts or stops: starting one closes the preview, since it writes over the arrays the preview reads.
 - **Trim:** in the preview, two handles on one bar, each its own slider on `_OnTrimChanged` (or `SetTrim`) set the part to keep, at least a second long. A handle pushes against the other one and never past it. `TV_Player` keeps playback, seeks and the timeline tween inside the trim, and Play from the trim end starts at the trim start. The trim handles and a "Keeping m:ss" text show only in the preview. Loading a recording resets the trim, so closing the preview plays the whole shared replay. Nothing is re-encoded: sharing, exporting and saving will read the trim times.

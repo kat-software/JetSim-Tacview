@@ -215,7 +215,6 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Button playForEveryone = MakeButton(c, "Play for Everyone", 470f, 280f, 140f, 56f, playback, "_PlayForEveryone");
             Button export = MakeButton(c, "Export to Log", 620f, 280f, 140f, 56f, playback, "_ExportToLog");
             _locked.Add(shown);
-            _locked.Add(lockButton);
             _locked.Add(playForEveryone);
 
             TextMeshProUGUI status = MakeText(c, "Status", "", 20f, 350f, 740f, 40f, 24f);
@@ -230,7 +229,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Button followHeight = MakeButton(c, "Follow Height", 570f, 476f, 190f, 48f, playback, "_ToggleFollowHeight");
 
             Set(controls, ("timeline", timeline), ("timeText", time), ("speedText", speed), ("zoomSlider", zoom), ("zoomText", zoomText), ("followHeightText", followHeight.GetComponentInChildren<TextMeshProUGUI>()), ("lockedIndicator", lockedText), ("unlockedIndicator", unlockedText),
-                ("previewIndicator", previewText), ("previewButton", preview), ("trimStartSlider", trimStart), ("trimEndSlider", trimEnd),
+                ("lockButton", lockButton), ("previewIndicator", previewText), ("previewButton", preview), ("trimStartSlider", trimStart), ("trimEndSlider", trimEnd),
                 ("trimHandles", trimHandles), ("trimKept", kept.rectTransform), ("trimText", trimText), ("playForEveryoneButton", playForEveryone), ("statusText", status),
                 ("marksRoot", marks), ("killMark", killMark), ("takeOffMark", takeOffMark), ("landingMark", landingMark), ("exportButton", export),
                 ("progressBar", progressBar), ("progressRoot", progress), ("progressText", progressText));

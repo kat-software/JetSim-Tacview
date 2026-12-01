@@ -15,7 +15,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// The state is synced as the recording time at a server timestamp, plus whether it's playing and how fast, so each
     /// client works out the current time itself and nothing streams while it plays. While it plays, clients check four times
     /// a second that their player hasn't drifted from that.
-    /// Locked, only the instance owner, the master and the allow list can use the controls. Ownership requests from anyone
+    /// Locked, only the instance owner and the allow list can use the controls, and the master while the instance owner
+    /// isn't there. Ownership requests from anyone
     /// else are refused, so a locked state can't be taken over.
     /// After recording, the recorder can preview their recording on the table. The preview is local: the controls drive
     /// the player directly and sync nothing, and the shared state waits until the preview closes.
@@ -51,7 +52,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Header("Lock")]
         [Tooltip("Whether the controls start locked.")]
         [SerializeField] private bool startLocked;
-        [Tooltip("Display names that can use the controls while they're locked, besides the instance owner and the master.")]
+        [Tooltip("Display names that can use the controls while they're locked, besides the instance owner, and the master while the instance owner isn't there.")]
         [SerializeField] private string[] allowList = new string[0];
 
         [Header("UI (all optional)")]
@@ -72,6 +73,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("Lock or unlock, whichever a click does.")]
         [SerializeField] private RawImage lockIcon;
         [SerializeField] private TextMeshProUGUI lockText;
+        [Tooltip("Greyed out for players who can't lock the controls, and in the preview, which the lock has nothing to do with. Leave it out of the next list.")]
+        [SerializeField] private Selectable lockButton;
         [Tooltip("Greyed out for players who can't use the controls while they're locked.")]
         [SerializeField] private Selectable[] lockedSelectables = new Selectable[0];
         [Tooltip("Shown while locked.")]
@@ -157,6 +160,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private VRCTweenHandle _progressTick;
         private VRCTweenHandle _tick;
         private VRCTweenHandle _timelineTween;
+        private VRCTweenHandle _permissions;
+        private const float _LEFT_DELAY = 1f;
         private float _timelineFrom; // Where the timeline tween started and ends, as shares of the timeline.
         private float _timelineTo;
 
@@ -202,10 +207,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _tick.Kill();
             _timelineTween.Kill();
+            if (_permissions.IsValid) _permissions.Kill();
         }
 
         private void OnEnable()
         {
+            if (_localPlayer != null) UpdatePermissionUI(); // Nobody's leaving was seen while it was off.
             if (player.IsPlaying) StartTimers();
         }
 
@@ -221,8 +228,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         // The master or the instance owner may have changed, which changes who can use locked controls.
-        public override void OnPlayerLeft(VRCPlayerApi _) => UpdatePermissionUI();
+        public override void OnPlayerLeft(VRCPlayerApi _)
+        {
+            UpdatePermissionUI();
+            // Whoever left can still be the instance owner during this.
+            if (_permissions.IsValid) _permissions.Kill();
+            _permissions = VRCTween.DelayedCall(this, nameof(_UpdatePermissions), _LEFT_DELAY);
+        }
         public override void OnPlayerJoined(VRCPlayerApi _) => UpdatePermissionUI();
+        public override void OnMasterTransferred(VRCPlayerApi _) => UpdatePermissionUI();
+
+        /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
+        public void _UpdatePermissions() => UpdatePermissionUI();
 
         #endregion // NETWORKING OVERRIDES
 
@@ -898,7 +915,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool IsPrivileged(VRCPlayerApi requester)
         {
             if (!Utilities.IsValid(requester)) return false;
-            if (requester.isMaster || requester.isInstanceOwner) return true;
+            if (requester.isInstanceOwner) return true;
+            // There's no instance owner in some kinds of instance, and nobody else could unlock it after one leaves.
+            if (requester.isMaster && !Utilities.IsValid(Networking.InstanceOwner)) return true;
             return System.Array.IndexOf(allowList, requester.displayName) >= 0;
         }
 
@@ -929,6 +948,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool canControl = _previewing || CanControl();
             foreach (Selectable selectable in lockedSelectables)
                 TV_Utils.SetInteractable(selectable, canControl);
+            if (lockButton) TV_Utils.SetInteractable(lockButton, !_previewing && IsPrivileged(_localPlayer));
             if (lockedIndicator) lockedIndicator.SetActive(_syncedLocked);
             if (unlockedIndicator) unlockedIndicator.SetActive(!_syncedLocked);
             if (shownIcon) shownIcon.uvRect = TV_Utils.IconRect(_syncedShown ? TV_UIIcons._HIDE : TV_UIIcons._SHOW);
