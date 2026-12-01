@@ -278,7 +278,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _binding = _binding == action ? _NONE : action;
             _clicking = false; // This click.
             _clickWait = 0;
-            if (hintText) hintText.text = _binding == _NONE ? _HINT : "Press a key. Esc or a click anywhere leaves it as it is.";
+            if (hintText) hintText.text = _binding == _NONE ? _HINT : "Press any key to bind it. Pressing ESC or clicking anywhere else cancels the binding.";
             if (feedback) feedback._Click();
             Apply();
         }
