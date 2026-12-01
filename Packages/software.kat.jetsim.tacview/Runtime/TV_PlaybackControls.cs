@@ -142,7 +142,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _TWEEN_MATCH = 0.001f; // How close, as a share of the timeline, a value must be to the tween's to be the tween's.
 
         private VRCPlayerApi _localPlayer;
-        private bool _near; // In the zone.
+        internal const int _NEAR_ZONE = 1;
+        internal const int _NEAR_TABLET = 2;
+        private int _nearBy; // In the zone, or with the tablet.
+        private bool _near; // Either.
         private int _loadedShareId; // The share the player last loaded, to catch new ones.
         private bool _previewing;
         private bool _sharing; // Encoding the preview to play it for everyone.
@@ -770,9 +773,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// decoded, and the replay caught up, once they're back. What they started themselves, such as a share, a save or
         /// an export, still finishes.
         /// </summary>
-        /// <remarks>Called by TV_TableZone.</remarks>
-        internal void _SetNear(bool near)
+        /// <remarks>Called by TV_TableZone and TV_Tablet, with which of them it's by.</remarks>
+        internal void _SetNearBy(int by, bool near) => SetNear(near ? _nearBy | by : _nearBy & ~by);
+
+        private void SetNear(int nearBy)
         {
+            _nearBy = nearBy;
+            bool near = nearBy != 0;
+            if (near == _near) return;
             _near = near;
             if (!near)
             {
@@ -1056,6 +1064,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // Each step along the slider zooms by the same factor.
             player.SetZoom(Mathf.Pow(TV_Player._MAX_ZOOM, zoomSlider.value));
             if (zoomText) zoomText.text = (player.Zoom * 100f).ToString("0") + "%";
+        }
+
+        /// <summary>Moves the zoom by a part of its slider.</summary>
+        /// <remarks>Called by TV_Keybinds.</remarks>
+        internal void _ZoomBy(float share)
+        {
+            if (zoomSlider) zoomSlider.value = Mathf.Clamp01(zoomSlider.value + share); // It tells _OnZoomChanged.
+            else player.SetZoom(player.Zoom * Mathf.Pow(TV_Player._MAX_ZOOM, share));
         }
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>

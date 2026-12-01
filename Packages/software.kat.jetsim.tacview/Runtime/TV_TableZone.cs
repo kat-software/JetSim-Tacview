@@ -75,7 +75,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Measure();
                 _check = VRCTween.DelayedCall(this, nameof(_Check), _CHECK_INTERVAL);
             }
-            controls._SetNear(near);
+            controls._SetNearBy(TV_PlaybackControls._NEAR_ZONE, near);
         }
 
         /// <summary>Done while the collider is on: its bounds are nothing when it isn't.</summary>

@@ -172,6 +172,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (warningRoot) warningRoot.SetActive(false);
         }
 
+        /// <summary>Whether recording would ask about the last recording first.</summary>
+        /// <remarks>Called by TV_Keybinds.</remarks>
+        internal bool _WouldAsk() => !recorder_Singleton.IsRecording && recorder_Singleton.CanStartRecording && warningRoot && recorder_Singleton.HasUnsavedRecording;
+
+        /// <remarks>Called by TV_Keybinds.</remarks>
+        internal void _Toggle()
+        {
+            if (recorder_Singleton.IsRecording) _Stop();
+            else _Record();
+        }
+
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _Stop() => recorder_Singleton.StopRecording();
 

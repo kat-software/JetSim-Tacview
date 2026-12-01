@@ -78,9 +78,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _TEXT_MATCHES = 1 << 16;
         private const int _HEALTH_BAR = 1 << 17;
         private const int _FUEL_BAR = 1 << 18;
+        private const int _SIZE_SHIFT = 20;
+        private const int _USUAL_SIZE = 4;
         private readonly float[] _labelOpacities = { 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.65f, 0.7f, 0.8f, 0.9f, 1f };
         private readonly float[] _textOpacities = { 0.01f, 0.05f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1f };
         private readonly float[] _lineThicknesses = { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f, 6f, 8f };
+        private readonly float[] _sizes = { 1f, 0.5f, 0.6f, 0.8f, 1f, 1.25f, 1.5f, 1.75f, 2f }; // The first is what's saved from before there was one.
         private readonly float[] _radii = { 1.5f, 2f, 2.5f, 3f, 3.5f, 4f, 5f, 6f, 8f, 10f }; // At least enough to stand at the table's UI.
 
         private readonly float[] _textSizes = { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f };
@@ -95,6 +98,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TV_Player player;
         [Tooltip("Where the table works from. As big as what it shows, if it's a sphere.")]
         [SerializeField] private TV_TableZone zone;
+        [Tooltip("The UI these are on, if it's a tablet.")]
+        [SerializeField] private TV_Tablet tablet;
 
         [Header("World Defaults")]
         [Tooltip("What players have until they change it, and what Reset goes back to.")]
@@ -121,6 +126,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private float defaultLineThickness = 100f;
         [Tooltip("How far from its middle the table shows things, and works from, in metres: 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8 or 10.")]
         [SerializeField] private float defaultViewRadius = 2f;
+        [Tooltip("In percent: 50, 60, 80, 100, 125, 150, 175 or 200.")]
+        [SerializeField] private float defaultTabletSize = 100f;
         [SerializeField] private TV_IconPack defaultIcons;
         [Tooltip("In percent, 0 to 200 in steps of 25.")]
         [SerializeField] private float defaultSounds = 100f;
@@ -131,6 +138,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject window;
         [Tooltip("Covers the preferences while it's shown.")]
         [SerializeField] private GameObject credits;
+        [Tooltip("Closed with the window.")]
+        [SerializeField] private TV_Keybinds keybinds;
         [Tooltip("The chosen declutter level.")]
         [SerializeField] private TextMeshProUGUI levelText;
         [Tooltip("The declutter levels to choose from, shown while that menu is open.")]
@@ -158,6 +167,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TextMeshProUGUI textOpacityText;
         [SerializeField] private TextMeshProUGUI lineText;
         [SerializeField] private TextMeshProUGUI radiusText;
+        [SerializeField] private TextMeshProUGUI sizeText;
         [SerializeField] private GameObject textMatchesCheck;
         [SerializeField] private GameObject healthBarCheck;
         [SerializeField] private GameObject fuelBarCheck;
@@ -260,6 +270,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!PlayerData.TryGetInt(from, _LOOKS_KEY, out int looks)) return;
             if (looks >> _VERSION_SHIFT != _VERSION) return;
             looks &= (1 << _VERSION_SHIFT) - 1;
+            if (((looks >> _SIZE_SHIFT) & _STEP_MASK) == 0) looks |= _USUAL_SIZE << _SIZE_SHIFT;
             if (looks == _looks) return;
             _looks = looks;
             ApplyLooks();
@@ -326,6 +337,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 | Nearest(_textOpacities, 0, defaultLabelTextOpacity / 100f) << _TEXT_OPACITY_SHIFT
                 | Nearest(_lineThicknesses, 0, defaultLineThickness / 100f) << _LINE_SHIFT
                 | Nearest(_radii, 0, defaultViewRadius) << _RADIUS_SHIFT
+                | Nearest(_sizes, 1, defaultTabletSize / 100f) << _SIZE_SHIFT
                 | (defaultTextMatchesOutline ? _TEXT_MATCHES : 0) | (defaultHealthBar ? _HEALTH_BAR : 0) | (defaultFuelBar ? _FUEL_BAR : 0);
             _icons = (int)defaultIcons;
             Apply();
@@ -448,12 +460,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             SaveSoon();
         }
 
-        private void StepLook(int shift, float[] values, int by)
+        private void StepLook(int shift, float[] values, int lowest, int by)
         {
             int highest = values.Length - 1;
-            int step = Mathf.Clamp(LookStep(shift, values) + by, 0, highest);
+            int step = Mathf.Clamp(LookStep(shift, values) + by, lowest, highest);
             int looks = _looks & ~(_STEP_MASK << shift) | step << shift;
-            if (feedback) feedback._Stepped(by > 0, (float)step / highest);
+            if (feedback) feedback._Stepped(by > 0, (float)(step - lowest) / (highest - lowest));
             if (looks == _looks) return;
             _looks = looks;
             ApplyLooks();
@@ -475,10 +487,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             player._SetLineThickness(line);
             player._SetViewRadius(radius);
             if (zone) zone._SetRadius(radius);
+            float size = _sizes[LookStep(_SIZE_SHIFT, _sizes)];
+            if (tablet)
+            {
+                tablet._SetRadius(radius);
+                tablet._SetSize(size);
+            }
 
             if (labelOpacityText) labelOpacityText.text = labelOpacity > 0f ? (labelOpacity * 100f).ToString("0") + "%" : "Off";
             if (textOpacityText) textOpacityText.text = (textOpacity * 100f).ToString("0") + "%";
             if (lineText) lineText.text = (line * 100f).ToString("0") + "%";
+            if (sizeText) sizeText.text = (size * 100f).ToString("0") + "%";
             if (radiusText) radiusText.text = radius.ToString("0.#") + " m";
             if (textMatchesCheck) textMatchesCheck.SetActive(textMatches);
             if (healthBarCheck) healthBarCheck.SetActive(healthBar);
@@ -537,6 +556,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             SetMenus(false, false, false, false, false);
             _StopResetting();
             if (credits) credits.SetActive(false);
+            if (keybinds) keybinds._KeybindsBack();
             if (window) window.SetActive(false);
             _SaveNow();
         }
@@ -629,14 +649,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _ToggleTextMatches() => ToggleLook(_TEXT_MATCHES);
         public void _ToggleHealthBar() => ToggleLook(_HEALTH_BAR);
         public void _ToggleFuelBar() => ToggleLook(_FUEL_BAR);
-        public void _LabelsFainter() => StepLook(_LABEL_OPACITY_SHIFT, _labelOpacities, -1);
-        public void _LabelsStronger() => StepLook(_LABEL_OPACITY_SHIFT, _labelOpacities, 1);
-        public void _TextFainter() => StepLook(_TEXT_OPACITY_SHIFT, _textOpacities, -1);
-        public void _TextStronger() => StepLook(_TEXT_OPACITY_SHIFT, _textOpacities, 1);
-        public void _LinesThinner() => StepLook(_LINE_SHIFT, _lineThicknesses, -1);
-        public void _LinesThicker() => StepLook(_LINE_SHIFT, _lineThicknesses, 1);
-        public void _RadiusSmaller() => StepLook(_RADIUS_SHIFT, _radii, -1);
-        public void _RadiusBigger() => StepLook(_RADIUS_SHIFT, _radii, 1);
+        public void _LabelsFainter() => StepLook(_LABEL_OPACITY_SHIFT, _labelOpacities, 0, -1);
+        public void _LabelsStronger() => StepLook(_LABEL_OPACITY_SHIFT, _labelOpacities, 0, 1);
+        public void _TextFainter() => StepLook(_TEXT_OPACITY_SHIFT, _textOpacities, 0, -1);
+        public void _TextStronger() => StepLook(_TEXT_OPACITY_SHIFT, _textOpacities, 0, 1);
+        public void _LinesThinner() => StepLook(_LINE_SHIFT, _lineThicknesses, 0, -1);
+        public void _LinesThicker() => StepLook(_LINE_SHIFT, _lineThicknesses, 0, 1);
+        public void _RadiusSmaller() => StepLook(_RADIUS_SHIFT, _radii, 0, -1);
+        public void _RadiusBigger() => StepLook(_RADIUS_SHIFT, _radii, 0, 1);
+        public void _TabletSmaller() => StepLook(_SIZE_SHIFT, _sizes, 1, -1);
+        public void _TabletBigger() => StepLook(_SIZE_SHIFT, _sizes, 1, 1);
         public void _SoundsQuieter() => StepFeedback(_SOUNDS_SHIFT, -1);
         public void _SoundsLouder() => StepFeedback(_SOUNDS_SHIFT, 1);
         public void _HapticsWeaker() => StepFeedback(_HAPTICS_SHIFT, -1);

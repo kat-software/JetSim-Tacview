@@ -36,7 +36,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
         public const string _PREFAB_PATH = _FOLDER + "Tacview Table.prefab";
         private const string _UI_MATERIAL = "Packages/com.vrchat.worlds/Editor/VRCSDK/SDK3/VRCSuperSampledUIMaterial.mat";
         private const int _UI_LAYER = 17; // As the Tacview prefab's menu, so players' hands reach it.
-        private const float _UI_SCALE = 0.001f; // A millimetre a pixel.
+        private const float _UI_SCALE = 0.0005f; // Half a millimetre a pixel.
+        private const int _PICKUP_LAYER = 13;
         private const int _EFFECT_QUEUE = 2998; // As the labels' panels: over the trails and lines, and before any UI, which covers what's behind it.
         private const int _TEXT_QUEUE = 2999;
         private const int _ZONE_LAYER = 2; // Ignore Raycast, so it isn't in the way of hands and lasers.
@@ -144,6 +145,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             zoneCollider.radius = 2f; // The preferences change it.
             var zone = Add<TV_TableZone>(zoneObject);
             Set(zone, ("zone", zoneCollider), ("controls", controls));
+            BuildTablet(root.transform, canvas.transform, zoneObject.transform, controls, preferences);
+            BuildKeybinds(root.transform, canvas, controls, player, preferences, saved, loader);
             canvas.SetActive(false);
             Set(preferences, ("zone", zone));
             Set(share, ("controls", controls));
@@ -159,14 +162,12 @@ namespace KatSoftware.JetSim.Tacview.Editor
 
         private static GameObject BuildUI(Transform root, TV_PlaybackControls controls, TV_SavedRecordings saved, TV_UrlLoader loader, TV_Preferences preferences)
         {
-            // One canvas at the table's near edge, leaning back: playback on the left, saving and loading on the right.
+            // One canvas: playback on the left, saving and loading on the right.
             GameObject canvasObject = Make("Table UI", root, typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster), typeof(VRCUiShape));
             canvasObject.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
             var canvasRect = (RectTransform)canvasObject.transform;
             canvasRect.sizeDelta = new Vector2(1500f, 700f);
             canvasRect.localScale = Vector3.one * _UI_SCALE;
-            canvasRect.localPosition = new Vector3(0f, 1.1f, -0.95f);
-            canvasRect.localRotation = Quaternion.Euler(30f, 0f, 0f);
             MakeImage(canvasObject.transform, "Background", 0f, 0f, 1500f, 700f, new Color(0.08f, 0.09f, 0.1f, 0.92f));
 
             Transform c = canvasObject.transform;
@@ -333,6 +334,158 @@ namespace KatSoftware.JetSim.Tacview.Editor
             }
             spinner.SetActive(false);
             Set(loader, ("spinner", rect));
+        }
+
+        /// <summary>Puts the UI on a tablet: a body around it that can be picked up by its edge, and where that's at home.</summary>
+        public static TV_Tablet BuildTablet(Transform root, Transform canvas, Transform tableMiddle, TV_PlaybackControls controls, TV_Preferences preferences)
+        {
+            const float width = 0.8f;
+            const float height = 0.4f;
+            const float edge = 0.024f;
+            const float depth = 0.03f;
+            GameObject home = Make("Tablet Home", root);
+            home.transform.localPosition = new Vector3(0f, 1.1f, -1.85f);
+            home.transform.localRotation = Quaternion.Euler(30f, 0f, 0f);
+
+            GameObject go = Make("Tablet", root, typeof(Rigidbody));
+            go.layer = _PICKUP_LAYER;
+            go.transform.localPosition = home.transform.localPosition;
+            go.transform.localRotation = home.transform.localRotation;
+            var body = go.GetComponent<Rigidbody>();
+            body.useGravity = false;
+            body.isKinematic = true;
+            // Only its edge, so lasers and clicks reach the UI.
+            foreach (Vector4 side in new[]
+            {
+                new Vector4((edge - width) / 2f, 0f, edge, height), new Vector4((width - edge) / 2f, 0f, edge, height),
+                new Vector4(0f, (edge - height) / 2f, width, edge), new Vector4(0f, (height - edge) / 2f, width, edge),
+            })
+            {
+                var grip = go.AddComponent<BoxCollider>();
+                grip.isTrigger = true; // Nobody walks into it.
+                grip.center = new Vector3(side.x, side.y, 0f);
+                grip.size = new Vector3(side.z, side.w, depth);
+            }
+            var pickup = go.AddComponent<VRCPickup>();
+            pickup.orientation = VRC.SDKBase.VRC_Pickup.PickupOrientation.Any;
+            pickup.AutoHold = VRC.SDKBase.VRC_Pickup.AutoHoldMode.No;
+            pickup.proximity = 2f;
+            pickup.InteractionText = "Tacview Tablet";
+            pickup.allowManipulationWhenEquipped = true;
+            var tablet = Add<TV_Tablet>(go);
+
+            GameObject shell = Primitive("Body", "Cube.fbx", go.transform, MakeMaterial("TV_Tablet", "VRChat/Mobile/Standard Lite", new Color(0.07f, 0.075f, 0.085f, 1f)));
+            shell.transform.localPosition = new Vector3(0f, 0f, 0.008f);
+            shell.transform.localScale = new Vector3(width, height, 0.014f);
+            GameObject rim = Primitive("Rim", "Cube.fbx", go.transform, MakeMaterial("TV_TabletEdge", "VRChat/Mobile/Standard Lite", new Color(0.2f, 0.36f, 0.55f, 1f)));
+            rim.transform.localPosition = new Vector3(0f, 0f, 0.011f);
+            rim.transform.localScale = new Vector3(width + 0.008f, height + 0.008f, 0.006f);
+
+            canvas.SetParent(go.transform, false);
+            canvas.localPosition = Vector3.zero;
+            canvas.localRotation = Quaternion.identity;
+            canvas.localScale = Vector3.one * _UI_SCALE;
+            Set(tablet, ("pickup", pickup), ("controls", controls), ("home", home.transform), ("tableMiddle", tableMiddle));
+            Set(preferences, ("tablet", tablet));
+            return tablet;
+        }
+
+        private static readonly string[] _keyActions = { "Play / Pause", "Restart", "Slower", "Faster", "Previous Kill", "Next Kill", "Back 5 Seconds", "Forward 5 Seconds", "Zoom In", "Zoom Out", "Show / Hide", "Lock / Unlock", "Preview", "Follow Height", "Record / Stop", "Save Recording", "Preferences", "Bring / Put Back the Tablet" };
+
+        /// <summary>The keybinds, and their menu over the preferences.</summary>
+        public static TV_Keybinds BuildKeybinds(Transform root, GameObject canvas, TV_PlaybackControls controls, TV_Player player, TV_Preferences preferences, TV_SavedRecordings saved, TV_UrlLoader loader)
+        {
+            var keybinds = Add<TV_Keybinds>(Make("Keybinds", root));
+            UdonBehaviour udon = Udon(keybinds);
+            Transform panel = null;
+            foreach (Transform t in canvas.GetComponentsInChildren<Transform>(true)) if (t.name == "Preferences Panel") panel = t;
+            Button open = MakeButton(panel, "Keybinds", 290f, 14f, 150f, 44f, udon, "_Keybinds");
+
+            Vector2 size = ((RectTransform)panel).rect.size;
+            Image window = MakeImage(panel, "Keybinds Panel", 0f, 0f, size.x, size.y, new Color(0.14f, 0.15f, 0.17f, 1f)); // Blocks clicks behind it.
+            MakeText(window.transform, "Title", "Keybinds", 30f, 14f, 400f, 44f, 30f);
+            MakeButton(window.transform, "Back", 600f, 14f, 130f, 44f, udon, "_KeybindsBack");
+            TextMeshProUGUI hint = MakeText(window.transform, "Hint", TV_Keybinds._HINT, 30f, 62f, 700f, 34f, 20f);
+            OneLine(hint);
+            hint.color = new Color(1f, 1f, 1f, 0.7f);
+            RectTransform list = MakeList(window.transform, "Keybinds List", 20f, 102f, 720f, size.y - 122f);
+            var texts = new List<TextMeshProUGUI>();
+            for (int i = 0; i < _keyActions.Length; i++)
+            {
+                GameObject row = Make(_keyActions[i], list, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+                row.GetComponent<LayoutElement>().preferredHeight = _ROW_HEIGHT;
+                row.GetComponent<Image>().color = new Color(0.16f, 0.18f, 0.2f, 1f);
+                MakeText(row.transform, "Label", _keyActions[i], 16f, 3f, 330f, 40f, 24f);
+                Button key = MakeButton(row.transform, "Key", 350f, 4f, 220f, 38f, udon, "_Bind" + i);
+                TextMeshProUGUI text = key.GetComponentInChildren<TextMeshProUGUI>();
+                OneLine(text);
+                texts.Add(text);
+                MakeButton(row.transform, "Unbind", 576f, 4f, 90f, 38f, udon, "_Unbind" + i);
+            }
+            GameObject reset = Row(list, "Reset Keys", new Color(0.35f, 0.16f, 0.15f, 1f), udon, "_ResetKeys");
+            MakeIcon(reset.transform, 10f, 5f, 36f, TV_UIIcons._RESTART);
+            TextMeshProUGUI resetText = MakeText(reset.transform, "Label", TV_Keybinds._RESET_LABEL, 54f, 3f, 600f, 40f, 24f);
+            window.gameObject.SetActive(false);
+
+            TV_RecordingPanel recording = canvas.GetComponentInChildren<TV_RecordingPanel>(true);
+            Set(keybinds, ("controls", controls), ("player", player), ("preferences", preferences), ("panel", recording), ("tablet", root.GetComponentInChildren<TV_Tablet>(true)),
+                ("savedRecordings", saved), ("urlLoader", loader), ("feedback", canvas.GetComponent<TV_UIFeedback>()), ("openButton", open.gameObject), ("window", window.gameObject),
+                ("hintText", hint), ("resetText", resetText));
+            SetArray(keybinds, "keyTexts", texts);
+            SetKeys(keybinds);
+            Set(preferences, ("keybinds", keybinds));
+            foreach (Transform t in panel.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = canvas.layer;
+            AddFeedback(canvas);
+            AddIcons(canvas);
+            AddDimming(canvas);
+            AddHighlight(canvas);
+            return keybinds;
+        }
+
+        /// <summary>Every key of a keyboard and the mouse's side buttons. Not Escape, which cancels, nor the buttons the UI is clicked with.</summary>
+        private static void SetKeys(TV_Keybinds keybinds)
+        {
+            var keys = new List<KeyCode>();
+            foreach (KeyCode key in System.Enum.GetValues(typeof(KeyCode)))
+            {
+                if (key == KeyCode.None || key == KeyCode.Escape || key == KeyCode.Mouse0 || key == KeyCode.Mouse1 || key.ToString().Contains("Joystick") || keys.Contains(key)) continue;
+                keys.Add(key);
+            }
+            var serialized = new SerializedObject(keybinds);
+            SerializedProperty codes = serialized.FindProperty("keys");
+            SerializedProperty names = serialized.FindProperty("keyNames");
+            codes.arraySize = names.arraySize = keys.Count;
+            for (int i = 0; i < keys.Count; i++)
+            {
+                codes.GetArrayElementAtIndex(i).intValue = (int)keys[i];
+                names.GetArrayElementAtIndex(i).stringValue = KeyName(keys[i]);
+            }
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            UdonSharpEditorUtility.CopyProxyToUdon(keybinds);
+        }
+
+        private static string KeyName(KeyCode key)
+        {
+            string name = key.ToString();
+            if (name.StartsWith("Alpha")) return name.Substring(5);
+            if (name.StartsWith("Keypad")) return "Numpad " + name.Substring(6);
+            if (name.StartsWith("Mouse")) return "Mouse " + (int.Parse(name.Substring(5)) + 1);
+            switch (key)
+            {
+                case KeyCode.Return: return "Enter";
+                case KeyCode.BackQuote: return "`";
+                case KeyCode.Minus: return "-";
+                case KeyCode.Equals: return "=";
+                case KeyCode.LeftBracket: return "[";
+                case KeyCode.RightBracket: return "]";
+                case KeyCode.Backslash: return "\\";
+                case KeyCode.Semicolon: return ";";
+                case KeyCode.Quote: return "'";
+                case KeyCode.Comma: return ",";
+                case KeyCode.Period: return ".";
+                case KeyCode.Slash: return "/";
+            }
+            return System.Text.RegularExpressions.Regex.Replace(name, "(?<=[a-z])(?=[A-Z])", " ");
         }
 
         private const float _LIT = 1.9f; // Times as bright, that a button is when it's pointed at.
@@ -521,7 +674,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
         {
             HeadingRow(list, "Table");
             Set(preferences, ("radiusText", StepRow(list, "View Radius", Udon(preferences), "_RadiusSmaller", "_RadiusBigger")));
+            BuildTabletSize(list, preferences);
         }
+
+        public static void BuildTabletSize(RectTransform list, TV_Preferences preferences) =>
+            Set(preferences, ("sizeText", StepRow(list, "Tablet Size", Udon(preferences), "_TabletSmaller", "_TabletBigger")));
 
         /// <summary>The last row, a button that asks before it resets.</summary>
         public static void BuildReset(RectTransform list, TV_Preferences preferences)
@@ -615,6 +772,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 case "_ModalCancel":
                 case "_CancelRecord":
                 case "_CreditsBack":
+                case "_KeybindsBack":
                     return "_Back";
                 case "_Open":
                 case "_SaveAs":
@@ -624,6 +782,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 case "_FuelMenu":
                 case "_IconsMenu":
                 case "_Credits":
+                case "_Keybinds":
                 case "_SortMenu":
                     return "_Open";
                 case "_Record":
@@ -632,6 +791,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 case "_Stop":
                     return "_Off";
             }
+            if (eventName.StartsWith("_Bind") || eventName.StartsWith("_Unbind")) return null; // TV_Keybinds makes theirs.
             return isPreference && !eventName.StartsWith("_Level") && !eventName.StartsWith("_Icons") && eventName != "_Reset" ? null : "_Click";
         }
 
@@ -726,7 +886,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
                     case "_SaveAsCancel":
                     case "_ModalCancel": IconBeside(button, TV_UIIcons._CLOSE); break;
                     case "_Credits": IconBeside(button, TV_UIIcons._CREDITS); break;
-                    case "_CreditsBack": IconBeside(button, TV_UIIcons._LEFT); break;
+                    case "_CreditsBack":
+                    case "_KeybindsBack": IconBeside(button, TV_UIIcons._LEFT); break;
                     case "_ModalConfirm": IconBeside(button, TV_UIIcons._CONFIRM, widest: "Replace"); break;
                     default:
                         Transform arrow = button.transform.Find("Box/Arrow");

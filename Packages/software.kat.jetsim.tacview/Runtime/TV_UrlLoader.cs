@@ -130,6 +130,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _spin = VRCTween.DelayedCall(this, nameof(_Spin), _SPIN_INTERVAL);
         }
 
+        /// <remarks>Called by TV_Keybinds.</remarks>
+        internal bool _IsTyping() => urlField && urlField.isFocused;
+
         private void SetStatus(string status)
         {
             _status = status;

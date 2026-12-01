@@ -773,6 +773,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return EncodeTable(_ACTION_SAVE);
         }
 
+        /// <remarks>Called by TV_Keybinds.</remarks>
+        internal bool _IsTyping() => nameField && nameField.isFocused;
+
         /// <summary>Whether a recording is being got ready to save.</summary>
         /// <remarks>Called by TV_RecordingPanel.</remarks>
         internal bool _IsSaving() => _encodingAction != _ACTION_NONE;
