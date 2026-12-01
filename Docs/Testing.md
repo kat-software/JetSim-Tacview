@@ -20,7 +20,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 
 ## Saved recordings
 
-9. A clicks **Save As…**, types a name with the VRChat keyboard, and saves. On B, **Player >** shows A's recordings, with the new one under that name and naming A as the recorder. Time how long it takes to appear for B. Selecting it lists the pilots who flew in it.
+9. A stops a recording and, without a preview, clicks **Save As…**, which says it's the new recording. With a shared recording on the table, a button in the window switches to that. A types a name with the VRChat keyboard, and saves. On B, **Player >** shows A's recordings, with the new one under that name and naming A as the recorder. Time how long it takes to appear for B. Selecting it lists the pilots who flew in it.
 10. B selects A's recording, clicks **Load**, then **Copy to Mine**. B's list now has it, and it plays the same.
 11. A leaves and rejoins. A's recordings are still there. B saw A's list go when A left.
 12. A saves until the budget is full. The next save says it's too big, with the most room left, and nothing is lost.

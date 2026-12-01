@@ -132,7 +132,7 @@ The rest has nothing to do with the declutter level:
 A `TV_SavedRecordings` keeps a named list of each player's saved recordings, so they keep them between sessions. Saving works like an image editor's. Point its **Controls** at the table's `TV_PlaybackControls`, and the controls' **Saved Recordings** back at it. It needs a `TV_CompactReader` on the same object. The `Tacview Table` prefab has it set up.
 
 * **Save** writes what's on the table over your recording it was loaded from, such as a trimmed version of it. For anything else, it's Save As.
-* **Save As** asks for a name, up to 32 characters, and saves what's on the table: the preview, trimmed, or the recording shared with everyone. If you already have a recording with that name, it asks before replacing it. Recordings are saved in the compact format, about 27 KB per 10 minutes of 4 jets.
+* **Save As** asks for a name, up to 32 characters, and saves what's in the preview, trimmed. Without a preview, it's your new recording, whole, as soon as you've stopped it, or else the recording shared with everyone. The window says which, and has a button for the other. If you already have a recording with that name, it asks before replacing it. Recordings are saved in the compact format, about 27 KB per 10 minutes of 4 jets.
 * **Load** opens the selected recording, yours or another player's, in the preview, where it can be trimmed, played for everyone, exported, or saved again.
 * **Delete** removes your selected recording. It asks first.
 * **Copy to Mine** adds another player's selected recording to your list, byte for byte, still naming who recorded it, with a number after its name if you have one called that. It works while they're in the instance.
