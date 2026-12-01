@@ -67,7 +67,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TextMeshProUGUI sortText;
         [Tooltip("Which way. Point its button's On Click at _SortReverse.")]
         [SerializeField] private TextMeshProUGUI directionText;
-        [Tooltip("What to sort by. Point its buttons at _SortByDate, _SortByName, _SortBySize and _SortByAuthor, and what's around it at _SortMenuClose.")]
+        [Tooltip("What to sort by. Point its buttons at _SortByDate, _SortByName, _SortBySize, _SortByAuthor, _SortByDuration and _SortBySaved, and what's around it at _SortMenuClose.")]
         [SerializeField] private GameObject sortMenu;
         [Tooltip("The check mark of each, in that order.")]
         [SerializeField] private GameObject[] sortChecks = new GameObject[0];
@@ -179,6 +179,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _SORT_NAME = 1;
         private const int _SORT_SIZE = 2;
         private const int _SORT_AUTHOR = 3;
+        private const int _SORT_DURATION = 4;
+        private const int _SORT_LAST_SAVED = 5;
         private int _sort = _SORT_DATE;
         private bool _ascending;
         private int[] _order = new int[0]; // The entry each row shows.
@@ -417,20 +419,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return list;
         }
 
-        /// <summary>A list with one entry swapped for another, or taken out when the other is empty. An empty list is an empty array.</summary>
-        private static byte[] Swap(byte[] data, int ordinal, byte[] entry)
+        /// <summary>A list with one entry taken out. An empty list is an empty array.</summary>
+        private static byte[] Without(byte[] data, int ordinal)
         {
             int at = EntryAt(data, ordinal);
             if (at < 0) return data;
             int after = at + EntrySize(data, at);
             int end = ListEnd(data);
-            int length = end - (after - at) + entry.Length;
-            if (entry.Length == 0 && length == _HEADER) return new byte[0];
+            int length = end - (after - at);
+            if (length == _HEADER) return new byte[0];
 
             var list = new byte[length];
             Array.Copy(data, list, at);
-            Array.Copy(entry, 0, list, at, entry.Length);
-            Array.Copy(data, after, list, at + entry.Length, end - after);
+            Array.Copy(data, after, list, at, end - after);
             return list;
         }
 
@@ -639,24 +640,25 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return IsNewer(list) ? 0 : Mathf.Max(0, BudgetBytes_Internal() - LengthWith(list, 1 + _MAX_NAME + 4));
         }
 
-        /// <summary>Writes a recording over one of the local player's, keeping its place in the list.</summary>
+        /// <summary>Writes a recording over one of the local player's, which is then the last one saved.</summary>
         private bool Overwrite(int ordinal, string name, byte[] data)
         {
-            if (ordinal < 0 || data == null || data.Length == 0) return false;
+            if (data == null || data.Length == 0) return false;
             byte[] list = StoreData(_localPlayer);
-            if (EntryAt(list, ordinal) < 0)
+            if (ordinal < 0 || EntryAt(list, ordinal) < 0)
             {
                 SetStatus("The recording to save over is gone.");
                 return false;
             }
-            byte[] replaced = Swap(list, ordinal, Entry(name, data));
+            byte[] replaced = Append(Without(list, ordinal), Entry(name, data));
             if (replaced.Length > BudgetBytes_Internal())
             {
                 SetStatus("Too big to save over it: " + Kilobytes(data.Length) + ". Trim it shorter.");
                 return false;
             }
             if (!WriteStore(replaced)) return false;
-            _loadedOrdinal = ordinal;
+            TakenOut(ordinal);
+            _loadedOrdinal = CountEntries(replaced) - 1;
             _loadedName = CleanName(name);
             _listOwnerId = -2;
             RefreshList();
@@ -671,17 +673,25 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (index < 0 || index >= _entryCount) return false;
             int ordinal = _entryOrdinals[index];
             string name = _entryNames[index];
-            if (!WriteStore(Swap(StoreData(_localPlayer), ordinal, new byte[0]))) return false;
+            if (!WriteStore(Without(StoreData(_localPlayer), ordinal))) return false;
 
-            // Later ones moved up one.
-            if (_loadedOrdinal == ordinal) _loadedOrdinal = -1;
-            else if (_loadedOrdinal > ordinal) _loadedOrdinal--;
+            TakenOut(ordinal);
             _selected = -1;
             _listOwnerId = -2;
             RefreshList();
             SetStatus("Deleted \"" + name + "\".");
             return true;
         }
+
+        /// <summary>Keeps the places of the recordings being loaded and saved over right once one's gone, as later ones move up.</summary>
+        private void TakenOut(int ordinal)
+        {
+            _loadedOrdinal = PlaceWithout(_loadedOrdinal, ordinal);
+            if (_loadingOwn) _loadingOrdinal = PlaceWithout(_loadingOrdinal, ordinal);
+            _targetOrdinal = PlaceWithout(_targetOrdinal, ordinal);
+        }
+
+        private static int PlaceWithout(int place, int ordinal) => place == ordinal ? -1 : place > ordinal ? place - 1 : place;
 
         /// <summary>Copies a player's recording to the local player's list, byte for byte, with its name made unique.</summary>
         private bool Copy_Internal(VRCPlayerApi from, int index)
@@ -788,6 +798,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _SortBySize() => SortBy(_SORT_SIZE);
         /// <remarks>Public due to UI events. Don't call this.</remarks>
         public void _SortByAuthor() => SortBy(_SORT_AUTHOR);
+        /// <remarks>Public due to UI events. Don't call this.</remarks>
+        public void _SortByDuration() => SortBy(_SORT_DURATION);
+        /// <remarks>Public due to UI events. Don't call this.</remarks>
+        public void _SortBySaved() => SortBy(_SORT_LAST_SAVED);
         /// <remarks>Public due to UI events. Don't call this.</remarks>
         public void _SortReverse() => SetSort(_sort, !_ascending);
 
@@ -1058,7 +1072,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private int Comparison(int a, int b)
         {
-            if (_sort == _SORT_DATE || _sort == _SORT_AUTHOR)
+            if (_sort == _SORT_DATE || _sort == _SORT_AUTHOR || _sort == _SORT_DURATION)
             {
                 bool knownA = _entryTicks[a] > 0L;
                 bool knownB = _entryTicks[b] > 0L;
@@ -1068,6 +1082,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_sort == _SORT_NAME) comparison = string.Compare(_entryNames[a], _entryNames[b], StringComparison.CurrentCultureIgnoreCase);
             else if (_sort == _SORT_AUTHOR) comparison = string.Compare(_entryRecordedBy[a], _entryRecordedBy[b], StringComparison.CurrentCultureIgnoreCase);
             else if (_sort == _SORT_SIZE) comparison = _entryLengths[a] - _entryLengths[b];
+            else if (_sort == _SORT_DURATION) comparison = _entrySeconds[a] < _entrySeconds[b] ? -1 : _entrySeconds[a] > _entrySeconds[b] ? 1 : 0;
+            else if (_sort == _SORT_LAST_SAVED) comparison = _entryOrdinals[a] - _entryOrdinals[b];
             else comparison = _entryTicks[a] < _entryTicks[b] ? -1 : _entryTicks[a] > _entryTicks[b] ? 1 : 0;
             return _ascending ? comparison : -comparison;
         }
@@ -1076,7 +1092,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (sortMenu) sortMenu.SetActive(false);
             if (sort == _sort) return;
-            SetSort(sort, sort == _SORT_NAME || sort == _SORT_AUTHOR); // Newest and largest first, but A to Z.
+            SetSort(sort, sort == _SORT_NAME || sort == _SORT_AUTHOR); // Newest, largest, longest and latest first, but A to Z.
         }
 
         private void SetSort(int sort, bool ascending)
@@ -1091,7 +1107,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void LoadSort()
         {
             if (!PlayerData.TryGetInt(_localPlayer, _SORT_KEY, out int saved)) return;
-            if ((saved & _SORT_SAVED) == 0 || (saved & _SORT_MASK) > _SORT_AUTHOR) return;
+            if ((saved & _SORT_SAVED) == 0 || (saved & _SORT_MASK) > _SORT_LAST_SAVED) return;
             _sort = saved & _SORT_MASK;
             _ascending = (saved & _SORT_ASCENDING) != 0;
             ShowSort();
@@ -1099,11 +1115,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void ShowSort()
         {
-            if (sortText) sortText.text = _sort == _SORT_NAME ? "Name" : _sort == _SORT_SIZE ? "Size" : _sort == _SORT_AUTHOR ? "Author" : "Date";
+            if (sortText)
+            {
+                sortText.text = _sort == _SORT_NAME ? "Name" : _sort == _SORT_SIZE ? "Size" : _sort == _SORT_AUTHOR ? "Author"
+                    : _sort == _SORT_DURATION ? "Duration" : _sort == _SORT_LAST_SAVED ? "Saved" : "Date";
+            }
             if (directionText)
             {
                 directionText.text = _sort == _SORT_DATE ? (_ascending ? "Oldest" : "Newest")
                     : _sort == _SORT_SIZE ? (_ascending ? "Smallest" : "Largest")
+                    : _sort == _SORT_DURATION ? (_ascending ? "Shortest" : "Longest")
+                    : _sort == _SORT_LAST_SAVED ? (_ascending ? "Earliest" : "Latest")
                     : _ascending ? "A to Z" : "Z to A";
             }
             int count = sortChecks.Length;

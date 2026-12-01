@@ -914,7 +914,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             UdonBehaviour saving = Udon(saved);
             Button sort = MakeButton(parent, "Sort", 1200f, 64f, 136f, 44f, saving, "_SortMenu");
             Button direction = MakeButton(parent, "Sort Direction", 1344f, 64f, 136f, 44f, saving, "_SortReverse");
-            IconBeside(sort, TV_UIIcons._DOWN, "Date", right: true, widest: "Author");
+            IconBeside(sort, TV_UIIcons._DOWN, "Date", right: true, widest: "Duration");
             IconBeside(direction, TV_UIIcons._HEIGHT, "Newest", widest: "Smallest");
 
             GameObject menu = Make("Sort Menu", parent, typeof(RectTransform));
@@ -922,9 +922,9 @@ namespace KatSoftware.JetSim.Tacview.Editor
             MakeOutside(menu.transform, width, height, saving, "_SortMenuClose");
             Color clear = new Color(0f, 0f, 0f, 0.01f); // A menu doesn't need the rest darkened.
             menu.transform.Find("Outside").GetComponent<Image>().color = clear;
-            Image panel = MakeImage(menu.transform, "Sort Panel", 1196f, 112f, 288f, 4f * 48f + 8f, new Color(0.2f, 0.22f, 0.25f, 1f));
-            string[] names = { "Date Recorded", "Name", "Size", "Author" };
-            string[] events = { "_SortByDate", "_SortByName", "_SortBySize", "_SortByAuthor" };
+            Image panel = MakeImage(menu.transform, "Sort Panel", 1196f, 112f, 288f, 6f * 48f + 8f, new Color(0.2f, 0.22f, 0.25f, 1f));
+            string[] names = { "Date Recorded", "Name", "Size", "Author", "Duration", "Last Saved" };
+            string[] events = { "_SortByDate", "_SortByName", "_SortBySize", "_SortByAuthor", "_SortByDuration", "_SortBySaved" };
             var checks = new List<GameObject>();
             for (int i = 0; i < names.Length; i++)
             {
