@@ -18,9 +18,7 @@ This system allows players to record and export Tacview `.acmi` files from VRCha
 
 ## Dependencies
 
-* Cyan Player Object Pool [VCC](https://cyanlaser.github.io/CyanPlayerObjectPool/), [GitHub](https://github.com/CyanLaser/CyanPlayerObjectPool)
 * VRRefAssist [VCC](https://livedimensions.github.io/VRRefAssist/), [GitHub](https://github.com/LiveDimensions/VRRefAssist).
-* JetSim - Common [VCC](https://kitkat4191.github.io/JetSim-VCC-Listing/), [GitHub](https://github.com/kat-software/JetSim-Common).
 * TextMesh Pro's essentials in the project, for the labels and the UI: `Window > TextMeshPro > Import TMP Essential Resources`.
 
 ---
@@ -44,7 +42,7 @@ The VCC *should* install the dependencies for you as long as all the listings we
 * On the top bar in Unity click `Window > Package Manager`
 * Click the `[+]` in the top left of the `Package Manager` window
 * Select `Add package from git URL...` in the dropdown menu
-* Paste this link: `https://github.com/kat-software/JetSim-Tacview.git`
+* Paste this link: `https://github.com/kat-software/JetSim-Tacview.git?path=/Packages/software.kat.jetsim.tacview`
 * Click `Add` on the right side of the link input field
 
 ### Option 3: `.unitypackage`
