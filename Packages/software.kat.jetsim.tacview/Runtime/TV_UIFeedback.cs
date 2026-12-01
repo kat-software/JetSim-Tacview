@@ -81,8 +81,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _count;
         private int _next;
         private bool _listed;
+        [SerializeField, HideInInspector] private float defaultSounds = 1f; // Set on build, as the table's preferences have them.
+        [SerializeField, HideInInspector] private float defaultHaptics = 1f;
         private float _sounds = 1f;
         private float _haptics = 1f;
+        private bool _set;
         private bool _leftIsActive; // The hand that last used its trigger or grip, which has the main laser.
         private VRCTweenHandle _check;
 
@@ -244,6 +247,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void Load(VRCPlayerApi player)
         {
+            if (!_set) _SetStrengths(defaultSounds, defaultHaptics);
             if (!Utilities.IsValid(player)) return;
             if (PlayerData.TryGetInt(player, TV_Preferences._DISPLAY_KEY, out int display))
                 _SetStrengths(TV_Utils.FeedbackStrength(display, TV_Preferences._SOUNDS_SHIFT), TV_Utils.FeedbackStrength(display, TV_Preferences._HAPTICS_SHIFT));
@@ -253,6 +257,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by the table's TV_Preferences, before they're saved. Other UIs hear about them once they are.</remarks>
         internal void _SetStrengths(float sounds, float haptics)
         {
+            _set = true;
             _sounds = sounds;
             _haptics = haptics;
         }

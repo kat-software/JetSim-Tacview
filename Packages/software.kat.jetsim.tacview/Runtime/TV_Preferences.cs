@@ -69,8 +69,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _USUAL_OPACITY = 3;
         private const int _USUAL_FEEDBACK = 5; // 100%.
         private const int _MOST_FEEDBACK = 9; // 200%. 1 is off.
-        private const int _DISPLAY_DEFAULT = _OUTLINED | 6 << _TEXT_SHIFT | 4 << _SCALE_SHIFT | 3 << _THICKNESS_SHIFT | _USUAL_OPACITY << _OPACITY_SHIFT
-            | _USUAL_FEEDBACK << _SOUNDS_SHIFT | _USUAL_FEEDBACK << _HAPTICS_SHIFT;
         private readonly float[] _textSizes = { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f };
         private readonly float[] _scales = { 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f, 5f, 7.5f, 10f };
         private readonly float[] _thicknesses = { 0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 4f, 5f, 6f, 8f };
@@ -81,6 +79,25 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region PRIVATE FIELDS
 
         [SerializeField] private TV_Player player;
+
+        [Header("World Defaults")]
+        [Tooltip("What players have until they change it, and what Reset goes back to.")]
+        [SerializeField] private TV_DeclutterLevel defaultLevel = TV_DeclutterLevel.Default;
+        [Tooltip("In percent: 50, 75, 100, 125, 150, 175, 200, 250, 300 or 400. Another value is the nearest of those, as with the ones below.")]
+        [SerializeField] private float defaultTextSize = 200f;
+        [Tooltip("Off, 0, or 10 to 100 percent.")]
+        [SerializeField] private float defaultTrailOpacity = 20f;
+        [Tooltip("In percent: 50, 75, 100, 150, 200, 300, 400, 500, 750 or 1000.")]
+        [SerializeField] private float defaultScale = 200f;
+        [SerializeField] private bool defaultEnlarge;
+        [SerializeField] private bool defaultOutline = true;
+        [Tooltip("In pixels: 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8.")]
+        [SerializeField] private float defaultOutlineThickness = 2f;
+        [SerializeField] private TV_IconPack defaultIcons;
+        [Tooltip("In percent, 0 to 200 in steps of 25.")]
+        [SerializeField] private float defaultSounds = 100f;
+        [Tooltip("In percent, 0 to 200 in steps of 25.")]
+        [SerializeField] private float defaultHaptics = 100f;
 
         [Header("Window")]
         [SerializeField] private GameObject window;
@@ -118,6 +135,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private string[] iconNames = new string[0];
         [SerializeField] private TextMeshProUGUI soundsText;
         [SerializeField] private TextMeshProUGUI hapticsText;
+        [Tooltip("What the reset button says. It asks before it resets.")]
+        [SerializeField] private TextMeshProUGUI resetText;
 
         [Tooltip("The table's, which hears about changes straight away. Other ones hear once they're saved.")]
         [SerializeField] private TV_UIFeedback feedback;
@@ -130,16 +149,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _VERSION_SHIFT = 28;
         private const int _VERSION = 1;
         private const int _LEVEL_SHIFT = 24;
+        public const string _RESET_LABEL = "Reset to the World's Defaults";
+        private const float _RESET_WAIT = 4f; // For the second click.
         private const float _SAVE_DELAY = 1f; // After the last change, so a few quick ones are one save.
 
         private VRCPlayerApi _localPlayer;
         private bool _restored; // Writing before that does nothing, and would lose what was saved.
-        private int _settings = _DEFAULT;
-        private int _level = _LEVEL_DEFAULT;
-        private int _display = _DISPLAY_DEFAULT;
+        private int _settings;
+        private int _level;
+        private int _display;
         private int _icons;
         private bool _unsaved;
         private VRCTweenHandle _save;
+        private bool _resetting; // Asking.
+        private VRCTweenHandle _reset;
 
         #endregion // PRIVATE FIELDS
 
@@ -153,9 +176,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (window) window.SetActive(false);
             if (credits) credits.SetActive(false);
             SetMenus(false, false, false, false, false);
-            Apply();
-            ApplyDisplay();
-            ApplyIcons();
+            SetDefaults();
+            if (_restored) Load(_localPlayer);
         }
 
         #endregion // UNITY
@@ -238,6 +260,35 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #endregion // SAVING
 
         #region CHANGING
+
+        /// <summary>What the world has, for a player who hasn't changed anything.</summary>
+        private void SetDefaults()
+        {
+            _level = (int)defaultLevel;
+            _settings = Profile(_level);
+            _display = (defaultOutline ? _OUTLINED : 0) | (defaultEnlarge ? _ENLARGED : 0)
+                | Nearest(_textSizes, 0, defaultTextSize / 100f) << _TEXT_SHIFT
+                | Nearest(_scales, 0, defaultScale / 100f) << _SCALE_SHIFT
+                | Nearest(_thicknesses, 0, defaultOutlineThickness) << _THICKNESS_SHIFT
+                | Nearest(_opacities, 1, defaultTrailOpacity / 100f) << _OPACITY_SHIFT
+                | FeedbackStep(defaultSounds) << _SOUNDS_SHIFT
+                | FeedbackStep(defaultHaptics) << _HAPTICS_SHIFT;
+            _icons = (int)defaultIcons;
+            Apply();
+            ApplyDisplay();
+            ApplyIcons();
+        }
+
+        private static int Nearest(float[] values, int lowest, float value)
+        {
+            int nearest = lowest;
+            int count = values.Length;
+            for (int i = lowest + 1; i < count; i++)
+                if (Mathf.Abs(values[i] - value) < Mathf.Abs(values[nearest] - value)) nearest = i;
+            return nearest;
+        }
+
+        private static int FeedbackStep(float percent) => Mathf.Clamp(Mathf.RoundToInt(percent / 25f) + 1, 1, _MOST_FEEDBACK);
 
         private static int Profile(int level) => level == _LEVEL_NONE ? 0 : level == _LEVEL_NAMES ? _PILOT : _DEFAULT;
 
@@ -381,9 +432,35 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _Close()
         {
             SetMenus(false, false, false, false, false);
+            _StopResetting();
             if (credits) credits.SetActive(false);
             if (window) window.SetActive(false);
             _SaveNow();
+        }
+
+        /// <summary>The first click asks, and the second one within a few seconds resets.</summary>
+        public void _Reset()
+        {
+            SetMenus(false, false, false, false, false);
+            if (!_resetting)
+            {
+                _resetting = true;
+                if (resetText) resetText.text = "Click again to reset everything here";
+                _reset.Kill();
+                _reset = VRCTween.DelayedCall(this, nameof(_StopResetting), _RESET_WAIT);
+                return;
+            }
+            _StopResetting();
+            SetDefaults();
+            SaveSoon();
+        }
+
+        /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
+        public void _StopResetting()
+        {
+            _reset.Kill();
+            _resetting = false;
+            if (resetText) resetText.text = _RESET_LABEL;
         }
 
         public void _Credits()

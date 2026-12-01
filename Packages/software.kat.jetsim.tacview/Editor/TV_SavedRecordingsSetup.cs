@@ -85,6 +85,29 @@ namespace KatSoftware.JetSim.Tacview.Editor
             }
         }
 
+        /// <summary>UIs without preferences of their own, such as the runway panel's, start as the table's.</summary>
+        [RunOnBuild(1006)]
+        public static void SetUpInterfaceDefaults()
+        {
+            TV_Preferences preferences = Object.FindObjectsOfType<TV_Preferences>(true).FirstOrDefault();
+            if (!preferences) return;
+            var from = new SerializedObject(preferences);
+            float Strength(string name) => Mathf.Clamp(Mathf.Round(from.FindProperty(name).floatValue / 25f) * 0.25f, 0f, 2f);
+            foreach (TV_UIFeedback feedback in Object.FindObjectsOfType<TV_UIFeedback>(true))
+            {
+                var serialized = new SerializedObject(feedback);
+                serialized.FindProperty("defaultSounds").floatValue = Strength("defaultSounds");
+                serialized.FindProperty("defaultHaptics").floatValue = Strength("defaultHaptics");
+                if (serialized.ApplyModifiedProperties()) UdonSharpEditorUtility.CopyProxyToUdon(feedback);
+            }
+            foreach (TV_UIIcons icons in Object.FindObjectsOfType<TV_UIIcons>(true))
+            {
+                var serialized = new SerializedObject(icons);
+                serialized.FindProperty("defaultPack").intValue = from.FindProperty("defaultIcons").enumValueIndex;
+                if (serialized.ApplyModifiedProperties()) UdonSharpEditorUtility.CopyProxyToUdon(icons);
+            }
+        }
+
         /// <summary>A store persists only in a player object, with persistence turned on for its own object.</summary>
         private static void CheckStore(TV_RecordingStore store)
         {

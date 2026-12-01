@@ -127,6 +127,8 @@ The rest has nothing to do with the declutter level:
 * **UI Sounds:** how loud the buttons' sounds are, from off to 200%.
 * **Haptics Strength:** how strong the pulse is when a VR hand points at a button, from off to 200%.
 
+**Reset to the World's Defaults**, at the end, puts everything back to what the world has, after asking. Set what that is in **World Defaults** on the table's `TV_Preferences`. It's also what players have until they change something. With several tables, give them the same.
+
 A UI of your own gets sounds and haptics from a `TV_UIFeedback` on its canvas. It needs buttons with a Color Tint transition. A click's sound is another entry in the button's **On Click**, such as `_Click` or `_Back`. Its icons are RawImages listed in a `TV_UIIcons` on the canvas.
 
 **Credits** in the preferences says who made what's in the package. Please keep it, or put the same credits somewhere else in the world.

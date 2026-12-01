@@ -20,6 +20,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         GuidedGroundAttack
     }
 
+    /// <summary>What the labels and lines show. Custom is what a player has after changing one thing.</summary>
+    public enum TV_DeclutterLevel
+    {
+        NoLabels,
+        NamesOnly,
+        Default
+    }
+
+    /// <summary>Which pack a UI's icons are from.</summary>
+    public enum TV_IconPack
+    {
+        Lucide,
+        Tabler,
+        Phosphor,
+        Material,
+        FontAwesome
+    }
+
     public static class ObjectColorExtensions
     {
         public static string UdonEnumToString(this ObjectColor color)

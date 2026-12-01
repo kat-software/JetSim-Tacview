@@ -62,7 +62,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("The packs, in the preferences' order.")]
         [SerializeField] private Texture[] packs = new Texture[0];
 
+        [SerializeField, HideInInspector] private int defaultPack; // Set on build, as the table's preferences have it.
         private int _pack;
+        private bool _set;
 
         #endregion // PRIVATE FIELDS
 
@@ -92,6 +94,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void Load(VRCPlayerApi player)
         {
+            if (!_set) _SetPack(defaultPack);
             if (!Utilities.IsValid(player)) return;
             if (PlayerData.TryGetInt(player, TV_Preferences._ICONS_KEY, out int saved)) _SetPack(saved);
         }
@@ -99,6 +102,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by the table's TV_Preferences, before it's saved. Other UIs hear about it once it is.</remarks>
         internal void _SetPack(int pack)
         {
+            _set = true;
             if (pack == _pack || pack < 0 || pack >= packs.Length) return;
             _pack = pack;
             Texture texture = packs[pack];

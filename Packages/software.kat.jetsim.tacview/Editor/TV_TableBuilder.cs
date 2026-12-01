@@ -367,6 +367,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI sounds = StepRow(list, "UI Sounds", udon, "_SoundsQuieter", "_SoundsLouder");
             TextMeshProUGUI haptics = StepRow(list, "Haptics Strength", udon, "_HapticsWeaker", "_HapticsStronger");
 
+            BuildReset(list, preferences);
             BuildCredits(panel.transform, preferences);
             Set(preferences, ("soundsText", sounds), ("hapticsText", haptics), ("iconsText", iconPack));
             SetArray(preferences, "iconOptions", iconRows);
@@ -386,6 +387,15 @@ namespace KatSoftware.JetSim.Tacview.Editor
             foreach (GameObject option in energies) option.SetActive(false);
             foreach (GameObject option in fuels) option.SetActive(false);
             window.SetActive(false);
+        }
+
+        /// <summary>The last row, a button that asks before it resets.</summary>
+        public static void BuildReset(RectTransform list, TV_Preferences preferences)
+        {
+            GameObject go = Row(list, "Reset", new Color(0.35f, 0.16f, 0.15f, 1f), Udon(preferences), "_Reset");
+            MakeIcon(go.transform, 10f, 5f, 36f, TV_UIIcons._RESTART);
+            TextMeshProUGUI label = MakeText(go.transform, "Label", TV_Preferences._RESET_LABEL, 54f, 3f, 600f, 40f, 24f);
+            Set(preferences, ("resetText", label));
         }
 
         private static readonly (string heading, string text)[] _credits =
@@ -486,7 +496,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 case "_Stop":
                     return "_Off";
             }
-            return isPreference && !eventName.StartsWith("_Level") && !eventName.StartsWith("_Icons") ? null : "_Click";
+            return isPreference && !eventName.StartsWith("_Level") && !eventName.StartsWith("_Icons") && eventName != "_Reset" ? null : "_Click";
         }
 
         private static AudioClip Sound(string name) => AssetDatabase.LoadAssetAtPath<AudioClip>(_SOUNDS + name + ".wav");
