@@ -728,7 +728,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             int tokenTotal = 2 // JSTV 2
                 + 11 // REF
-                + 2 + _vehicleCount * 10 // OBJ
+                + 2 + _vehicleCount * 13 // OBJ
                 + 2 + _frameCount * (1 + _vehicleCount * 10) // FRAMES
                 + 2 + _changeCount * 4 // CHANGES
                 + 2 + _spawnTotal * 13 // SPAWNS
