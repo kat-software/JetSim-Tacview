@@ -4,6 +4,7 @@ using TMPro;
 using UdonSharp;
 using UnityEngine;
 using UnityEngine.UI;
+using VRC.SDK3.Components;
 using VRC.SDK3.Persistence;
 using VRC.SDKBase;
 using VRRefAssist;
@@ -61,6 +62,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TV_UIFeedback feedback;
         [Tooltip("About the selected recording: its name, who recorded it, when, how long, its size, and its pilots.")]
         [SerializeField] private TextMeshProUGUI detailsText;
+        [Tooltip("From 0 to 1, shown while the details reader is decoding. Not interactable.")]
+        [SerializeField] private Slider detailsProgress;
 
         [Header("Sorting (optional)")]
         [Tooltip("What the list is sorted by. Point its button's On Click at _SortMenu.")]
@@ -149,6 +152,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private string _status = "";
         private bool _savingOwn; // What's being saved is the local player's own new recording.
         private string _detailsHead = ""; // What the list already knows about the selected recording.
+        private const float _DETAILS_INTERVAL = 0.05f;
+        private VRCTweenHandle _detailsTick;
         private bool _detailsWanted; // The selection changed while the details reader was busy.
 
         // One player's recordings, newest first, read from their store.
@@ -714,6 +719,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _loadingName = _entryNames[index];
             SetStatus("Loading \"" + _loadingName + "\"…");
             reader.StartDecode(_loadingData, this, nameof(_OnLoaded));
+            controls._OnLoadStarted(reader);
             return true;
         }
 
@@ -1150,6 +1156,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// </summary>
         private void ShowDetails()
         {
+            if (detailsProgress) detailsProgress.gameObject.SetActive(_selected >= 0 && detailsReader && detailsReader.IsDecoding);
             if (!detailsText) return;
             if (_selected < 0 || _selected >= _entryCount)
             {
@@ -1167,13 +1174,27 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 detailsText.text = _detailsHead;
                 return;
             }
-            detailsText.text = _detailsHead + "\nPilots: …";
+            detailsText.text = _detailsHead + (detailsProgress ? "" : "\nPilots: …");
             if (detailsReader.IsDecoding)
             {
                 _detailsWanted = true;
                 return;
             }
             detailsReader.StartDecode(EntryData(i), this, nameof(_OnDetailsDecoded));
+            _DetailsTick();
+        }
+
+        /// <summary>Moves the details' progress bar while they're being read.</summary>
+        /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
+        public void _DetailsTick()
+        {
+            if (_detailsTick.IsValid) _detailsTick.Kill();
+            if (!detailsProgress) return;
+            bool reading = _selected >= 0 && detailsReader.IsDecoding;
+            detailsProgress.gameObject.SetActive(reading);
+            if (!reading) return;
+            detailsProgress.SetValueWithoutNotify(_detailsWanted ? 0f : detailsReader.Progress);
+            _detailsTick = VRCTween.DelayedCall(this, nameof(_DetailsTick), _DETAILS_INTERVAL);
         }
 
         /// <remarks>Public due to TV_CompactReader's listener event. Don't call this.</remarks>
@@ -1185,6 +1206,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 ShowDetails();
                 return;
             }
+            if (detailsProgress) detailsProgress.gameObject.SetActive(false);
             if (!detailsText || _selected < 0) return;
             if (!detailsReader.HasRecording)
             {

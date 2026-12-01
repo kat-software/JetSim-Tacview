@@ -143,7 +143,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Vector3 left = velocity + rotation * (new Vector3(side, -1f, 0f).normalized * _DECOY_EJECT_SPEED) - terminal;
                 Vector3 position = start + terminal * since + left * ((1f - slowed) / _DECOY_DRAG);
                 Vector3 place = (position - _worldCentre) * _inverseScale;
-                if (_zoomed && !IsOverTable(place - _shift)) continue;
+                if (!IsOverTable(place - _shift)) continue;
 
                 var emit = new ParticleSystem.EmitParams();
                 emit.position = place;

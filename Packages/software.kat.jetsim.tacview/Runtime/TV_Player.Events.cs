@@ -219,12 +219,29 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private string KillLine(int e)
         {
             int vehicle = _eventVehicles[e];
-            string victim = vehicle >= 0 && vehicle < _vehicleCount ? _callsigns[vehicle] : "?";
+            string victim = vehicle >= 0 && vehicle < _vehicleCount ? Named(vehicle, PilotBefore(vehicle, e)) : "?";
             int other = _eventOthers[e];
             string killerPilot = _eventTexts[e];
-            string killer = other >= 0 && other < _vehicleCount ? _callsigns[other] : "";
-            if (killerPilot != "") killer = killer == "" ? killerPilot : killer + " (" + killerPilot + ")";
+            string killer;
+            if (other >= 0 && other < _vehicleCount) killer = Named(other, killerPilot != "" ? killerPilot : PilotBefore(other, e));
+            else killer = killerPilot != "" ? "<noparse>" + killerPilot + "</noparse>" : "";
             return killer == "" ? victim + " was destroyed" : killer + " shot down " + victim;
+        }
+
+        /// <summary>Who's in a vehicle, and its callsign, in its side's light colour.</summary>
+        private string Named(int vehicle, string pilot)
+        {
+            int side = System.Array.IndexOf(_sideNames, _colorNames[vehicle]);
+            string name = "<noparse>" + (string.IsNullOrEmpty(pilot) ? _callsigns[vehicle] : pilot + " (" + _callsigns[vehicle] + ")") + "</noparse>";
+            return "<color=#" + (side >= 0 ? _topHex[side] : _UNKNOWN_TOP).ToString("X6") + ">" + name + "</color>";
+        }
+
+        /// <summary>Who was in a vehicle at an event.</summary>
+        private string PilotBefore(int vehicle, int e)
+        {
+            for (int i = e - 1; i >= 0; i--)
+                if (_eventVehicles[i] == vehicle && _eventKinds[i] == _EVENT_PILOT && _eventTexts[i] != "") return _eventTexts[i];
+            return _pilots[vehicle];
         }
 
         /// <summary>The first kill after a time, or -1.</summary>

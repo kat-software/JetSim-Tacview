@@ -117,6 +117,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject takeOffMark;
         [Tooltip("Copied for each landing. Optional.")]
         [SerializeField] private GameObject landingMark;
+        [Tooltip("Copied for each missile launch.")]
+        [SerializeField] private GameObject missileMark;
+        [Tooltip("Copied for each bomb release.")]
+        [SerializeField] private GameObject bombMark;
+        [Tooltip("Copied for each time someone starts shooting, after 2 seconds without any.")]
+        [SerializeField] private GameObject gunMark;
 
         [Header("Export and progress")]
         [Tooltip("Exports the preview, or the shared recording, to the log for the converter. Point its On Click at _ExportToLog.")]
@@ -155,9 +161,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _JUMP_MARGIN = 0.05f; // So a jump doesn't land where it already is.
         private GameObject[] _marks = new GameObject[0];
         private int _markCount;
-        private float _marksDuration = -1f; // The recording the marks were made for, by its length and events.
-        private int _marksEvents = -1;
+        private int _marksVersion = -1; // What of the player's the marks were made for.
         private VRCTweenHandle _progressTick;
+        private TV_CompactReader _loading; // Whose recording is being opened in the preview, the last time.
         private VRCTweenHandle _tick;
         private VRCTweenHandle _timelineTween;
         private VRCTweenHandle _permissions;
@@ -198,6 +204,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _syncedLocked = startLocked;
                 RequestSerialization();
             }
+            player._SetMarksListener(this);
             if (!_IsNear()) Sleep();
             UpdateFollowHeightUI();
             ApplyState();
@@ -614,7 +621,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region PROGRESS
 
-        /// <summary>What's in progress here, or an empty string: getting a share ready, sending it, receiving one, loading one, or exporting.</summary>
+        /// <summary>What's in progress here, or an empty string: getting a share ready, sending it, receiving one, loading one, opening another recording, or exporting.</summary>
         private string GetProgressStage()
         {
             if (_sharing) return "Getting it ready to send";
@@ -622,6 +629,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (share.IsSending) return "Sending to everyone";
             if (share.IsReceiving) return "Receiving the shared recording";
             if (share.IsDecoding) return "Loading the shared recording";
+            if (IsLoading()) return "Loading the recording";
             if (recorder_Singleton.IsExporting) return "Exporting to the log";
             return "";
         }
@@ -632,6 +640,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (share.IsSending) return share.SendProgress;
             if (share.IsReceiving) return share.ReceiveProgress;
             if (share.IsDecoding) return share.DecodeProgress;
+            if (IsLoading()) return _loading.Progress;
             if (recorder_Singleton.IsExporting) return recorder_Singleton.ExportProgress;
             return 1f;
         }
@@ -654,6 +663,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (stage != "") _progressTick = VRCTween.DelayedCall(this, nameof(_ProgressTick), _PROGRESS_INTERVAL);
         }
 
+        private bool IsLoading() => _loading && _loading.IsDecoding;
+
+        /// <remarks>Called by TV_SavedRecordings and TV_UrlLoader once a reader started on a recording to open.</remarks>
+        internal void _OnLoadStarted(TV_CompactReader reader)
+        {
+            _loading = reader;
+            StartProgress();
+        }
+
         /// <remarks>Called by TV_SharedRecording when a chunk arrives.</remarks>
         internal void _OnShareProgress() => StartProgress();
 
@@ -661,15 +679,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region MARKS
 
-        /// <summary>Puts a mark on the timeline for each kill, take-off and landing, when the player's recording changes.</summary>
+        /// <summary>Puts a mark on the timeline for each kill, take-off, landing, missile, bomb and burst of shooting, when the player's recording changes.</summary>
         private void UpdateMarks()
         {
             if (!marksRoot) return;
+            int version = player._GetMarksVersion();
+            if (version == _marksVersion) return;
+            _marksVersion = version;
             float duration = player.IsLoaded ? player.Duration : 0f;
             int events = player.EventCount;
-            if (Mathf.Approximately(duration, _marksDuration) && events == _marksEvents) return;
-            _marksDuration = duration;
-            _marksEvents = events;
 
             for (int i = 0; i < _markCount; i++) Destroy(_marks[i]);
             _markCount = 0;
@@ -677,25 +695,43 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             float[] times = player.EventTimes;
             int[] kinds = player.EventKinds;
-            if (_marks.Length < events) _marks = new GameObject[events];
+            int weapons = player._GetWeaponCount();
+            int bursts = player._GetBurstCount();
+            if (_marks.Length < events + weapons + bursts) _marks = new GameObject[events + weapons + bursts];
+            // The kills last, so they're over the others.
+            if (gunMark)
+            {
+                float[] burstTimes = player._GetBurstTimes();
+                for (int i = 0; i < bursts; i++) AddMark(gunMark, burstTimes[i], duration);
+            }
+            for (int i = 0; i < weapons; i++) AddMark(player._IsBomb(i) ? bombMark : missileMark, player._GetWeaponTime(i), duration);
             for (int e = 0; e < events; e++)
             {
-                float time = times[e];
-                if (time < 0f || time > duration) continue;
                 int kind = kinds[e];
-                GameObject template = kind == 1 ? killMark : kind == 2 ? takeOffMark : kind == 3 ? landingMark : null;
-                if (!template) continue;
-
-                GameObject mark = Instantiate(template);
-                mark.SetActive(true);
-                var rect = (RectTransform)mark.transform;
-                rect.SetParent(marksRoot, false);
-                float x = time / duration;
-                rect.anchorMin = new Vector2(x, rect.anchorMin.y);
-                rect.anchorMax = new Vector2(x, rect.anchorMax.y);
-                rect.anchoredPosition = new Vector2(0f, rect.anchoredPosition.y);
-                _marks[_markCount++] = mark;
+                if (kind == 2 || kind == 3) AddMark(kind == 2 ? takeOffMark : landingMark, times[e], duration);
             }
+            for (int e = 0; e < events; e++)
+                if (kinds[e] == 1) AddMark(killMark, times[e], duration);
+        }
+
+        private void AddMark(GameObject template, float time, float duration)
+        {
+            if (!template || time < 0f || time > duration) return;
+            GameObject mark = Instantiate(template);
+            mark.SetActive(true);
+            var rect = (RectTransform)mark.transform;
+            rect.SetParent(marksRoot, false);
+            float x = time / duration;
+            rect.anchorMin = new Vector2(x, rect.anchorMin.y);
+            rect.anchorMax = new Vector2(x, rect.anchorMax.y);
+            rect.anchoredPosition = new Vector2(0f, rect.anchoredPosition.y);
+            _marks[_markCount++] = mark;
+        }
+
+        /// <remarks>Called by TV_Player once it knows when there was shooting.</remarks>
+        internal void _OnMarksReady()
+        {
+            if (_IsNear()) UpdateMarks();
         }
 
         /// <summary>Where jumping to a kill lands: 2 seconds before it, but not before the trim.</summary>

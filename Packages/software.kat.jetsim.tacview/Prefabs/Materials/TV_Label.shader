@@ -1,4 +1,5 @@
-// The panel behind a label: see-through white with a border in the aircraft's colour. A quad, 1 unit across, scaled to size.
+// The panel behind a label: see-through white with a border in the aircraft's colour, and bars for its health and fuel. A quad,
+// 1 unit across, scaled to size. Its edges fade over a pixel; see TV_Pixels.cginc.
 Shader "KatSoftware/JetSim/Tacview/Label"
 {
     Properties
@@ -7,6 +8,10 @@ Shader "KatSoftware/JetSim/Tacview/Label"
         _Fill ("Fill", Color) = (1, 1, 1, 0.65)
         _Border ("Border width, in metres", Float) = 0.0014
         _Corner ("Corner radius, in metres", Float) = 0.004
+        [HideInInspector] _BarOpacity ("Bars' opacity", Float) = 1
+        [HideInInspector] _Fade ("Fade", Float) = 1
+        [HideInInspector] _Bars ("Health, its middle, fuel, its middle. Negative for none", Vector) = (-1, 0, -1, 0)
+        [HideInInspector] _BarHalf ("Half a bar's height, of the panel's", Float) = 0
     }
 
     SubShader
@@ -23,13 +28,17 @@ Shader "KatSoftware/JetSim/Tacview/Label"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
-            #include "UnityCG.cginc"
+            #include "TV_Pixels.cginc"
 
             fixed4 _Fill;
             float _Border;
             float _Corner;
+            float _BarOpacity;
             UNITY_INSTANCING_BUFFER_START(Props)
                 UNITY_DEFINE_INSTANCED_PROP(fixed4, _Color)
+                UNITY_DEFINE_INSTANCED_PROP(float4, _Bars)
+                UNITY_DEFINE_INSTANCED_PROP(float, _BarHalf)
+                UNITY_DEFINE_INSTANCED_PROP(float, _Fade)
             UNITY_INSTANCING_BUFFER_END(Props)
 
             struct appdata
@@ -54,21 +63,67 @@ Shader "KatSoftware/JetSim/Tacview/Label"
                 UNITY_INITIALIZE_OUTPUT(v2f, o);
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                o.pos = UnityObjectToClipPos(v.vertex);
                 float2 size = float2(length(unity_ObjectToWorld._m00_m10_m20), length(unity_ObjectToWorld._m01_m11_m21));
-                o.place = v.vertex.xy * size;
+                // A pixel bigger, for the outside of its soft edge.
+                float pixel = WorldPerPixel(max(UnityObjectToClipPos(v.vertex).w, 1e-4));
+                float2 place = v.vertex.xy * size + sign(v.vertex.xy) * (_GROWN * pixel);
+                o.pos = UnityObjectToClipPos(float3(place / max(size, 1e-6), v.vertex.z));
+                o.place = place;
                 o.halfSize = size * 0.5;
                 return o;
+            }
+
+            // How far inside a rounded rectangle.
+            float Inside(float2 place, float2 halfSize, float corner)
+            {
+                float2 q = abs(place) - halfSize + corner;
+                return corner - length(max(q, 0)) - min(max(q.x, q.y), 0);
+            }
+
+            // A bar over what's there so far.
+            void Bar(inout fixed4 c, v2f i, float pixel, float share, float middle, float halfHeight, fixed3 color, fixed3 empty)
+            {
+                if (share < 0) return;
+                float2 halfBar = float2(i.halfSize.x - _Corner, halfHeight * 2 * i.halfSize.y);
+                float2 place = float2(i.place.x, i.place.y - (middle * 2 - 1) * i.halfSize.y);
+                float there = saturate(Inside(place, halfBar, halfBar.y * 0.35) / pixel + 0.5) * _BarOpacity;
+                float filled = saturate((share * 2 * halfBar.x - (place.x + halfBar.x)) / pixel + 0.5);
+                fixed3 bar = lerp(empty, color, filled);
+                float alpha = there + c.a * (1 - there);
+                c.rgb = alpha > 1e-4 ? (bar * there + c.rgb * c.a * (1 - there)) / alpha : bar;
+                c.a = alpha;
             }
 
             fixed4 frag(v2f i) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
-                // How far inside a rounded rectangle.
-                float2 q = abs(i.place) - i.halfSize + _Corner;
-                float inside = _Corner - length(max(q, 0)) - min(max(q.x, q.y), 0);
-                clip(inside);
-                return inside < _Border ? fixed4(UNITY_ACCESS_INSTANCED_PROP(Props, _Color).rgb, 1) : _Fill;
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                // Seen from the side, a pixel is more of it one way than the other.
+                float inside = Inside(i.place, i.halfSize, _Corner);
+                float pixel = max(length(float2(ddx(inside), ddy(inside))), 1e-7);
+                float flat_ = max(length(fwidth(i.place)) * 0.7, 1e-7);
+                float coverage = saturate(inside / pixel + 0.5);
+                // Never thinner than a pixel, but as faint as it's thin.
+                float border = max(_Border, pixel);
+                float inBorder = saturate((border - inside) / pixel + 0.5) * min(_Border / pixel, 1);
+                fixed4 edge = UNITY_ACCESS_INSTANCED_PROP(Props, _Color);
+                float alpha = lerp(_Fill.a, edge.a, inBorder);
+                fixed4 c = fixed4(alpha > 1e-4 ? lerp(_Fill.rgb * _Fill.a, edge.rgb * edge.a, inBorder) / alpha : edge.rgb, alpha);
+                float4 bars = UNITY_ACCESS_INSTANCED_PROP(Props, _Bars);
+                float barHalf = UNITY_ACCESS_INSTANCED_PROP(Props, _BarHalf);
+                fixed3 health = bars.x > 0.6 ? fixed3(0.1, 0.5, 0.17) : bars.x > 0.3 ? fixed3(0.72, 0.45, 0) : fixed3(0.75, 0.1, 0.08);
+                fixed3 fuel = bars.z > 0.25 ? fixed3(0.1, 0.36, 0.72) : bars.z > 0.1 ? fixed3(0.72, 0.45, 0) : fixed3(0.75, 0.1, 0.08);
+                fixed3 empty = fixed3(0.13, 0.14, 0.16);
+                #ifndef UNITY_COLORSPACE_GAMMA
+                empty = GammaToLinearSpace(empty);
+                health = GammaToLinearSpace(health);
+                fuel = GammaToLinearSpace(fuel);
+                #endif
+                Bar(c, i, flat_, bars.x, bars.y, barHalf, health, empty);
+                Bar(c, i, flat_, bars.z, bars.w, barHalf, fuel, empty);
+                c.a *= coverage * UNITY_ACCESS_INSTANCED_PROP(Props, _Fade);
+                clip(c.a - 0.004);
+                return c;
             }
             ENDCG
         }

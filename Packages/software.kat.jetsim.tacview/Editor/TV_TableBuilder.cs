@@ -40,7 +40,6 @@ namespace KatSoftware.JetSim.Tacview.Editor
         private const int _EFFECT_QUEUE = 2998; // As the labels' panels: over the trails and lines, and before any UI, which covers what's behind it.
         private const int _TEXT_QUEUE = 2999;
         private const int _ZONE_LAYER = 2; // Ignore Raycast, so it isn't in the way of hands and lasers.
-        private const float _ZONE_SIZE = 10f;
 
         private static readonly List<Selectable> _locked = new List<Selectable>();
 
@@ -71,14 +70,10 @@ namespace KatSoftware.JetSim.Tacview.Editor
         {
             GameObject root = Make("Tacview Table", null);
 
-            // The table top, and the map root on it, where the world creator puts their map model.
+            // The table, and the map root on it, where the world creator puts their map model.
             GameObject tableObject = Make("Table", root.transform);
             tableObject.transform.localPosition = new Vector3(0f, 0.9f, 0f);
             var table = Add<TV_Table>(tableObject);
-            GameObject surface = Primitive("Surface", "Cube.fbx", tableObject.transform, MakeMaterial("TV_Table", "KatSoftware/JetSim/Tacview/Table", new Color(0.18f, 0.2f, 0.22f, 1f)));
-            surface.transform.localPosition = new Vector3(0f, -0.022f, 0f); // Under the terrain.
-            surface.transform.localScale = new Vector3(1.6f, 0.04f, 1.6f);
-            surface.AddComponent<BoxCollider>();
             GameObject map = Make("Map", tableObject.transform);
             GameObject mapContent = Make("Map Content", map.transform);
             mapContent.transform.localScale = Vector3.one / 12500f;
@@ -116,7 +111,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             feedText.alignment = TextAlignmentOptions.Bottom;
             feedText.rectTransform.sizeDelta = new Vector2(1.6f, 0.4f);
             Set(player, ("table", table), ("fallbackModel", fallback), ("labelPrefab", label), ("labelHeight", 0.015f), ("explosionPrefab", explosion),
-                ("tracerPrefab", tracers), ("missileModel", missile), ("groundMissileModel", groundMissile), ("bombModel", bomb), ("ribbonPrefab", ribbon), ("weaponTrailPrefab", weaponTrail), ("linesPrefab", lines), ("outlinePrefab", outline), ("flarePrefab", flares), ("chaffPrefab", chaff), ("killFeedText", feedText));
+                ("tracerPrefab", tracers), ("missileModel", missile), ("groundMissileModel", groundMissile), ("bombModel", bomb), ("ribbonPrefab", ribbon), ("weaponTrailPrefab", weaponTrail), ("linesPrefab", lines), ("outlinePrefab", outline), ("mapRimMaterial", RimMaterial()), ("flarePrefab", flares), ("chaffPrefab", chaff), ("killFeedText", feedText));
 
             // Encoding, sharing, saving and loading.
             GameObject writerObject = Make("Compact Writer", root.transform);
@@ -143,13 +138,14 @@ namespace KatSoftware.JetSim.Tacview.Editor
             // Around the table. Away from it, the table does nothing, and the UI is off until someone comes.
             GameObject zoneObject = Make("Zone", root.transform);
             zoneObject.layer = _ZONE_LAYER;
-            var zoneCollider = zoneObject.AddComponent<BoxCollider>();
+            zoneObject.transform.localPosition = new Vector3(0f, 0.9f, 0f); // The table's middle.
+            var zoneCollider = zoneObject.AddComponent<SphereCollider>();
             zoneCollider.isTrigger = true;
-            zoneCollider.size = new Vector3(_ZONE_SIZE, 4f, _ZONE_SIZE);
-            zoneCollider.center = new Vector3(0f, 2f, 0f);
+            zoneCollider.radius = 2f; // The preferences change it.
             var zone = Add<TV_TableZone>(zoneObject);
             Set(zone, ("zone", zoneCollider), ("controls", controls));
             canvas.SetActive(false);
+            Set(preferences, ("zone", zone));
             Set(share, ("controls", controls));
             Set(saved, ("controls", controls), ("detailsReader", detailsReader));
             Set(loader, ("controls", controls));
@@ -188,6 +184,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Stretch(marks);
             RectTransform timelineBefore = Shade(marks, "Cut Before");
             RectTransform timelineAfter = Shade(marks, "Cut After");
+            BuildWeaponMarks(marks, controls);
             GameObject killMark = Mark(marks, "Kill Mark", new Color(0.95f, 0.25f, 0.2f, 1f));
             GameObject takeOffMark = Mark(marks, "Take-off Mark", new Color(0.3f, 0.8f, 0.4f, 1f));
             GameObject landingMark = Mark(marks, "Landing Mark", new Color(0.3f, 0.6f, 0.95f, 1f));
@@ -252,6 +249,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI details = MakeText(c, "Details", "", 1192f, 124f, 276f, 314f, 20f);
             details.alignment = TextAlignmentOptions.TopLeft;
             details.enableWordWrapping = true;
+            BuildDetailsProgress(c, saved);
             Button save = MakeButton(c, "Save", 790f, 454f, 130f, 48f, saving, "_Save");
             Button saveAs = MakeButton(c, "Save As…", 926f, 454f, 130f, 48f, saving, "_SaveAs");
             Button load = MakeButton(c, "Load", 1062f, 454f, 130f, 48f, saving, "_Load");
@@ -280,12 +278,81 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Set(saved, ("feedback", feedback));
             TV_UIIcons icons = AddIcons(canvasObject);
             AddDimming(canvasObject);
+            AddHighlight(canvasObject);
             Set(preferences, ("icons", icons));
             ShowWithIcons(controls, canvasObject);
 
             foreach (Transform t in canvasObject.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = _UI_LAYER;
             return canvasObject;
         }
+
+        /// <summary>The marks for shooting, missiles and bombs: lower than the others, which are as high as the timeline.</summary>
+        public static void BuildWeaponMarks(RectTransform marks, TV_PlaybackControls controls)
+        {
+            GameObject gun = LowMark(marks, "Gun Mark", new Color(1f, 0.9f, 0.35f, 1f), 0.4f);
+            GameObject missile = LowMark(marks, "Missile Mark", new Color(1f, 0.6f, 0.2f, 1f), 0.65f);
+            GameObject bomb = LowMark(marks, "Bomb Mark", new Color(0.75f, 0.45f, 1f, 1f), 0.65f);
+            Set(controls, ("gunMark", gun), ("missileMark", missile), ("bombMark", bomb));
+        }
+
+        private static GameObject LowMark(RectTransform marks, string name, Color color, float height)
+        {
+            GameObject mark = Mark(marks, name, color);
+            ((RectTransform)mark.transform).anchorMax = new Vector2(0f, height);
+            return mark;
+        }
+
+        /// <summary>A bar under the details' text, while the pilots are being read.</summary>
+        public static void BuildDetailsProgress(Transform parent, TV_SavedRecordings saved)
+        {
+            Slider bar = MakeSlider(parent, "Details Progress", 1192f, 420f, 276f, 14f, null, null, false);
+            bar.gameObject.SetActive(false);
+            Set(saved, ("detailsProgress", bar));
+        }
+
+        private const float _LIT = 1.9f; // Times as bright, that a button is when it's pointed at.
+
+        /// <summary>
+        /// Makes a canvas's buttons clearly brighter while they're pointed at. A tint can only darken, so they're as bright as
+        /// that, and tinted down to what they were.
+        /// </summary>
+        public static void AddHighlight(GameObject canvas)
+        {
+            foreach (Button button in canvas.GetComponentsInChildren<Button>(true))
+            {
+                if (button.transition != Selectable.Transition.ColorTint || button.colors.normalColor != Color.white || !button.targetGraphic) continue;
+                Color color = button.targetGraphic.color;
+                float most = Mathf.Max(color.r, color.g, color.b);
+                var row = button.GetComponent<TV_SavedRecordingRow>();
+                var serialized = row ? new SerializedObject(row) : null;
+                if (row)
+                {
+                    Color selected = serialized.FindProperty("selectedColor").colorValue;
+                    most = Mathf.Max(selected.r, selected.g, selected.b);
+                }
+                float lit = Mathf.Clamp(1f / Mathf.Max(most, 0.01f), 1f, _LIT);
+                button.targetGraphic.color = Lit(color, lit);
+                if (row)
+                {
+                    foreach (string name in new[] { "normalColor", "selectedColor" })
+                        serialized.FindProperty(name).colorValue = Lit(serialized.FindProperty(name).colorValue, lit);
+                    serialized.ApplyModifiedPropertiesWithoutUndo();
+                    UdonSharpEditorUtility.CopyProxyToUdon(row);
+                }
+                float normal = 1f / lit;
+                ColorBlock colors = button.colors;
+                colors.normalColor = new Color(normal, normal, normal, 1f);
+                colors.selectedColor = colors.normalColor;
+                colors.highlightedColor = Color.white;
+                colors.pressedColor = new Color(normal * 0.75f, normal * 0.75f, normal * 0.75f, 1f);
+                colors.disabledColor = new Color(normal * 0.78f, normal * 0.78f, normal * 0.78f, 0.5f);
+                button.colors = colors;
+            }
+        }
+
+        private static Color Lit(Color color, float lit) => new Color(color.r * lit, color.g * lit, color.b * lit, color.a);
+
+        private static Material RimMaterial() => MakeMaterial("TV_MapRim", "KatSoftware/JetSim/Tacview/Map Rim", Color.white);
 
         private const float _ROW_HEIGHT = 46f;
 
@@ -306,6 +373,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             // The check rows are in the settings' bit order, so their check marks are too.
             HeadingRow(list, "Labels");
             TextMeshProUGUI textSize = StepRow(list, "Text Size", udon, "_TextSmaller", "_TextBigger"); // Over the declutter level, which changes everything under it.
+            BuildLabelLooks(list, preferences);
             TextMeshProUGUI level = MenuRow(list, "Declutter", "Declutter Level", udon, "_LevelMenu");
             var levelChecks = new List<GameObject>();
             var levels = new List<GameObject>();
@@ -322,6 +390,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 CheckRow(list, "TAS", "True Airspeed (TAS)", 40f, udon, "_ToggleTas", checks),
             };
             CheckRow(list, "Mach", "Mach", 0f, udon, "_ToggleMach", checks);
+            GameObject altitude = BuildAltitude(list, preferences);
             CheckRow(list, "VS", "Vertical Speed (VS, ft/min)", 0f, udon, "_ToggleVerticalSpeed", checks);
             CheckRow(list, "AoA", "Angle of Attack (AoA, degrees)", 0f, udon, "_ToggleAngleOfAttack", checks);
             CheckRow(list, "G", "G-Force (G)", 0f, udon, "_ToggleGForce", checks);
@@ -348,12 +417,15 @@ namespace KatSoftware.JetSim.Tacview.Editor
             CheckRow(list, "Lift Line", "Lift Vector Line", 0f, udon, "_ToggleLiftLine", checks);
             CheckRow(list, "3-9 Line", "3-9 Line", 0f, udon, "_ToggleWingLine", checks);
             CheckRow(list, "Waterline", "Waterline", 0f, udon, "_ToggleWaterline", checks);
+            BuildLineThickness(list, preferences);
             checks.AddRange(laterChecks);
             checks.AddRange(poundsCheck);
+            checks.Add(altitude);
             TextMeshProUGUI opacity = StepRow(list, "Trail Opacity", udon, "_TrailsFainter", "_TrailsStronger"); // Nothing to do with the declutter level either.
 
             // Not labels', and nothing to do with the declutter level.
             var displayChecks = new List<GameObject>();
+            BuildViewRadius(list, preferences);
             HeadingRow(list, "Aircraft and Weapons");
             TextMeshProUGUI scale = StepRow(list, "Scale", udon, "_ObjectsSmaller", "_ObjectsBigger");
             CheckRow(list, "Enlarge", "Enlarge When Zoomed Out", 0f, udon, "_ToggleEnlarge", displayChecks);
@@ -389,6 +461,41 @@ namespace KatSoftware.JetSim.Tacview.Editor
             foreach (GameObject option in energies) option.SetActive(false);
             foreach (GameObject option in fuels) option.SetActive(false);
             window.SetActive(false);
+        }
+
+        /// <summary>How labels look, over the declutter level, which changes everything under it.</summary>
+        public static List<GameObject> BuildLabelLooks(RectTransform list, TV_Preferences preferences)
+        {
+            UdonBehaviour udon = Udon(preferences);
+            var checks = new List<GameObject>();
+            TextMeshProUGUI labels = StepRow(list, "Label Opacity", udon, "_LabelsFainter", "_LabelsStronger");
+            TextMeshProUGUI text = StepRow(list, "Label Text Opacity", udon, "_TextFainter", "_TextStronger");
+            var rows = new List<GameObject>
+            {
+                labels.transform.parent.gameObject, text.transform.parent.gameObject,
+                CheckRow(list, "Text Matches", "Text in the Outline's Color", 0f, udon, "_ToggleTextMatches", checks),
+                CheckRow(list, "HP Bar", "Health as a Bar", 0f, udon, "_ToggleHealthBar", checks),
+                CheckRow(list, "Fuel Bar", "Fuel as a Bar", 0f, udon, "_ToggleFuelBar", checks),
+            };
+            Set(preferences, ("labelOpacityText", labels), ("textOpacityText", text), ("textMatchesCheck", checks[0]), ("healthBarCheck", checks[1]), ("fuelBarCheck", checks[2]));
+            return rows;
+        }
+
+        /// <summary>Returns its check mark.</summary>
+        public static GameObject BuildAltitude(RectTransform list, TV_Preferences preferences)
+        {
+            var checks = new List<GameObject>();
+            CheckRow(list, "ALT", "Altitude (ALT, ft)", 0f, Udon(preferences), "_ToggleAltitude", checks);
+            return checks[0];
+        }
+
+        public static void BuildLineThickness(RectTransform list, TV_Preferences preferences) =>
+            Set(preferences, ("lineText", StepRow(list, "Line Thickness", Udon(preferences), "_LinesThinner", "_LinesThicker")));
+
+        public static void BuildViewRadius(RectTransform list, TV_Preferences preferences)
+        {
+            HeadingRow(list, "Table");
+            Set(preferences, ("radiusText", StepRow(list, "View Radius", Udon(preferences), "_RadiusSmaller", "_RadiusBigger")));
         }
 
         /// <summary>The last row, a button that asks before it resets.</summary>
@@ -751,6 +858,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             light.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
             light.raycastTarget = false;
             TextMeshProUGUI state = MakeText(p, "State", "Ready to record", 48f, 8f, 360f, 42f, 28f);
+            OneLine(state);
             TextMeshProUGUI time = MakeText(p, "Time", "0:00 / 30:00", 410f, 8f, 316f, 42f, 34f);
             time.alignment = TextAlignmentOptions.MidlineRight;
             Slider bar = MakeSlider(p, "Time Bar", 14f, 56f, _PANEL_WIDTH - 28f, 14f, null, null, false);
@@ -779,6 +887,15 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Set(panel, ("recordButton", record), ("stopButton", stop), ("saveButton", save), ("stateText", state), ("timeText", time), ("timeBar", bar), ("recordingLight", light.gameObject),
                 ("lastText", last), ("warningRoot", warning.gameObject), ("warningText", warningText));
             return panel;
+        }
+
+        /// <summary>A text that gets smaller instead of going on to another line.</summary>
+        public static void OneLine(TextMeshProUGUI text)
+        {
+            text.enableWordWrapping = false;
+            text.enableAutoSizing = true;
+            text.fontSizeMax = text.fontSize;
+            text.fontSizeMin = 14f;
         }
 
         /// <summary>Covers part of a bar that isn't kept. Starts with no width.</summary>

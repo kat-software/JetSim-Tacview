@@ -30,6 +30,15 @@ float Coverage(float halfPixels, float distance)
 // where what's drawn turns away, the edge isn't any softer.
 float EdgeCoverage(float inside, float most) { return saturate(inside / clamp(length(float2(ddx(inside), ddy(inside))), 1e-9, most) + 0.5); }
 
+// How much of something on the table shows at a place on it: all in the middle, and none from the view's radius on. The
+// view is the radius, how much of it fades, and whether there is one.
+float ViewShare(float3 table_, float4 view)
+{
+    float share = saturate((view.x - length(table_.xz)) / max(view.y, 1e-5));
+    share = share * share * (3 - 2 * share);
+    return view.z > 0 ? share : 1;
+}
+
 // The part of what a pixel shows that's within the edges of something from -1 to 1, so many pixels from its middle, where
 // the edges start at edge and go to 1.
 float EdgesShare(float distance, float drawn, float edge)

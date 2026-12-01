@@ -6,20 +6,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <remarks>
     /// The map content, such as the baked terrain, is a child of the map root in world metres. It's scaled and moved with
-    /// the zoom, so everything on the table is at one scale. Its materials, and the trails', cut themselves off at the
-    /// table's edges, which they know from the map root's place. It's only looked at again when the table moves.
+    /// the zoom, so everything on the table is at one scale. Its materials, and the trails', fade out at the edge of the view,
+    /// which they know from the map root's place. It's only looked at again when the table moves. What's drawn early can't
+    /// blend with the sky, so the part of the map that fades is drawn again, after it.
     /// </remarks>
     public partial class TV_Player
     {
         #region MAP
 
-        private const float _NO_FLOOR = -1e6f;
-
         private Transform _mapContent; // Null without one.
         private Material[] _cutMaterials; // The ones that cut themselves off.
         private bool _cutStale;
         private int _worldToTableId;
-        private int _tableHalfId;
+        private int _tableViewId;
+        private MeshRenderer[] _mapRenderers = new MeshRenderer[0]; // The ones that can fade.
+        private Material[][] _mapWhole = new Material[0][]; // What each is drawn with while all of it is in view,
+        private Material[][] _mapRimmed = new Material[0][]; // and while it isn't.
+        private bool _mapReachesRim;
 
         /// <summary>Reads the table, and shows its map at the current zoom.</summary>
         private void PrepareMap()
@@ -32,7 +35,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_cutMaterials == null)
             {
                 _worldToTableId = VRCShader.PropertyToID("_WorldToTable");
-                _tableHalfId = VRCShader.PropertyToID("_TableHalf");
+                _tableViewId = VRCShader.PropertyToID("_TableView");
                 FindCutMaterials();
                 PrepareRibbonObjects();
             }
@@ -43,13 +46,55 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _cutMaterials = new Material[0];
             if (!_mapContent) return;
-            foreach (Renderer mapRenderer in _mapContent.GetComponentsInChildren<Renderer>(true))
-                foreach (Material material in mapRenderer.materials) AddCutMaterial(material);
+            foreach (MeshRenderer mapRenderer in _mapContent.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                Material[] own = mapRenderer.materials;
+                foreach (Material material in own) AddCutMaterial(material);
+                if (own.Length == 1 && mapRimMaterial && own[0] && own[0].HasProperty("_TableView")) AddRim(mapRenderer, own[0]);
+            }
+        }
+
+        private void AddRim(MeshRenderer mapRenderer, Material map)
+        {
+            mapRenderer.sharedMaterials = new[] { map, mapRimMaterial };
+            Material[] both = mapRenderer.materials; // With a copy of the rim's of its own.
+            both[1].SetTexture("_MainTex", both[0].GetTexture("_MainTex"));
+            both[1].SetTextureOffset("_MainTex", both[0].GetTextureOffset("_MainTex"));
+            both[1].SetTextureScale("_MainTex", both[0].GetTextureScale("_MainTex"));
+            both[1].SetColor("_Color", both[0].GetColor("_Color"));
+            AddCutMaterial(both[0]);
+            AddCutMaterial(both[1]);
+
+            int count = _mapRenderers.Length;
+            var renderers = new MeshRenderer[count + 1];
+            var whole = new Material[count + 1][];
+            var rimmed = new Material[count + 1][];
+            _mapRenderers.CopyTo(renderers, 0);
+            _mapWhole.CopyTo(whole, 0);
+            _mapRimmed.CopyTo(rimmed, 0);
+            renderers[count] = mapRenderer;
+            whole[count] = new[] { both[0] };
+            rimmed[count] = both;
+            _mapRenderers = renderers;
+            _mapWhole = whole;
+            _mapRimmed = rimmed;
+            mapRenderer.sharedMaterials = whole[count];
+            _mapReachesRim = false;
+        }
+
+        /// <summary>The whole map is drawn once more only while some of it fades.</summary>
+        private void ApplyRim()
+        {
+            bool reaches = (_zoomed ? 2f : 1f) * _mapHalfSize.magnitude * _inverseScale > _viewRadius - _viewFade; // Zoomed in, it can be off to a side.
+            if (reaches == _mapReachesRim) return;
+            _mapReachesRim = reaches;
+            int count = _mapRenderers.Length;
+            for (int i = 0; i < count; i++) _mapRenderers[i].sharedMaterials = reaches ? _mapRimmed[i] : _mapWhole[i];
         }
 
         private void AddCutMaterial(Material material)
         {
-            if (!material || !material.HasProperty("_TableHalf")) return;
+            if (!material || !material.HasProperty("_TableView") || System.Array.IndexOf(_cutMaterials, material) >= 0) return;
             int count = _cutMaterials.Length;
             var grown = new Material[count + 1];
             _cutMaterials.CopyTo(grown, 0);
@@ -77,6 +122,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _ribbonMaterial.SetFloat("_WidthScale", _objectScale);
             }
             _cutStale = true;
+            ApplyRim();
         }
 
         private void UpdateCut()
@@ -85,11 +131,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _cutStale = false;
             _mapRoot.hasChanged = false;
             Matrix4x4 worldToTable = _mapRoot.worldToLocalMatrix;
-            Vector4 half = new Vector4(_viewX, _viewZ, 1f, _zoomed && followHeight ? -_SUNK : _NO_FLOOR);
+            Vector4 view = new Vector4(_viewRadius, _viewFade, 1f, 0f);
             foreach (Material material in _cutMaterials)
             {
                 material.SetMatrix(_worldToTableId, worldToTable);
-                material.SetVector(_tableHalfId, half);
+                material.SetVector(_tableViewId, view);
             }
         }
 

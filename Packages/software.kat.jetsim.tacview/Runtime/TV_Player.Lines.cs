@@ -20,6 +20,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private Mesh _linesMesh;
         private Material _linesMaterial;
+        private float _lineWidth;
+        private float _lineThickness = 1f; // The viewer's preference, of that.
         private Transform[] _lines = new Transform[0]; // One per vehicle slot, under its model.
 
         /// <summary>One mesh for all: a thin quad per line, which the shader turns towards the viewer.</summary>
@@ -78,6 +80,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (!_linesMaterial)
                 {
                     _linesMaterial = linesRenderer.material;
+                    _lineWidth = _linesMaterial.GetFloat("_Width");
                     AddCutMaterial(_linesMaterial);
                     ApplyLines();
                 }
@@ -110,10 +113,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
         }
 
-        /// <summary>Which ones the shader draws.</summary>
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal void _SetLineThickness(float thickness)
+        {
+            if (thickness == _lineThickness) return;
+            _lineThickness = thickness;
+            ApplyLines();
+        }
+
+        /// <summary>Which ones the shader draws, and how thick.</summary>
         private void ApplyLines()
         {
             if (!_linesMaterial) return;
+            _linesMaterial.SetFloat("_Width", _lineWidth * _lineThickness);
             _linesMaterial.SetVector("_Shown", new Vector4((_shown & TV_Preferences._LIFT_LINE) != 0 ? 1f : 0f, (_shown & TV_Preferences._WING_LINE) != 0 ? 1f : 0f,
                 (_shown & TV_Preferences._WATERLINE) != 0 ? 1f : 0f, 0f));
         }

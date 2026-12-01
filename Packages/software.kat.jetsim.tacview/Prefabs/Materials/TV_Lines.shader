@@ -11,7 +11,7 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
         _Dash ("Dash and gap, in metres", Float) = 0.012
         [HideInInspector] _Shown ("Which lines", Vector) = (1, 0, 1, 0)
         [HideInInspector] _Size ("Length of the lift line, in table units", Float) = 0.06
-        [HideInInspector] _TableHalf ("Half the table's size, and whether to cut", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _TableView ("What the table shows; see TV_Pixels.cginc", Vector) = (0, 0, 0, 0)
     }
 
     SubShader
@@ -37,7 +37,7 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
             float _Size;
             static const float _NEARER = 2; // Half widths.
             float4x4 _WorldToTable;
-            float4 _TableHalf;
+            float4 _TableView;
             UNITY_INSTANCING_BUFFER_START(Props)
                 UNITY_DEFINE_INSTANCED_PROP(fixed4, _Color)
             UNITY_INSTANCING_BUFFER_END(Props)
@@ -108,9 +108,7 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
                 // The nose's is dashed, starting with a dash.
                 if (i.line_.x > 1.5) alpha *= DashCoverage(i.along.x * i.line_.y, i.along.z * i.line_.y, (i.along.x + i.along.y) * i.line_.y);
                 else alpha *= saturate(i.along.x / i.along.z + 0.5) * saturate(i.along.y / i.along.z + 0.5);
-                float cut = min(min(_TableHalf.x - abs(i.table.x), _TableHalf.y - abs(i.table.z)), i.table.y - _TableHalf.w);
-                float cutCoverage = EdgeCoverage(cut, 0.01);
-                if (_TableHalf.z > 0) alpha *= cutCoverage;
+                alpha *= ViewShare(i.table.xyz, _TableView);
                 clip(alpha - 0.002);
                 fixed4 c = i.line_.x < 0.5 ? _LiftColor : UNITY_ACCESS_INSTANCED_PROP(Props, _Color);
                 c.a *= alpha;

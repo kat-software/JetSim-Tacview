@@ -7,7 +7,7 @@ Shader "KatSoftware/JetSim/Tacview/Weapon Trail"
     {
         _Alpha ("Alpha at the weapon", Range(0, 1)) = 0.8
         _Width ("Width, in metres", Float) = 0.0009
-        [HideInInspector] _TableHalf ("Half the table's size, and whether to cut", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _TableView ("What the table shows; see TV_Pixels.cginc", Vector) = (0, 0, 0, 0)
     }
 
     SubShader
@@ -32,7 +32,7 @@ Shader "KatSoftware/JetSim/Tacview/Weapon Trail"
             float _Now;
             float _Length; // Seconds.
             float4x4 _WorldToTable;
-            float4 _TableHalf;
+            float4 _TableView;
 
             struct appdata
             {
@@ -85,9 +85,7 @@ Shader "KatSoftware/JetSim/Tacview/Weapon Trail"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float alpha = Coverage(i.side.y / i.side.z, i.side.x / i.side.z) * EdgeCoverage(i.age, 0.1);
-                float cut = min(min(_TableHalf.x - abs(i.table.x), _TableHalf.y - abs(i.table.z)), i.table.y - _TableHalf.w);
-                float cutCoverage = EdgeCoverage(cut, 0.01);
-                if (_TableHalf.z > 0) alpha *= cutCoverage;
+                alpha *= ViewShare(i.table.xyz, _TableView);
                 alpha *= _Alpha * saturate(1 - i.age / _Length);
                 clip(alpha - 0.002);
                 return fixed4(i.color, alpha);

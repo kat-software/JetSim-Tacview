@@ -14,7 +14,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// </summary>
     /// <remarks>
     /// A declutter level is a profile: picking one sets everything else. Changing anything by itself makes the level Custom.
-    /// That's one whole number, a bit per setting. How things look, which the level has nothing to do with, is another: a
+    /// That's one whole number, a bit per setting. How things look, which the level has nothing to do with, is two more: a
     /// bit or a step each. So saving them is a few bytes. Every table shows the same, since they hear about each other's
     /// saves through the player data.
     /// </remarks>
@@ -47,7 +47,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public const int _FUEL_PERCENT = 1 << 18;
         public const int _HEALTH = 1 << 19;
         public const int _FUEL_POUNDS = 1 << 20;
-        private const int _ALL = (1 << 21) - 1;
+        public const int _ALTITUDE = 1 << 21;
+        private const int _ALL = (1 << 22) - 1;
 
         public const int _DEFAULT = _PILOT | _CALLSIGN | _IAS | _ANGLE_OF_ATTACK | _G_FORCE | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _FUEL_PERCENT | _HEALTH | _BANDIT_DISTANCE | _LIFT_LINE | _WATERLINE;
 
@@ -69,6 +70,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _USUAL_OPACITY = 3;
         private const int _USUAL_FEEDBACK = 5; // 100%.
         private const int _MOST_FEEDBACK = 9; // 200%. 1 is off.
+        // How more things look, in a number of their own: 4 bits for each step, then a bit each.
+        private const int _LABEL_OPACITY_SHIFT = 0;
+        private const int _TEXT_OPACITY_SHIFT = 4;
+        private const int _LINE_SHIFT = 8;
+        private const int _RADIUS_SHIFT = 12;
+        private const int _TEXT_MATCHES = 1 << 16;
+        private const int _HEALTH_BAR = 1 << 17;
+        private const int _FUEL_BAR = 1 << 18;
+        private readonly float[] _labelOpacities = { 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.65f, 0.7f, 0.8f, 0.9f, 1f };
+        private readonly float[] _textOpacities = { 0.01f, 0.05f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1f };
+        private readonly float[] _lineThicknesses = { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f, 6f, 8f };
+        private readonly float[] _radii = { 1.5f, 2f, 2.5f, 3f, 3.5f, 4f, 5f, 6f, 8f, 10f }; // At least enough to stand at the table's UI.
+
         private readonly float[] _textSizes = { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f };
         private readonly float[] _scales = { 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f, 5f, 7.5f, 10f };
         private readonly float[] _thicknesses = { 0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 4f, 5f, 6f, 8f };
@@ -79,6 +93,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region PRIVATE FIELDS
 
         [SerializeField] private TV_Player player;
+        [Tooltip("Where the table works from. As big as what it shows, if it's a sphere.")]
+        [SerializeField] private TV_TableZone zone;
 
         [Header("World Defaults")]
         [Tooltip("What players have until they change it, and what Reset goes back to.")]
@@ -93,6 +109,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private bool defaultOutline = true;
         [Tooltip("In pixels: 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8.")]
         [SerializeField] private float defaultOutlineThickness = 2f;
+        [Tooltip("How see-through labels' backgrounds and outlines are, in percent: 0 to 100 in steps of 10, or 65.")]
+        [SerializeField] private float defaultLabelOpacity = 65f;
+        [Tooltip("In percent: 1, 5, or 10 to 100 in steps of 10.")]
+        [SerializeField] private float defaultLabelTextOpacity = 100f;
+        [Tooltip("Labels' text has their outlines' colour.")]
+        [SerializeField] private bool defaultTextMatchesOutline;
+        [SerializeField] private bool defaultHealthBar;
+        [SerializeField] private bool defaultFuelBar;
+        [Tooltip("The lift vector's, 3-9 line's and waterline's, in percent: 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 600 or 800.")]
+        [SerializeField] private float defaultLineThickness = 100f;
+        [Tooltip("How far from its middle the table shows things, and works from, in metres: 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8 or 10.")]
+        [SerializeField] private float defaultViewRadius = 2f;
         [SerializeField] private TV_IconPack defaultIcons;
         [Tooltip("In percent, 0 to 200 in steps of 25.")]
         [SerializeField] private float defaultSounds = 100f;
@@ -116,7 +144,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("The chosen fuel units.")]
         [SerializeField] private TextMeshProUGUI fuelText;
         [SerializeField] private GameObject[] fuelOptions = new GameObject[0];
-        [Tooltip("The check mark of each setting, by its bit: pilot, callsign, IAS, CAS, TAS, Mach, VS, AoA, G, TRT, TRD, KE, PE, SE, distance, lift, 3-9, waterline, fuel in percent, HP, fuel in pounds.")]
+        [Tooltip("The check mark of each setting, by its bit: pilot, callsign, IAS, CAS, TAS, Mach, VS, AoA, G, TRT, TRD, KE, PE, SE, distance, lift, 3-9, waterline, fuel in percent, HP, fuel in pounds, altitude.")]
         [SerializeField] private GameObject[] checks = new GameObject[0];
         [Tooltip("The check mark of each declutter level.")]
         [SerializeField] private GameObject[] levelChecks = new GameObject[0];
@@ -126,6 +154,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject outlineCheck;
         [SerializeField] private TextMeshProUGUI thicknessText;
         [SerializeField] private TextMeshProUGUI opacityText;
+        [SerializeField] private TextMeshProUGUI labelOpacityText;
+        [SerializeField] private TextMeshProUGUI textOpacityText;
+        [SerializeField] private TextMeshProUGUI lineText;
+        [SerializeField] private TextMeshProUGUI radiusText;
+        [SerializeField] private GameObject textMatchesCheck;
+        [SerializeField] private GameObject healthBarCheck;
+        [SerializeField] private GameObject fuelBarCheck;
         [Tooltip("The chosen icons.")]
         [SerializeField] private TextMeshProUGUI iconsText;
         [SerializeField] private GameObject[] iconOptions = new GameObject[0];
@@ -144,6 +179,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TV_UIIcons icons;
 
         public const string _ICONS_KEY = "JetSimTacview-Icons";
+        private const string _LOOKS_KEY = "JetSimTacview-Looks";
         private const string _KEY = "JetSimTacview-Preferences";
         public const string _DISPLAY_KEY = "JetSimTacview-Display";
         private const int _VERSION_SHIFT = 28;
@@ -158,6 +194,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _settings;
         private int _level;
         private int _display;
+        private int _looks;
         private int _icons;
         private bool _unsaved;
         private VRCTweenHandle _save;
@@ -206,6 +243,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             LoadLevel(from);
             LoadIcons(from);
+            LoadLooks(from);
             if (!PlayerData.TryGetInt(from, _DISPLAY_KEY, out int display)) return;
             if (display >> _VERSION_SHIFT != _VERSION) return;
             display &= (1 << _VERSION_SHIFT) - 1;
@@ -215,6 +253,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (display == _display) return;
             _display = display;
             ApplyDisplay();
+        }
+
+        private void LoadLooks(VRCPlayerApi from)
+        {
+            if (!PlayerData.TryGetInt(from, _LOOKS_KEY, out int looks)) return;
+            if (looks >> _VERSION_SHIFT != _VERSION) return;
+            looks &= (1 << _VERSION_SHIFT) - 1;
+            if (looks == _looks) return;
+            _looks = looks;
+            ApplyLooks();
         }
 
         private void LoadIcons(VRCPlayerApi from)
@@ -254,6 +302,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _unsaved = false;
             PlayerData.SetInt(_KEY, _VERSION << _VERSION_SHIFT | _level << _LEVEL_SHIFT | _settings);
             PlayerData.SetInt(_DISPLAY_KEY, _VERSION << _VERSION_SHIFT | _display);
+            PlayerData.SetInt(_LOOKS_KEY, _VERSION << _VERSION_SHIFT | _looks);
             PlayerData.SetInt(_ICONS_KEY, _icons);
         }
 
@@ -273,9 +322,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 | Nearest(_opacities, 1, defaultTrailOpacity / 100f) << _OPACITY_SHIFT
                 | FeedbackStep(defaultSounds) << _SOUNDS_SHIFT
                 | FeedbackStep(defaultHaptics) << _HAPTICS_SHIFT;
+            _looks = Nearest(_labelOpacities, 0, defaultLabelOpacity / 100f) << _LABEL_OPACITY_SHIFT
+                | Nearest(_textOpacities, 0, defaultLabelTextOpacity / 100f) << _TEXT_OPACITY_SHIFT
+                | Nearest(_lineThicknesses, 0, defaultLineThickness / 100f) << _LINE_SHIFT
+                | Nearest(_radii, 0, defaultViewRadius) << _RADIUS_SHIFT
+                | (defaultTextMatchesOutline ? _TEXT_MATCHES : 0) | (defaultHealthBar ? _HEALTH_BAR : 0) | (defaultFuelBar ? _FUEL_BAR : 0);
             _icons = (int)defaultIcons;
             Apply();
             ApplyDisplay();
+            ApplyLooks();
             ApplyIcons();
         }
 
@@ -383,6 +438,51 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (opacityText) opacityText.text = opacity > 0f ? (opacity * 100f).ToString("0") + "%" : "Off";
             if (soundsText) soundsText.text = sounds > 0f ? (sounds * 100f).ToString("0") + "%" : "Off";
             if (hapticsText) hapticsText.text = haptics > 0f ? (haptics * 100f).ToString("0") + "%" : "Off";
+        }
+
+        private void ToggleLook(int setting)
+        {
+            _looks ^= setting;
+            if (feedback) feedback._Toggled((_looks & setting) != 0);
+            ApplyLooks();
+            SaveSoon();
+        }
+
+        private void StepLook(int shift, float[] values, int by)
+        {
+            int highest = values.Length - 1;
+            int step = Mathf.Clamp(LookStep(shift, values) + by, 0, highest);
+            int looks = _looks & ~(_STEP_MASK << shift) | step << shift;
+            if (feedback) feedback._Stepped(by > 0, (float)step / highest);
+            if (looks == _looks) return;
+            _looks = looks;
+            ApplyLooks();
+            SaveSoon();
+        }
+
+        private int LookStep(int shift, float[] values) => Mathf.Min((_looks >> shift) & _STEP_MASK, values.Length - 1);
+
+        private void ApplyLooks()
+        {
+            float labelOpacity = _labelOpacities[LookStep(_LABEL_OPACITY_SHIFT, _labelOpacities)];
+            float textOpacity = _textOpacities[LookStep(_TEXT_OPACITY_SHIFT, _textOpacities)];
+            float line = _lineThicknesses[LookStep(_LINE_SHIFT, _lineThicknesses)];
+            float radius = _radii[LookStep(_RADIUS_SHIFT, _radii)];
+            bool textMatches = (_looks & _TEXT_MATCHES) != 0;
+            bool healthBar = (_looks & _HEALTH_BAR) != 0;
+            bool fuelBar = (_looks & _FUEL_BAR) != 0;
+            player._SetLabelLook(labelOpacity, textOpacity, textMatches, healthBar, fuelBar);
+            player._SetLineThickness(line);
+            player._SetViewRadius(radius);
+            if (zone) zone._SetRadius(radius);
+
+            if (labelOpacityText) labelOpacityText.text = labelOpacity > 0f ? (labelOpacity * 100f).ToString("0") + "%" : "Off";
+            if (textOpacityText) textOpacityText.text = (textOpacity * 100f).ToString("0") + "%";
+            if (lineText) lineText.text = (line * 100f).ToString("0") + "%";
+            if (radiusText) radiusText.text = radius.ToString("0.#") + " m";
+            if (textMatchesCheck) textMatchesCheck.SetActive(textMatches);
+            if (healthBarCheck) healthBarCheck.SetActive(healthBar);
+            if (fuelBarCheck) fuelBarCheck.SetActive(fuelBar);
         }
 
         private void SetIcons(int pack)
@@ -525,6 +625,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _OutlineThicker() => Step(_THICKNESS_SHIFT, _thicknesses, 0, 1);
         public void _TrailsFainter() => Step(_OPACITY_SHIFT, _opacities, 1, -1);
         public void _TrailsStronger() => Step(_OPACITY_SHIFT, _opacities, 1, 1);
+        public void _ToggleAltitude() => Toggle(_ALTITUDE);
+        public void _ToggleTextMatches() => ToggleLook(_TEXT_MATCHES);
+        public void _ToggleHealthBar() => ToggleLook(_HEALTH_BAR);
+        public void _ToggleFuelBar() => ToggleLook(_FUEL_BAR);
+        public void _LabelsFainter() => StepLook(_LABEL_OPACITY_SHIFT, _labelOpacities, -1);
+        public void _LabelsStronger() => StepLook(_LABEL_OPACITY_SHIFT, _labelOpacities, 1);
+        public void _TextFainter() => StepLook(_TEXT_OPACITY_SHIFT, _textOpacities, -1);
+        public void _TextStronger() => StepLook(_TEXT_OPACITY_SHIFT, _textOpacities, 1);
+        public void _LinesThinner() => StepLook(_LINE_SHIFT, _lineThicknesses, -1);
+        public void _LinesThicker() => StepLook(_LINE_SHIFT, _lineThicknesses, 1);
+        public void _RadiusSmaller() => StepLook(_RADIUS_SHIFT, _radii, -1);
+        public void _RadiusBigger() => StepLook(_RADIUS_SHIFT, _radii, 1);
         public void _SoundsQuieter() => StepFeedback(_SOUNDS_SHIFT, -1);
         public void _SoundsLouder() => StepFeedback(_SOUNDS_SHIFT, 1);
         public void _HapticsWeaker() => StepFeedback(_HAPTICS_SHIFT, -1);

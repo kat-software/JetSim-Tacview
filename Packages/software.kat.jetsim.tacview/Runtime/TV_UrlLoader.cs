@@ -63,6 +63,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _data = data;
             SetStatus("Loading the recording…");
             reader.StartDecode(data, this, nameof(_OnDecoded));
+            controls._OnLoadStarted(reader);
         }
 
         public override void OnStringLoadError(IVRCStringDownload result)

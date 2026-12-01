@@ -13,7 +13,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// <remarks>
     /// Goes on a trigger collider. Coming close is only ever heard from the trigger, so it costs nothing while the player is
     /// away. Leaving isn't left to the trigger, which can miss it: getting into a station inside it, or the collider turning
-    /// off, sends no exit. So while the table is on, it also checks the player's distance every second.
+    /// off, sends no exit. So while the table is on, it also checks the player's distance every second. A sphere is as big as
+    /// what the player has the table show.
     /// </remarks>
     [AddComponentMenu("KatSoftware/JetSim/Tacview/Table Zone")]
     [DisallowMultipleComponent]
@@ -71,12 +72,30 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _check.Kill();
             if (near)
             {
-                // Measured now, while the collider is on: its bounds are nothing when it isn't.
-                Bounds bounds = zone.bounds;
-                _range = Vector3.Distance(transform.position, bounds.center) + bounds.extents.magnitude + _MARGIN;
+                Measure();
                 _check = VRCTween.DelayedCall(this, nameof(_Check), _CHECK_INTERVAL);
             }
             controls._SetNear(near);
+        }
+
+        /// <summary>Done while the collider is on: its bounds are nothing when it isn't.</summary>
+        private void Measure()
+        {
+            Bounds bounds = zone.bounds;
+            _range = Vector3.Distance(transform.position, bounds.center) + (IsSphere() ? bounds.extents.x : bounds.extents.magnitude) + _MARGIN;
+        }
+
+        private bool IsSphere() => zone.GetComponent<SphereCollider>();
+
+        /// <summary>Makes a sphere this big, in metres. Any other shape stays as the world has it.</summary>
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal void _SetRadius(float radius)
+        {
+            if (!IsSphere()) return;
+            zone.GetComponent<SphereCollider>().radius = radius / Mathf.Max(transform.lossyScale.x, 1e-4f);
+            if (!_near) return;
+            Physics.SyncTransforms();
+            Measure();
         }
 
         /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>

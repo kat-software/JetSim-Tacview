@@ -116,6 +116,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private Color linkColor = new Color(1f, 1f, 1f, 0.6f);
         [Tooltip("The line around each aircraft. Needs a MeshFilter and a MeshRenderer with the Outline shader, and the Outline Depth shader as its second material. Leave it empty for no outlines.")]
         [SerializeField] private GameObject outlinePrefab;
+        [Tooltip("Draws the part of the map that fades out at the edge of the view, with the Map Rim shader. Without it, the map stops where the fade would start.")]
+        [SerializeField] private Material mapRimMaterial;
         [Tooltip("How far above its model a label sits, in map root units.")]
         [SerializeField] private float labelHeight = 0.02f;
         [Tooltip("Shown where a vehicle was destroyed, growing and fading out. A sphere 1 unit across with a transparent material. Leave it empty for no explosions.")]
@@ -166,7 +168,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Transform _mapRoot;
         private Vector3 _worldCentre;
         private float _inverseScale;
-        private Bounds _mapBounds; // Around the world centre, as high and deep as anything flies.
+        private Bounds _mapBounds; // Around what's in the middle, as high and deep as anything flies.
 
         // One model and label per vehicle slot, kept between recordings. A slot's model is replaced when its prefab changes.
         private Vector3[] _centres; // Where the recorded points are in the models, in metres.
@@ -436,14 +438,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     Transform panel = label.transform.Find("Panel");
                     _labelPanels[i] = panel;
                     _labelTextPlaces[i] = label.transform.Find("Text");
-                    if (panel) _labelPanelRenderers[i] = panel.GetComponent<Renderer>();
+                    if (panel) _labelPanelRenderers[i] = LabelRenderer(panel);
                 }
                 _labels[i].SetParent(_mapRoot, false);
                 ScaleLabel(_labels[i]);
                 _labelPairs[i] = _UNWRITTEN; // So it's written once it shows.
-                if (!_labelPanelRenderers[i]) continue;
-                _propertyBlock.SetColor("_Color", _iconColors[i]);
-                _labelPanelRenderers[i].SetPropertyBlock(_propertyBlock);
+                _labelEdges[i] = 1f;
+                _labelBars[i] = _NO_BARS;
+                ApplyLabel(i);
             }
             ScaleLines();
         }
@@ -488,6 +490,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _lines = lines;
             _outlines = outlines;
             _labelPairs = new int[_vehicleCount];
+            _labelEdges = new float[_vehicleCount];
+            _labelBars = new Vector4[_vehicleCount];
+            _labelBarHalves = new float[_vehicleCount];
             _halfSpans = new float[_vehicleCount];
             _centreOffsets = new Vector3[_vehicleCount];
             _models = models;
@@ -653,7 +658,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 float alpha = _planeAlpha[i];
                 bool visible = _onMap[i] && _present[i] && alpha > 0f;
                 Vector3 position = visible ? _curves[i].MultiplyPoint3x4(powers) : Vector3.zero;
-                if (_zoomed && visible) visible = IsOverTable(position);
+                float edge = 1f;
+                if (visible)
+                {
+                    visible = IsOverTable(position);
+                    edge = EdgeShare(position);
+                    alpha *= edge;
+                    if (edge <= 0f) visible = false;
+                }
                 if (_visible[i] != visible) SetVisible(i, visible);
                 if (!visible) continue;
                 if (_modelAlpha[i] != alpha) SetModelAlpha(i, alpha);
@@ -663,6 +675,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
                 if (hasLinks) _places[i] = position;
                 if (!hasLabels) continue;
+                if (_labelEdges[i] != edge) SetLabelEdge(i, edge);
                 _labels[i].SetLocalPositionAndRotation(position + new Vector3(0f, Mathf.Max(labelHeight, _halfSpans[i] * labelRise), 0f), labelRotation);
             }
             if (hasLinks) PlaceLinks(labelRotation);

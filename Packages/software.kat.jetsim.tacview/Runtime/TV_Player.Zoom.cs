@@ -6,8 +6,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// <remarks>
     /// Zoomed in, the map and everything on it get bigger together, and the table's middle follows the middle of the
     /// aircraft, sideways, or with followHeight in height too. Where that is follows the same curve between frames as the
-    /// aircraft do, so it's worked out once per frame pair. Anything past the table's edge is hidden. At a zoom of 1 the
-    /// table shows the whole map, around its world centre. Zoom is the viewer's own and isn't synced.
+    /// aircraft do, so it's worked out once per frame pair. Anything past the viewer's radius fades out and is hidden, however
+    /// high it is. At a zoom of 1 the table shows the whole map, around its world centre. Zoom is the viewer's own and isn't synced.
     /// </remarks>
     public partial class TV_Player
     {
@@ -22,14 +22,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _TELEPORT_SPEED = 1000f; // m/s. Faster than this is a respawn.
         private const float _ZOOM_LIFT = 0.08f; // Map units the lowest aircraft is kept above the table, zoomed in.
         private const float _FOCUS_EASE = 0.35f; // Per frame pair.
-        private const float _SUNK = 0.02f; // Map units under the table that still show, zoomed in.
 
         private float _zoom = 1f;
         private bool _zoomed;
         private float _tableScale = 1f;
         private Vector2 _mapHalfSize;
-        private float _viewX; // Half the table in map units.
-        private float _viewZ;
+        private const float _FADE_SHARE = 0.2f; // Of the radius, that fades out.
+        private const float _FADE_STEPS = 16f; // So what fades in Udon isn't set again every frame.
+        private float _viewMetres; // The viewer's preference, in the world. 0 without preferences, for the whole map.
+        private float _viewRadius = 2f; // In map units.
+        private float _viewFade = 0.4f;
+        private float _viewSquared = 4f;
+        private float _wholeSquared = 2.56f; // Within it, nothing fades.
         private int _focusPair = -1; // The pair these are for.
         private Vector3 _focusBefore;
         private Vector3 _focus0;
@@ -44,6 +48,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             zoom = Mathf.Clamp(zoom, 1f, _MAX_ZOOM);
             if (zoom == _zoom) return;
             _zoom = zoom;
+            ApplyView();
+        }
+
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal void _SetViewRadius(float metres)
+        {
+            if (metres == _viewMetres) return;
+            _viewMetres = metres;
             ApplyView();
         }
 
@@ -79,13 +91,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _zoomed = _zoom > _ZOOMED;
             float zoom = _zoomed ? _zoom : 1f;
             _inverseScale = zoom / _tableScale;
-            _viewX = _mapHalfSize.x / _tableScale;
-            _viewZ = _mapHalfSize.y / _tableScale;
-            _mapBounds = new Bounds(Vector3.zero, new Vector3(2f * _mapHalfSize.x / zoom, _MAP_HEIGHT, 2f * _mapHalfSize.y / zoom));
+            _viewRadius = _viewMetres > 0f ? _viewMetres / Mathf.Max(_mapRoot.lossyScale.x, 1e-4f) : _mapHalfSize.magnitude / _tableScale / (1f - _FADE_SHARE);
+            _viewFade = _viewRadius * _FADE_SHARE;
+            _viewSquared = _viewRadius * _viewRadius;
+            _wholeSquared = (_viewRadius - _viewFade) * (_viewRadius - _viewFade);
+            float across = 2f * _viewRadius / _inverseScale;
+            _mapBounds = new Bounds(Vector3.zero, new Vector3(across, _MAP_HEIGHT, across));
             if (_zoomed)
             {
-                // With the height followed, not under the table either.
-                if (followHeight) _mapBounds.center = new Vector3(0f, _MAP_HEIGHT / 2f - _SUNK / _inverseScale, 0f);
                 if (_focusWeights.Length < _vehicleCount) _focusWeights = new float[_vehicleCount];
             }
             _focusPair = -1;
@@ -151,9 +164,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             if (total <= 0f) return _worldCentre;
 
-            // Kept where the view stays on the map.
+            // From the map's middle, the further in it's zoomed the further it goes.
             Vector3 focus = sum / total;
             float share = 1f - 1f / _zoom;
+            float viewRange = _viewRadius / _inverseScale;
             focus.x = Mathf.Clamp(focus.x, -_mapHalfSize.x * share, _mapHalfSize.x * share);
             focus.z = Mathf.Clamp(focus.z, -_mapHalfSize.y * share, _mapHalfSize.y * share);
 
@@ -161,7 +175,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             // The lowest one in view and flying stays above the table, as high as without the zoom, or a little lift. One that's
             // slow, or leaving the view, counts less and less, so this moves smoothly.
-            float viewRange = _mapHalfSize.x / _zoom;
             float lowest = focus.y;
             for (int i = 0; i < n; i++)
             {
@@ -175,9 +188,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return _worldCentre + focus;
         }
 
-        /// <summary>Whether a place in map units is over the table. Only asked while zoomed in.</summary>
+        /// <summary>Whether a place in map units is in view.</summary>
         private bool IsOverTable(Vector3 local) =>
-            Mathf.Abs(local.x) <= _viewX && Mathf.Abs(local.z) <= _viewZ && (!followHeight || local.y >= -_SUNK);
+            local.x * local.x + local.z * local.z <= _viewSquared;
+
+        /// <summary>How much of what's at a place in map units shows, as ViewShare in TV_Pixels.cginc, in steps.</summary>
+        private float EdgeShare(Vector3 local)
+        {
+            float squared = local.x * local.x + local.z * local.z;
+            if (squared <= _wholeSquared) return 1f;
+            float share = Mathf.Clamp01((_viewRadius - Mathf.Sqrt(squared)) / _viewFade);
+            return Mathf.Ceil(share * share * (3f - 2f * share) * _FADE_STEPS) / _FADE_STEPS;
+        }
 
         #endregion // ZOOM
     }

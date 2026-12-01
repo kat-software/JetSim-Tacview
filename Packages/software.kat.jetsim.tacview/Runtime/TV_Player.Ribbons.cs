@@ -6,7 +6,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <remarks>
     /// A trail behind each aircraft like Tacview's: as wide as its wings and banked with them, light on top and dark
-    /// underneath, so it shows which way up the aircraft was all along it. The flight is cut into pieces of 64 frames, and
+    /// underneath, so it shows which way up the aircraft was all along it. The flight is cut into pieces of 32 frames, and
     /// only the pieces the trails reach into have a mesh, for every aircraft together. A mesh is made about a millisecond a
     /// frame, in world metres, along the same curve and rotations the models follow, and then left alone: the shader shows
     /// the part of it that's recent, so a playing replay only sets the time. Two rows of vertices sit on the flight path,
@@ -16,10 +16,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     {
         #region RIBBONS
 
-        private const int _RIBBON_SEGMENTS = 64; // Frame gaps a piece.
-        private const int _RIBBON_STEPS = 4; // Steps a frame gap.
+        private const int _RIBBON_SEGMENTS = 32; // Frame gaps a piece.
+        private const int _RIBBON_STEPS = 8; // Steps a frame gap, so one that rolls hard is smooth.
         private const int _RIBBON_ROWS = _RIBBON_SEGMENTS * _RIBBON_STEPS + 1;
-        private const int _RIBBON_CHUNK = 4; // Frame gaps of an aircraft between clock checks.
+        private const int _RIBBON_CHUNK = 2; // Frame gaps of an aircraft between clock checks.
         private const int _RIBBON_TRIANGLE_CHUNK = 32;
         private const float _RIBBON_MILLISECONDS = 1f;
         private const float _LONG_SEEK = 1f; // Seconds. Dragging the timeline further than this a frame, pieces would never get done,

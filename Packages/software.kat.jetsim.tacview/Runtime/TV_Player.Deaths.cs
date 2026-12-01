@@ -208,22 +208,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float fullScale = 2f * _EXPLOSION_RADIUS * _inverseScale * _objectScale; // The explosion model is a sphere 1 unit across.
             for (int d = first; d < cursor; d++)
             {
-                if (_zoomed)
-                {
-                    Vector3 place = ExplosionPlace(d);
-                    bool over = IsOverTable(place);
-                    SetExplosionActive(d, over);
-                    if (!over) continue;
-                    _explosions[d].localPosition = place;
-                }
-                else SetExplosionActive(d, true);
+                Vector3 place = ExplosionPlace(d);
+                bool over = IsOverTable(place);
+                SetExplosionActive(d, over);
+                if (!over) continue;
+                _explosions[d].localPosition = place;
                 float s = (time - _deathTimes[d]) / _EXPLOSION_DURATION;
                 float grown = 1f - (1f - s) * (1f - s);
                 _explosions[d].localScale = Vector3.one * (fullScale * grown);
                 Renderer explosionRenderer = _explosionRenderers[d];
                 if (!explosionRenderer) continue;
                 Color color = _explosionColor;
-                color.a *= 1f - s;
+                color.a *= (1f - s) * EdgeShare(place);
                 _propertyBlock.SetColor(fadeColorProperty, color);
                 explosionRenderer.SetPropertyBlock(_propertyBlock);
             }

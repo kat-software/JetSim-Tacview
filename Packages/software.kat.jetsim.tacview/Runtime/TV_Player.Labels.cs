@@ -32,7 +32,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _STRAIGHT = 0.5f; // Degrees a second. Below it, there's no turn to have a radius.
         private const float _MAX_ACCELERATION = 400f; // m/s². Beyond it, it's a teleport.
         private const float _POUNDS = 2.204623f; // From kg.
-        private const int _ANY_LABEL = TV_Preferences._BANDIT_DISTANCE - 1 | TV_Preferences._FUEL_PERCENT | TV_Preferences._FUEL_POUNDS | TV_Preferences._HEALTH;
+        private const int _ANY_LABEL = TV_Preferences._BANDIT_DISTANCE - 1 | TV_Preferences._FUEL_PERCENT | TV_Preferences._FUEL_POUNDS | TV_Preferences._HEALTH | TV_Preferences._ALTITUDE;
         private const int _ANY_DATA = _ANY_LABEL & ~(TV_Preferences._PILOT | TV_Preferences._CALLSIGN);
         private const int _ANY_MOTION = TV_Preferences._VERTICAL_SPEED | TV_Preferences._ANGLE_OF_ATTACK | TV_Preferences._G_FORCE | TV_Preferences._TURN_RATE | TV_Preferences._TURN_RADIUS;
 
@@ -48,6 +48,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Transform[] _labelTextPlaces = new Transform[0];
         private Renderer[] _labelPanelRenderers = new Renderer[0];
         private Vector2[] _labelSizes = new Vector2[0]; // Characters and lines each panel is sized for.
+        private readonly Vector4 _NO_BARS = new Vector4(-1f, 0f, -1f, 0f);
+        private float[] _labelEdges = new float[0]; // How much of each shows, at the edge of the view.
+        private Vector4[] _labelBars = new Vector4[0]; // Each one's health and fuel, and where those bars are.
+        private float[] _labelBarHalves = new float[0];
+        private Material _labelMaterial; // Every panel's.
+        private Color _labelFill;
+        private Color _labelTextColor = Color.black;
+        private float _labelOpacity = _USUAL_OPACITY; // The viewer's preferences.
+        private float _textOpacity = 1f;
+        private bool _textMatches; // The text has the outline's colour.
+        private bool _healthBar;
+        private bool _fuelBar;
+        private const float _USUAL_OPACITY = 0.65f; // From here, the outline is all there.
+        private const float _BAR_SHARE = 0.44f; // Of a line's height, half a bar.
         private int _labelCursor;
         private float _labelWait; // Seconds until the next text, while playing.
 
@@ -55,6 +69,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private string _labelText = "";
         private int _labelLines;
         private int _labelWidest;
+        private float _barHealth; // Or -1.
+        private float _barFuel;
+        private int _barHealthLine;
+        private int _barFuelLine;
 
         /// <remarks>Called by TV_Preferences.</remarks>
         internal void _SetShown(int settings)
@@ -110,6 +128,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _labelText = "";
             _labelLines = 0;
             _labelWidest = _LEAST_WIDTH;
+            _barHealth = -1f;
+            _barFuel = -1f;
             if ((_shown & TV_Preferences._PILOT) != 0)
             {
                 string pilot = _currentPilots[vehicle];
@@ -118,6 +138,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if ((_shown & TV_Preferences._CALLSIGN) != 0) AddLabelLine(_callsigns[vehicle] + "  " + _vehicleTypes[vehicle]);
             if (_pair >= 0 && (_shown & _ANY_DATA) != 0) AddFlightData(vehicle);
             text.text = _labelText;
+            SetBars(vehicle);
 
             // The panel is about as big as the text needs. Udon can't ask the text itself.
             Transform panel = _labelPanels[vehicle];
@@ -126,6 +147,109 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _labelSizes[vehicle] = size;
             SizePanel(panel, _labelTextPlaces[vehicle], _labelWidest, _labelLines);
         }
+
+        /// <summary>The viewer's preferences for what labels look like.</summary>
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal void _SetLabelLook(float opacity, float textOpacity, bool textMatches, bool healthBar, bool fuelBar)
+        {
+            bool bars = healthBar != _healthBar || fuelBar != _fuelBar;
+            if (!bars && opacity == _labelOpacity && textOpacity == _textOpacity && textMatches == _textMatches) return;
+            _labelOpacity = opacity;
+            _textOpacity = textOpacity;
+            _textMatches = textMatches;
+            _healthBar = healthBar;
+            _fuelBar = fuelBar;
+            ApplyLabelMaterial();
+            int count = _labelPairs.Length;
+            for (int i = 0; i < count; i++)
+            {
+                if (!_labels[i]) continue;
+                if (bars)
+                {
+                    _labelPairs[i] = _UNWRITTEN;
+                    if (_isLoaded && i < _vehicleCount && _visible[i] && ShowsLabels()) SetLabelText(i);
+                }
+                if (i < _vehicleCount) ApplyLabel(i);
+            }
+            ApplyLinkLooks();
+        }
+
+        /// <summary>A panel's renderer, with the material every panel shares.</summary>
+        private Renderer LabelRenderer(Transform panel)
+        {
+            Renderer panelRenderer = panel.GetComponent<Renderer>();
+            if (!_labelMaterial)
+            {
+                _labelMaterial = panelRenderer.material;
+                _labelFill = _labelMaterial.GetColor("_Fill");
+                TextMeshPro text = labelPrefab.GetComponentInChildren<TextMeshPro>(true);
+                if (text) _labelTextColor = text.color;
+                ApplyLabelMaterial();
+            }
+            panelRenderer.sharedMaterial = _labelMaterial;
+            return panelRenderer;
+        }
+
+        private void ApplyLabelMaterial()
+        {
+            if (!_labelMaterial) return;
+            Color fill = _labelFill;
+            fill.a = _labelOpacity;
+            _labelMaterial.SetColor("_Fill", fill);
+            _labelMaterial.SetFloat("_BarOpacity", _textOpacity);
+        }
+
+        /// <summary>The outline is as strong as the background gets, sooner.</summary>
+        private float OutlineOpacity() => Mathf.Min(_labelOpacity / _USUAL_OPACITY, 1f);
+
+        private void SetLabelEdge(int vehicle, float edge)
+        {
+            _labelEdges[vehicle] = edge;
+            ApplyLabel(vehicle);
+        }
+
+        /// <summary>A label's colours, and how much of it shows.</summary>
+        private void ApplyLabel(int vehicle)
+        {
+            float edge = _labelEdges[vehicle];
+            Color outline = _iconColors[vehicle];
+            if (_labelTexts[vehicle])
+            {
+                Color color = _textMatches ? outline : _labelTextColor;
+                color.a = _textOpacity * edge;
+                if (_labelTexts[vehicle].color != color) _labelTexts[vehicle].color = color;
+            }
+            Renderer panelRenderer = _labelPanelRenderers[vehicle];
+            if (!panelRenderer) return;
+            outline.a = OutlineOpacity();
+            _propertyBlock.Clear();
+            _propertyBlock.SetColor("_Color", outline);
+            _propertyBlock.SetVector("_Bars", _labelBars[vehicle]);
+            _propertyBlock.SetFloat("_BarHalf", _labelBarHalves[vehicle]);
+            _propertyBlock.SetFloat("_Fade", edge);
+            panelRenderer.SetPropertyBlock(_propertyBlock);
+            _propertyBlock.Clear();
+        }
+
+        /// <summary>Where the bars behind the text that was just put together are.</summary>
+        private void SetBars(int vehicle)
+        {
+            Vector4 bars = _NO_BARS;
+            float half = 0f;
+            if (_barHealth >= 0f || _barFuel >= 0f)
+            {
+                float height = _labelLines * _LINE_HEIGHT + _PANEL_PADDING;
+                half = _BAR_SHARE * _LINE_HEIGHT / height;
+                bars = new Vector4(_barHealth, BarMiddle(_barHealthLine, height), _barFuel, BarMiddle(_barFuelLine, height));
+            }
+            if (bars == _labelBars[vehicle] && half == _labelBarHalves[vehicle]) return;
+            _labelBars[vehicle] = bars;
+            _labelBarHalves[vehicle] = half;
+            ApplyLabel(vehicle);
+        }
+
+        /// <summary>The middle of a line, from the bottom, of the panel's height.</summary>
+        private float BarMiddle(int line, float height) => (_PANEL_PADDING * 0.5f + (_labelLines - line - 0.5f) * _LINE_HEIGHT) / height;
 
         private static void SizePanel(Transform panel, Transform text, int characters, int lines)
         {
@@ -140,6 +264,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void AddLabelLine(string line)
         {
             _labelText = _labelLines > 0 ? _labelText + "\n" + line : line;
+            _labelLines++;
+            if (line.Length > _labelWidest) _labelWidest = line.Length;
+        }
+
+        /// <summary>A line in white, over a bar.</summary>
+        private void AddBarLine(string line)
+        {
+            string text = "<color=#FFFFFF>" + line + "</color>";
+            _labelText = _labelLines > 0 ? _labelText + "\n" + text : text;
             _labelLines++;
             if (line.Length > _labelWidest) _labelWidest = line.Length;
         }
@@ -165,6 +298,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             if ((shown & TV_Preferences._TAS) != 0) AddLabelLine("TAS " + (airSpeed * _KNOTS).ToString("0"));
             if ((shown & TV_Preferences._MACH) != 0) AddLabelLine("Mach " + mach.ToString("0.00"));
+            if ((shown & TV_Preferences._ALTITUDE) != 0) AddLabelLine("ALT " + (altitude * _FEET).ToString("0"));
             if ((shown & _ANY_MOTION) != 0) AddMotion(vehicle, slot, here);
 
             // Per weight, so as heights: what the speed, the height and both are worth.
@@ -183,6 +317,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (float.IsNaN(fuel)) return;
             float full = _fullFuels[vehicle];
             bool pounds = full > 0f && (_shown & TV_Preferences._FUEL_POUNDS) != 0;
+            if (_fuelBar)
+            {
+                _barFuel = Mathf.Clamp01(fuel);
+                _barFuelLine = _labelLines;
+                string percent = (fuel * 100f).ToString("0") + "%";
+                string weight = pounds ? (fuel * full * _POUNDS).ToString("0") : "";
+                AddBarLine("Fuel " + (!pounds ? percent : (_shown & TV_Preferences._FUEL_PERCENT) == 0 ? weight : weight + ", " + percent));
+                return;
+            }
             if (pounds) AddLabelLine("Fuel " + (fuel * full * _POUNDS).ToString("0"));
             if (!pounds || (_shown & TV_Preferences._FUEL_PERCENT) != 0) AddLabelLine("Fuel " + (fuel * 100f).ToString("0") + "%");
         }
@@ -194,7 +337,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (float.IsNaN(health)) return;
             float percent = health * 100f;
             if (percent > 0f && percent < 1f) percent = 1f;
-            AddLabelLine("HP " + percent.ToString("0") + "%");
+            string line = "HP " + percent.ToString("0") + "%";
+            if (!_healthBar)
+            {
+                AddLabelLine(line);
+                return;
+            }
+            _barHealth = Mathf.Clamp01(health);
+            _barHealthLine = _labelLines;
+            AddBarLine(line);
         }
 
         private void AddMotion(int vehicle, int slot, Vector3 here)

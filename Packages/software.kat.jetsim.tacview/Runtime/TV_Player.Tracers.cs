@@ -56,6 +56,44 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _mergeRight;
         private int _mergeOut;
 
+        // When shooting starts: the first bullet after a while without any.
+        private const float _BURST_GAP = 2f;
+        private int _burstCursor; // Bullets looked at, in spawn order.
+        private int _burstCount;
+        private float[] _burstTimes = new float[16];
+
+        // The timeline's marks.
+        private TV_PlaybackControls _marksListener;
+        private int _marksVersion;
+
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal void _SetMarksListener(TV_PlaybackControls listener) => _marksListener = listener;
+        internal int _GetMarksVersion() => _marksVersion;
+        internal int _GetBurstCount() => _preparing ? 0 : _burstCount;
+        internal float[] _GetBurstTimes() => _burstTimes;
+        internal int _GetWeaponCount() => _trackCount;
+        internal float _GetWeaponTime(int weapon) => _trackKinds[weapon] == _WEAPON_BOMB ? _trackReleaseTimes[weapon] : _trackStarts[weapon];
+        internal bool _IsBomb(int weapon) => _trackKinds[weapon] == _WEAPON_BOMB;
+
+        /// <summary>A chunk of looking for where shooting starts.</summary>
+        private void BurstChunk()
+        {
+            int end = _burstCursor + _PREPARE_CHUNK < _bulletCount ? _burstCursor + _PREPARE_CHUNK : _bulletCount;
+            for (int i = _burstCursor; i < end; i++)
+            {
+                float spawn = _bulletSpawnTimes[_bulletOrder[i]];
+                if (i > 0 && spawn - _bulletSpawnTimes[_bulletOrder[i - 1]] < _BURST_GAP) continue;
+                if (_burstCount == _burstTimes.Length)
+                {
+                    var grown = new float[_burstCount * 2];
+                    _burstTimes.CopyTo(grown, 0);
+                    _burstTimes = grown;
+                }
+                _burstTimes[_burstCount++] = spawn;
+            }
+            _burstCursor = end;
+        }
+
         /// <summary>Copies the bullets from every bullet source of the recorder's last recording.</summary>
         private void GatherRecorderBullets()
         {
@@ -114,6 +152,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!tracerPrefab) _bulletCount = 0;
             _longestBullet = 0f;
             _prepared = 0;
+            _burstCursor = 0;
+            _burstCount = 0;
+            _marksVersion++;
             _runCount = 1;
             _runStarts[0] = 0;
             _preparing = _bulletCount > 0 || _groupStage != _GROUP_DONE;
@@ -133,9 +174,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (_groupStage != _GROUP_DONE) GroupChunk();
                 else if (_prepared < _bulletCount) SortChunk();
                 else if (_runCount > 1) MergeChunk();
+                else if (_burstCursor < _bulletCount) BurstChunk();
                 else
                 {
                     _preparing = false;
+                    _marksVersion++;
+                    if (_marksListener) _marksListener._OnMarksReady();
                     SetTracerGravity();
                     UpdateTracerSpeed();
                     ApplyTracers();
@@ -349,12 +393,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             float life = _bulletDeathTimes[bullet] - time;
             Vector3 place = (position - _worldCentre) * _inverseScale;
-            if (_zoomed)
-            {
-                // Over the table, and no further than about its edge.
-                if (!IsOverTable(place - _shift)) return;
-                life = Mathf.Min(life, _viewX / Mathf.Max(velocity.magnitude * _inverseScale, 0.001f));
-            }
+            // In view, and no further than about the edge of it.
+            if (!IsOverTable(place - _shift)) return;
+            life = Mathf.Min(life, _viewRadius / Mathf.Max(velocity.magnitude * _inverseScale, 0.001f));
 
             var emit = new ParticleSystem.EmitParams();
             emit.position = place;
@@ -391,6 +432,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void ClearTracers()
         {
             _bulletCount = 0;
+            _burstCount = 0;
+            _marksVersion++;
             _preparing = false;
             int systemCount = _tracerSystems.Length;
             for (int s = 0; s < systemCount; s++) _tracerSystems[s].Clear();

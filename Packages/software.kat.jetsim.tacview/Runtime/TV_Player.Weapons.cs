@@ -284,7 +284,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     else if (!GuidedPose(t, time, out position, out rotation)) continue;
 
                     Vector3 place = (position - _worldCentre) * _inverseScale - _shift;
-                    if (_zoomed && !IsOverTable(place)) continue;
+                    if (!IsOverTable(place)) continue;
                     Transform model = isBomb ? PooledWeapon(_WEAPON_BOMB, bombs++)
                         : isGroundAttack ? PooledWeapon(_WEAPON_GROUND_ATTACK, groundMissiles++) : PooledWeapon(_WEAPON_GUIDED, missiles++);
                     model.localPosition = place;
@@ -294,7 +294,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
                 if (!explosionPrefab || time >= over || !_trackExploded[t]) continue;
                 Vector3 burstPlace = (_trackEndPositions[t] - _worldCentre) * _inverseScale - _shift;
-                if (_zoomed && !IsOverTable(burstPlace)) continue;
+                if (!IsOverTable(burstPlace)) continue;
                 float s = (time - end) / _WEAPON_EXPLOSION_SECONDS;
                 Transform burst = PooledBurst(bursts);
                 burst.localPosition = burstPlace;
@@ -303,7 +303,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (burstRenderer)
                 {
                     Color color = _explosionColor;
-                    color.a *= 1f - s;
+                    color.a *= (1f - s) * EdgeShare(burstPlace);
                     _propertyBlock.SetColor(fadeColorProperty, color);
                     burstRenderer.SetPropertyBlock(_propertyBlock);
                 }

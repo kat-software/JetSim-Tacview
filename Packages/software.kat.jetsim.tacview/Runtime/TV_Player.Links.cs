@@ -24,6 +24,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Transform[] _linkLines = new Transform[0]; // By the vehicle they're from, made when they first show.
         private Transform[] _linkLabels = new Transform[0];
         private TextMeshPro[] _linkTexts = new TextMeshPro[0];
+        private Renderer[] _linkPanels = new Renderer[0];
         private bool[] _linkShown = new bool[0];
 
         private bool ShowsLinks() => linesPrefab && labelPrefab && (_shown & TV_Preferences._BANDIT_DISTANCE) != 0;
@@ -37,10 +38,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 var lines = new Transform[_vehicleCount];
                 var labels = new Transform[_vehicleCount];
                 var texts = new TextMeshPro[_vehicleCount];
+                var panels = new Renderer[_vehicleCount];
                 var shown = new bool[_vehicleCount];
                 _linkLines.CopyTo(lines, 0);
                 _linkLabels.CopyTo(labels, 0);
                 _linkTexts.CopyTo(texts, 0);
+                _linkPanels.CopyTo(panels, 0);
+                _linkPanels = panels;
                 _linkLines = lines;
                 _linkLabels = labels;
                 _linkTexts = texts;
@@ -114,12 +118,33 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             label.transform.SetParent(_mapRoot, false);
             ScaleLabel(label.transform);
             Transform panel = label.transform.Find("Panel");
-            if (panel)
-            {
-                _propertyBlock.SetColor("_Color", linkColor);
-                panel.GetComponent<Renderer>().SetPropertyBlock(_propertyBlock);
-            }
+            if (panel) _linkPanels[vehicle] = LabelRenderer(panel);
+            ApplyLinkLook(vehicle);
             SizePanel(panel, label.transform.Find("Text"), _LINK_WIDTH, 1);
+        }
+
+        private void ApplyLinkLooks()
+        {
+            int count = _linkLabels.Length;
+            for (int i = 0; i < count; i++)
+                if (_linkLabels[i]) ApplyLinkLook(i);
+        }
+
+        private void ApplyLinkLook(int vehicle)
+        {
+            if (_linkTexts[vehicle])
+            {
+                Color color = _textMatches && _labelOpacity < _USUAL_OPACITY * 0.5f ? linkColor : _labelTextColor; // Its outline's white, which nobody can read on white.
+                color.a = _textOpacity;
+                _linkTexts[vehicle].color = color;
+            }
+            if (!_linkPanels[vehicle]) return;
+            Color outline = linkColor;
+            outline.a = OutlineOpacity();
+            _propertyBlock.Clear();
+            _propertyBlock.SetColor("_Color", outline);
+            _linkPanels[vehicle].SetPropertyBlock(_propertyBlock);
+            _propertyBlock.Clear();
         }
 
         private void ScaleLinkLabels()
