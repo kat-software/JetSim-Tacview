@@ -101,6 +101,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 explosionMaterial), Vector3.one);
             GameObject label = MakeLabel(templates.transform);
             GameObject ribbon = MakeRibbon(templates.transform);
+            GameObject weaponTrail = MakeWeaponTrail(templates.transform);
             GameObject lines = MakeLines(templates.transform);
             GameObject outline = MakeOutline(templates.transform);
             ParticleSystem flares = MakeDecoys("Flares", templates.transform, 0.014f, new Color(1f, 0.7f, 0.25f, 1f));
@@ -114,7 +115,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             feedText.alignment = TextAlignmentOptions.Bottom;
             feedText.rectTransform.sizeDelta = new Vector2(1.6f, 0.4f);
             Set(player, ("table", table), ("fallbackModel", fallback), ("labelPrefab", label), ("labelHeight", 0.015f), ("explosionPrefab", explosion),
-                ("tracerPrefab", tracers), ("missileModel", missile), ("bombModel", bomb), ("ribbonPrefab", ribbon), ("linesPrefab", lines), ("outlinePrefab", outline), ("flarePrefab", flares), ("chaffPrefab", chaff), ("killFeedText", feedText));
+                ("tracerPrefab", tracers), ("missileModel", missile), ("bombModel", bomb), ("ribbonPrefab", ribbon), ("weaponTrailPrefab", weaponTrail), ("linesPrefab", lines), ("outlinePrefab", outline), ("flarePrefab", flares), ("chaffPrefab", chaff), ("killFeedText", feedText));
 
             // Encoding, sharing, saving and loading.
             GameObject writerObject = Make("Compact Writer", root.transform);
@@ -922,6 +923,17 @@ namespace KatSoftware.JetSim.Tacview.Editor
         {
             GameObject go = Make("Tacview Player Object", null, typeof(VRCPlayerObject), typeof(VRCEnablePersistence));
             Add<TV_RecordingStore>(go);
+            return go;
+        }
+
+        public static GameObject MakeWeaponTrail(Transform parent)
+        {
+            GameObject go = Make("Weapon Trails", parent, typeof(MeshFilter), typeof(MeshRenderer));
+            var renderer = go.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = MakeMaterial("TV_WeaponTrail", "KatSoftware/JetSim/Tacview/Weapon Trail", Color.white);
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            go.SetActive(false);
             return go;
         }
 

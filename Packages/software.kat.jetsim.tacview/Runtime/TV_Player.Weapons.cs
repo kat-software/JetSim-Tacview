@@ -70,7 +70,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             TV_Recorder r = recorder_Singleton;
             CopyTracks(r.TrackCount, r.TrackKinds, r.TrackStarts, r.TrackEnds, r.TrackExploded, r.TrackEndPositions, r.TrackReleaseTimes,
-                r.TrackReleasePositions, r.TrackReleaseVelocities, r.TrackDrags, r.TrackFixedSteps);
+                r.TrackReleasePositions, r.TrackReleaseVelocities, r.TrackDrags, r.TrackFixedSteps, r.TrackLaunchers);
             _weaponGravity = Physics.gravity;
 
             // The recorder's samples are in time order among all weapons, so they're grouped by track over the next frames.
@@ -134,7 +134,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void GatherReaderWeapons(TV_CompactReader reader)
         {
             CopyTracks(reader.TrackCount, reader.TrackKinds, reader.TrackStarts, reader.TrackEnds, reader.TrackExploded, reader.TrackEndPositions,
-                reader.TrackReleaseTimes, reader.TrackReleasePositions, reader.TrackReleaseVelocities, reader.TrackDrags, reader.TrackFixedSteps);
+                reader.TrackReleaseTimes, reader.TrackReleasePositions, reader.TrackReleaseVelocities, reader.TrackDrags, reader.TrackFixedSteps, reader.TrackLaunchers);
             _weaponGravity = reader.Gravity;
             _groupStage = _GROUP_DONE;
             System.Array.Copy(reader.TrackSampleStarts, _trackSampleStarts, _trackCount);
@@ -147,11 +147,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         private void CopyTracks(int count, int[] kinds, float[] starts, float[] ends, bool[] exploded, Vector3[] endPositions, float[] releaseTimes,
-            Vector3[] releasePositions, Vector3[] releaseVelocities, float[] drags, float[] steps)
+            Vector3[] releasePositions, Vector3[] releaseVelocities, float[] drags, float[] steps, int[] launchers)
         {
             if (_trackKinds.Length < count)
             {
                 _trackKinds = new int[count];
+                _trackLaunchers = new int[count];
                 _trackStarts = new float[count];
                 _trackEnds = new float[count];
                 _trackExploded = new bool[count];
@@ -166,6 +167,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             _trackCount = count;
             System.Array.Copy(kinds, _trackKinds, count);
+            System.Array.Copy(launchers, _trackLaunchers, count);
             System.Array.Copy(starts, _trackStarts, count);
             System.Array.Copy(ends, _trackEnds, count);
             System.Array.Copy(exploded, _trackExploded, count);
@@ -196,6 +198,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 }
                 _trackOrder[j] = t;
             }
+            PrepareWeaponTrails();
             _trackTime = float.PositiveInfinity; // So the first time starts from the beginning.
         }
 
@@ -221,8 +224,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 _trackCursor = 0;
                 _activeCount = 0;
+                HideLaterWeaponTrails(time);
             }
             _trackTime = time;
+            bool trails = ShowsWeaponTrails();
+            if (_weaponTrailMaterial) _weaponTrailMaterial.SetFloat(_ribbonNowId, time);
             while (_trackCursor < _trackCount && _trackStarts[_trackOrder[_trackCursor]] <= time) _activeTracks[_activeCount++] = _trackOrder[_trackCursor++];
 
             int active = _activeCount;
@@ -231,8 +237,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 int t = _activeTracks[i];
                 float end = _trackEnds[t];
-                if (time >= (_trackExploded[t] ? end + _WEAPON_EXPLOSION_SECONDS : end)) continue; // Over.
+                float over = _trackExploded[t] ? end + _WEAPON_EXPLOSION_SECONDS : end;
+                if (time >= (trails ? Mathf.Max(over, end + ribbonSeconds) : over))
+                {
+                    HideWeaponTrail(t);
+                    continue;
+                }
                 _activeTracks[kept++] = t;
+                if (trails) ShowWeaponTrail(t);
 
                 if (time < end)
                 {
@@ -258,7 +270,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     continue;
                 }
 
-                if (!explosionPrefab) continue;
+                if (!explosionPrefab || time >= over || !_trackExploded[t]) continue;
                 Vector3 burstPlace = (_trackEndPositions[t] - _worldCentre) * _inverseScale - _shift;
                 if (_zoomed && !IsOverTable(burstPlace)) continue;
                 float s = (time - end) / _WEAPON_EXPLOSION_SECONDS;
@@ -436,6 +448,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void HideWeapons()
         {
+            HideWeaponTrails();
             HidePooled(_missiles, 0, _missilesShown);
             HidePooled(_bombs, 0, _bombsShown);
             HidePooled(_bursts, 0, _burstsShown);

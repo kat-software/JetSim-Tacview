@@ -26,7 +26,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (trailOpacity != _trailOpacity)
             {
+                bool hadTrails = _trailOpacity > 0f;
                 _trailOpacity = trailOpacity;
+                if (hadTrails != trailOpacity > 0f && _isLoaded && _awake)
+                {
+                    HideWeaponTrails();
+                    _trackTime = float.PositiveInfinity; // Goes through the weapons again, since some only have a trail left.
+                    ApplyWeapons();
+                }
                 if (_ribbonRoot) _ribbonMaterial.SetFloat("_Alpha", trailOpacity);
             }
             if (outlined != _outlined)

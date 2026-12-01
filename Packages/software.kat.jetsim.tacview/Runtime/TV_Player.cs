@@ -102,6 +102,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private bool tintModels = true;
         [Tooltip("The trail behind each aircraft. Needs a MeshFilter and a MeshRenderer with the Ribbon shader. Leave it empty for no trails.")]
         [SerializeField] private GameObject ribbonPrefab;
+        [Tooltip("The line behind a missile or a bomb. Needs a MeshFilter and a MeshRenderer with the Weapon Trail shader. Leave it empty for none. They need the aircraft's trails.")]
+        [SerializeField] private GameObject weaponTrailPrefab;
         [Tooltip("How many seconds of flight a trail shows.")]
         [SerializeField] private float ribbonSeconds = 20f;
         [Tooltip("Zoomed in, keeps the lowest aircraft just above the table too. Otherwise the view only follows sideways, and the ground stays where it is.")]
