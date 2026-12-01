@@ -80,7 +80,7 @@ In Tacview, pilots show up as pilot names, and the rest as TakenOff, Landed and 
 Drop the `Tacview Table` prefab into the world, next to the `Tacview` prefab. It has everything wired together: the table and its map root, the replay player, the playback controls with a timeline, trim handles and kill marks, playing for everyone, saved recordings, loading from a URL, and a UI for all of it.
 
 * **The map:** set the `TV_Table`'s **World Centre** (its height should be the ground's), **Scale** (world metres per map unit, 12,500 by default, so the 1.6 m table shows 20 km) and **Map Half Size**. The terrain is made from the world's colliders and a picture from above, on build if there's none yet; press **Bake Terrain** on the `TV_Table` after changing the world. Anything else for the map goes under **Table/Map/Map Content** in world coordinates at its real size, with the `KatSoftware/JetSim/Tacview/Map` shader, which cuts it off at the table's edges. Turn off **Bake Terrain** if you bring your own terrain.
-* **The zoom:** the **Zoom** slider goes from the whole map to 100×, only for whoever moves it. The map, the aircraft and everything else get bigger together, and the view follows the middle of the moving aircraft sideways. **Follow Height** keeps the lowest aircraft just over the table too, so the ground sinks under it.
+* **The zoom:** the **Zoom** slider goes from the whole map, 100%, to 10,000%, only for whoever moves it. The map, the aircraft and everything else get bigger together, and the view follows the middle of the moving aircraft sideways. **Follow Height** keeps the lowest aircraft just over the table too, so the ground sinks under it.
 * **Models:** give each vehicle recorder a **Table Model** at its real size in metres; the table scales it with the map. Its pivot goes where the tracked transform's is. Vehicles without one use the fallback model under **Player/Templates**, where the label, line, outline, trail, explosion, tracer, flare, missile and bomb templates are too. At 1× a 15 m aircraft is 1.2 mm on the table, so **Model Scale** on the player can make them bigger than real. The main directional light, vertex lights and light probes light the models and terrain; other realtime lights don't. Models, trails and label borders have the vehicle recorder's colour. Building makes a mesh for each model's outline, in `Assets/KatSoftware/JetSim/Tacview/Outlines`; it's drawn along the model's edges. Models' materials are drawn at a render queue of 2995 at least, so opaque ones don't receive shadows on the table.
 * **Preferences:** a window with what each player's own labels and lines show. See below.
 * **The zone:** the table only does anything for players inside its **Zone** trigger, so resize it to where people watch from. Outside it, the UI and replay are off, and a shared recording isn't decoded until they come.
@@ -94,7 +94,7 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 
 * **No Labels:** no labels and no lines.
 * **Names Only:** the pilot's name, and no lines.
-* **Default:** the pilot's name, IAS, AoA, G, turn rate, turn radius, specific energy, fuel and HP, with the lift vector and waterline lines.
+* **Default:** the pilot's name, callsign and type, IAS, AoA, G, turn rate, turn radius, specific energy, fuel in percent and HP, with the distance to the nearest bandit and the lift vector and waterline lines.
 * **Custom:** keeps everything as it is.
 
 | Setting | In the label | |
@@ -109,18 +109,18 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 | Turn Rate | TRT | Degrees per second |
 | Turn Radius | TRD | Feet |
 | Energy | KE, PE, SE | Feet. Kinetic, potential and specific energy, any of the three |
-| Fuel | Fuel | Pounds, or percent for a vehicle without **Full Fuel Kilograms**. Left out where the fuel isn't known |
+| Fuel | Fuel | Percent, pounds or both. Pounds are percent for a vehicle without **Full Fuel Kilograms**. Left out where the fuel isn't known |
 | HP | HP | Percent. Left out where the health isn't known |
-| Distance to Bandit | DTB | Nautical miles, to the nearest living aircraft of another colour |
+| Distance to Bandit | | On a line to the nearest living aircraft of another colour, in nautical miles. Two that are each other's nearest share one. Only between aircraft that are over the table |
 | Lift Vector Line | | Solid red, as in Tacview |
 | 3-9 Line | | Solid, in the aircraft's light colour. Tacview has none; it has this look for its course line |
 | Waterline | | Where the nose points: dashed, in the aircraft's light colour, as Tacview's heading line |
 
 The rest has nothing to do with the declutter level:
 
-* **Text Size:** the labels', 50% to 400% of the prefab's, 150% at first.
-* **Trail Opacity:** next to the aircraft, from where trails fade with age. Off, or 10% to 100%, 95% at first.
-* **Scale:** how much bigger than real the aircraft and weapons are, 0.5x to 10x, 2x at first, with their explosions, trails and lines. It's on top of the player's **Model Scale**.
+* **Text Size:** the labels', 50% to 400% of the prefab's, 200% at first.
+* **Trail Opacity:** next to the aircraft, from where trails fade with age. Off, or 10% to 100%, 20% at first.
+* **Scale:** how much bigger than real the aircraft and weapons are, 50% to 1,000%, 200% at first, with their explosions, trails and lines. It's on top of the player's **Model Scale**.
 * **Enlarge When Zoomed Out:** keeps them at least 1:600, so a 15 m jet is at least 25 mm on the table. Zoomed in past that, they're at the scale above. Off at first.
 * **White Outline:** around each aircraft, as Tacview's selected objects.
 * **Outline Thickness:** in pixels of a picture 1,440 pixels high, 0.5 to 8, 2 at first. A thicker one shows on smaller aircraft too.
