@@ -882,8 +882,9 @@ MonoBehaviour:
       Data: 62|UnityEngine.TooltipAttribute, UnityEngine.CoreModule
     - Name: tooltip
       Entry: 1
-      Data: What to sort by. Point its buttons at _SortByDate, _SortByName, _SortBySize
-        and _SortByAuthor, and what's around it at _SortMenuClose.
+      Data: What to sort by. Point its buttons at _SortByDate, _SortByName, _SortBySize,
+        _SortByAuthor, _SortByDuration and _SortBySaved, and what's around it at
+        _SortMenuClose.
     - Name: 
       Entry: 8
       Data: 
