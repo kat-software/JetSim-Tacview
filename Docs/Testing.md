@@ -40,10 +40,10 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - **Reset to the World's Defaults** asks first, then puts every setting back, also after rejoining. A fresh player starts with the world's defaults.
 - **Credits** opens over the preferences and scrolls, **Back** goes back to them, and a click beside the window closes both.
 - Sort the recordings by date, name, size, author, duration and last saved, both ways round. The selected one stays selected, Load, Delete and Copy to Mine act on it, and the sorting is the same after rejoining. By last saved, one saved over or copied goes first. A click beside the menu closes it.
-- **View Radius** changes how far the replay reaches and how close you have to be. Terrain, aircraft, labels and trails fade out at its edge, against the ground and against the sky.
+- **View Radius** changes how far the replay reaches and how close you have to be. Terrain, aircraft, labels, trails, missiles, tracers and flares fade out at its edge, against the ground and against the sky.
 - Label opacity off leaves only text, also in the outline's color. The health and fuel bars are behind their lines at every text size, and their colors change as they go down.
 - Trails of a jet that rolls hard are smooth, and labels' outlines don't flicker from a few metres away.
-- Loading a recording and selecting one to see its pilots each show a progress bar.
+- Loading a recording and selecting one to see its pilots each show a progress bar, and a URL that downloads a spinner.
 - A button that's pointed at is clearly brighter, and the runway panel's text stays on one line while it saves.
 - The kill messages have both players' names in their sides' colors. Missiles, bombs and shooting have marks on the timeline.
 - Disabled buttons' text and icons are dim, and bright again when they're enabled: lock and unlock, select and deselect a recording, start and stop recording.

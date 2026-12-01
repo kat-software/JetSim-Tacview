@@ -26,6 +26,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Material[] _lateMaterials = new Material[0]; // The same, drawn after them.
         private Material[] _outlineMaterials = new Material[0]; // Every aircraft's outline's, made from the prefab's.
         private Renderer[] _weaponOutlines = new Renderer[0];
+        private Material[] _edgeSources = new Material[0]; // Weapons' materials,
+        private Material[] _edgeCopies = new Material[0]; // and the same, fading at the edge of the view.
         private Material[] _weaponOutlineMaterials = new Material[0];
 
         /// <summary>Gives a vehicle slot's new model its outline.</summary>
@@ -56,6 +58,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_weaponOutlineMaterials.Length == 0)
             {
                 _weaponOutlineMaterials = outlineRenderer.materials;
+                foreach (Material material in _weaponOutlineMaterials) AddCutMaterial(material);
                 ApplyOutlineWidth();
             }
             outlineRenderer.sharedMaterials = _weaponOutlineMaterials;
@@ -65,6 +68,51 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             grown[count] = outlineRenderer;
             _weaponOutlines = grown;
             outlineRenderer.gameObject.SetActive(_outlined);
+        }
+
+        /// <summary>
+        /// Has a weapon's materials fade out at the edge of the view, if they can. Weapons share the copies, as with the
+        /// queues, so they're still drawn together.
+        /// </summary>
+        private void FadeAtEdge(Renderer[] renderers)
+        {
+            foreach (Renderer weaponRenderer in renderers)
+            {
+                Material[] materials = weaponRenderer.sharedMaterials;
+                int count = materials.Length;
+                bool changed = false;
+                bool missing = false;
+                for (int m = 0; m < count; m++)
+                {
+                    if (!materials[m] || !materials[m].HasProperty("_TableView")) continue;
+                    changed = true;
+                    if (System.Array.IndexOf(_edgeSources, materials[m]) < 0) missing = true;
+                }
+                if (!changed) continue;
+
+                Material[] copies = missing ? weaponRenderer.materials : null;
+                for (int m = 0; m < count; m++)
+                {
+                    Material material = materials[m];
+                    if (!material || !material.HasProperty("_TableView")) continue;
+                    int index = System.Array.IndexOf(_edgeSources, material);
+                    if (index < 0)
+                    {
+                        index = _edgeSources.Length;
+                        var sources = new Material[index + 1];
+                        var edges = new Material[index + 1];
+                        _edgeSources.CopyTo(sources, 0);
+                        _edgeCopies.CopyTo(edges, 0);
+                        sources[index] = material;
+                        edges[index] = copies[m];
+                        _edgeSources = sources;
+                        _edgeCopies = edges;
+                        AddCutMaterial(copies[m]);
+                    }
+                    materials[m] = _edgeCopies[index];
+                }
+                weaponRenderer.sharedMaterials = materials;
+            }
         }
 
         /// <summary>A model's outline, under it, or null if it has no mesh for one.</summary>

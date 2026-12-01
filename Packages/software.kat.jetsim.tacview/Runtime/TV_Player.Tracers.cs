@@ -328,6 +328,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             tracers.localPosition = -_shift;
             tracers.localRotation = Quaternion.identity;
             ParticleSystem system = copy.GetComponent<ParticleSystem>();
+            AddCutMaterial(copy.GetComponent<Renderer>().material);
+            UpdateCut();
             if (_awake) system.Play(); // Emitted particles only move while the system plays. Paused, its speed is 0.
             systems[count] = system;
             scales[count] = gravityScale;
@@ -393,9 +395,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             float life = _bulletDeathTimes[bullet] - time;
             Vector3 place = (position - _worldCentre) * _inverseScale;
-            // In view, and no further than about the edge of it.
-            if (!IsOverTable(place - _shift)) return;
-            life = Mathf.Min(life, _viewRadius / Mathf.Max(velocity.magnitude * _inverseScale, 0.001f));
+            // Only if it could come into view, and no longer than it takes to cross it. Its shader fades it.
+            Vector3 local = place - _shift;
+            float speed = Mathf.Max(velocity.magnitude * _inverseScale, 0.001f);
+            float outside = Mathf.Sqrt(local.x * local.x + local.z * local.z);
+            if (outside > _viewRadius + speed * life) return;
+            life = Mathf.Min(life, (outside + _viewRadius) / speed);
 
             var emit = new ParticleSystem.EmitParams();
             emit.position = place;

@@ -126,7 +126,7 @@ The rest has nothing to do with the declutter level:
 * **Health as a Bar** and **Fuel as a Bar:** a colored bar with white text in it, instead of the line in the label.
 * **Altitude (ALT):** above sea level, in feet. Off at first.
 * **Line Thickness:** the lift vector's, 3-9 line's and waterline's, from 25 to 800%.
-* **View Radius:** how far from its middle the table shows things, from 1.5 to 10 m, in a cylinder that fades out at its edge. Tracers, flares and missiles stop at it without fading. A map that's bigger than that only shows whole with a bigger radius.
+* **View Radius:** how far from its middle the table shows things, from 1.5 to 10 m, in a cylinder that fades out at its edge. A map that's bigger than that only shows whole with a bigger radius.
 * **Outline Thickness:** in pixels of a picture 1,440 pixels high, 0.5 to 8, 2 at first. A thicker one shows on smaller aircraft too.
 * **Icons:** which pack the buttons' icons are from: Lucide, Tabler, Phosphor, Material or Font Awesome.
 * **UI Sounds:** how loud the buttons' sounds are, from off to 200%.

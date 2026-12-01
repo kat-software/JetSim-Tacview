@@ -192,6 +192,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool IsOverTable(Vector3 local) =>
             local.x * local.x + local.z * local.z <= _viewSquared;
 
+        /// <summary>The same, or half as far again outside it.</summary>
+        private bool IsNearView(Vector3 local) => local.x * local.x + local.z * local.z <= _viewSquared * 2.25f;
+
         /// <summary>How much of what's at a place in map units shows, as ViewShare in TV_Pixels.cginc, in steps.</summary>
         private float EdgeShare(Vector3 local)
         {

@@ -415,10 +415,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     model.name = (bomb ? "Replay Bomb " : groundAttack ? "Replay Ground Missile " : "Replay Missile ") + i;
                     model.transform.SetParent(_mapRoot, false);
                     model.transform.localScale = prefab.transform.localScale * (_inverseScale * _objectScale);
+                    Renderer[] renderers = model.GetComponentsInChildren<Renderer>(true); // Without the outline.
                     AddWeaponOutline(model, prefab);
+                    FadeAtEdge(renderers);
                     model.SetActive(false);
                     grown[i] = model.transform;
                 }
+                UpdateCut();
                 pool = grown;
                 if (bomb) _bombs = pool;
                 else if (groundAttack) _groundMissiles = pool;

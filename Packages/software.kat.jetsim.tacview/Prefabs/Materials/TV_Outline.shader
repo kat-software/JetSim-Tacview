@@ -8,6 +8,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
         _Color ("Color", Color) = (1, 1, 1, 1)
         _Pixels ("Width, in pixels of a 1440 pixel high picture", Float) = 1.5
         _Most ("Most of half the model's length", Float) = 0.12
+        [HideInInspector] _TableView ("What the table shows; see TV_Pixels.cginc", Vector) = (0, 0, 0, 0)
     }
 
     SubShader
@@ -26,6 +27,8 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
             #pragma multi_compile_instancing
             #include "TV_Outline.cginc"
 
+            float4x4 _WorldToTable;
+            float4 _TableView;
             static const float _SHORT = 1.2; // How many lines over each other are as strong as one.
 
             struct v2f
@@ -33,6 +36,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
                 float4 pos : SV_POSITION;
                 float3 place : TEXCOORD0; // Pixels along the edge and across it, and 1, times w, so they're straight on the screen.
                 nointerpolation float3 size : TEXCOORD1; // The edge's length, half the line's width, and how strong it is.
+                nointerpolation float share : TEXCOORD2; // Of it that's in view.
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -45,6 +49,8 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
 
+                // Only weapons' have a view. Aircraft's fade with their models.
+                o.share = ViewShare(mul(_WorldToTable, mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1))).xyz, _TableView);
                 bool atEnd = abs(v.uv.y) > 1.5;
                 float4 here = UnityObjectToClipPos(v.vertex);
                 float4 there = UnityObjectToClipPos(float4(v.other, 1));
@@ -83,7 +89,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
                 // Round ends, so the lines of two edges meet.
                 float past = max(max(-place.x, place.x - i.size.x), 0);
                 fixed4 c = UNITY_ACCESS_INSTANCED_PROP(Props, _Color);
-                c.a *= Coverage(i.size.y, length(float2(past, place.y))) * i.size.z;
+                c.a *= Coverage(i.size.y, length(float2(past, place.y))) * i.size.z * i.share;
                 clip(c.a - 0.002);
                 return c;
             }

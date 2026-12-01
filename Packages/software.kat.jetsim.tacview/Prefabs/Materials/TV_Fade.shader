@@ -9,6 +9,7 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
         _Color ("Color", Color) = (1, 1, 1, 1)
         _MainTex ("Texture (alpha fades it)", 2D) = "white" {}
         [ToggleUI] _ZWrite ("Write depth", Float) = 1
+        [HideInInspector] _TableView ("What the table shows; see TV_Pixels.cginc", Vector) = (0, 0, 0, 0)
     }
 
     SubShader
@@ -22,7 +23,10 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
         #include "Lighting.cginc"
         #include "AutoLight.cginc"
         #include "UnityStandardUtils.cginc"
+        #include "TV_Pixels.cginc"
 
+        float4x4 _WorldToTable;
+        float4 _TableView;
         sampler2D _MainTex;
         float4 _MainTex_ST;
         UNITY_INSTANCING_BUFFER_START(Props)
@@ -74,6 +78,7 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
             UNITY_SETUP_INSTANCE_ID(i);
             UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
             fixed4 c = tex2D(_MainTex, i.uv) * UNITY_ACCESS_INSTANCED_PROP(Props, _Color);
+            c.a *= ViewShare(mul(_WorldToTable, float4(i.world, 1)).xyz, _TableView); // Only weapons' materials have a view.
             float3 normal = normalize(i.normal);
             UNITY_LIGHT_ATTENUATION(attenuation, i, i.world)
             fixed3 color = c.rgb * _LightColor0.rgb * (max(0, dot(normal, normalize(UnityWorldSpaceLightDir(i.world)))) * attenuation);

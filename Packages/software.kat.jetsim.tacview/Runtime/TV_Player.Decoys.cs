@@ -53,6 +53,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private ParticleSystem DecoySystem(ParticleSystem prefab, string systemName)
         {
             GameObject copy = Instantiate(prefab.gameObject);
+            AddCutMaterial(copy.GetComponent<Renderer>().material);
+            UpdateCut();
             copy.name = systemName;
             copy.SetActive(_awake);
             Transform decoys = copy.transform;
@@ -143,7 +145,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Vector3 left = velocity + rotation * (new Vector3(side, -1f, 0f).normalized * _DECOY_EJECT_SPEED) - terminal;
                 Vector3 position = start + terminal * since + left * ((1f - slowed) / _DECOY_DRAG);
                 Vector3 place = (position - _worldCentre) * _inverseScale;
-                if (!IsOverTable(place - _shift)) continue;
+                if (!IsNearView(place - _shift)) continue; // They drift in and out, and their shader fades them.
 
                 var emit = new ParticleSystem.EmitParams();
                 emit.position = place;
