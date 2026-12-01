@@ -130,6 +130,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private ParticleSystem chaffPrefab;
         [Tooltip("Shown for each missile in the air, at its real size in metres, nose along +Z. Leave it empty for no missiles.")]
         [SerializeField] private GameObject missileModel;
+        [Tooltip("Shown for each ground attack missile in the air, at its real size in metres, nose along +Z. Leave it empty to show them as the other missiles.")]
+        [SerializeField] private GameObject groundMissileModel;
         [Tooltip("Shown for each bomb in the air, at its real size in metres, nose along +Z. Leave it empty for no bombs.")]
         [SerializeField] private GameObject bombModel;
         [Tooltip("Lists the kills of the last few seconds as the replay plays, such as a TextMeshPro beside the table. Optional.")]
@@ -506,6 +508,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _centreOffsets[i] = _centres[i] * scale;
             }
             foreach (Transform missile in _missiles) missile.localScale = missileModel.transform.localScale * scale;
+            foreach (Transform missile in _groundMissiles) missile.localScale = groundMissileModel.transform.localScale * scale;
             foreach (Transform bomb in _bombs) bomb.localScale = bombModel.transform.localScale * scale;
             ScaleLines();
         }

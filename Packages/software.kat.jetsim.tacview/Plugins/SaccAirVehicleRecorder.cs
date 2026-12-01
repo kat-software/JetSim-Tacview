@@ -210,7 +210,7 @@ namespace KatSoftware.JetSim.Tacview.Plugins
 
         /// <summary>
         /// The weapon objects of this vehicle's missile and bomb launchers, for the editor's build step to give each a
-        /// SaccWeaponRecorder: guided for DFUNC_AAM and DFUNC_AGM, a bomb for DFUNC_Bomb.
+        /// SaccWeaponRecorder: guided for DFUNC_AAM, guided ground attack for DFUNC_AGM, a bomb for DFUNC_Bomb.
         /// </summary>
         public void GetWeapons(System.Collections.Generic.List<GameObject> weapons, System.Collections.Generic.List<UdonSharpBehaviour> controllers,
             System.Collections.Generic.List<TV_WeaponKind> kinds)
@@ -218,7 +218,7 @@ namespace KatSoftware.JetSim.Tacview.Plugins
             foreach (DFUNC_AAM aam in GetComponentsInChildren<DFUNC_AAM>(true))
                 Add(aam.AAM, aam.AAM ? aam.AAM.GetComponent<SAV_AAMController>() : null, TV_WeaponKind.Guided);
             foreach (DFUNC_AGM agm in GetComponentsInChildren<DFUNC_AGM>(true))
-                Add(agm.AGM, agm.AGM ? agm.AGM.GetComponent<SAV_AGMController>() : null, TV_WeaponKind.Guided);
+                Add(agm.AGM, agm.AGM ? agm.AGM.GetComponent<SAV_AGMController>() : null, TV_WeaponKind.GuidedGroundAttack);
             foreach (DFUNC_Bomb bomb in GetComponentsInChildren<DFUNC_Bomb>(true))
                 Add(bomb.Bomb, bomb.Bomb ? bomb.Bomb.GetComponent<SAV_BombController>() : null, TV_WeaponKind.Bomb);
 

@@ -13,12 +13,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     {
         #region WEAPONS
 
+        private const int _WEAPON_GUIDED = 0;
         private const int _WEAPON_BOMB = 1;
+        private const int _WEAPON_GROUND_ATTACK = 2;
         private const float _WEAPON_EXPLOSION_RADIUS = 15f; // World metres.
         private const float _WEAPON_EXPLOSION_SECONDS = 1f;
 
         private int _trackCount;
         private int[] _trackKinds = new int[0];
+        private bool[] _trackGroundAttack = new bool[0]; // Shown with its own model.
         private float[] _trackStarts = new float[0];
         private float[] _trackEnds = new float[0];
         private bool[] _trackExploded = new bool[0];
@@ -59,10 +62,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         // Pools, kept between recordings.
         private Transform[] _missiles = new Transform[0];
+        private Transform[] _groundMissiles = new Transform[0];
         private Transform[] _bombs = new Transform[0];
         private Transform[] _bursts = new Transform[0];
         private Renderer[] _burstRenderers = new Renderer[0];
         private int _missilesShown;
+        private int _groundMissilesShown;
         private int _bombsShown;
         private int _burstsShown;
 
@@ -70,7 +75,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             TV_Recorder r = recorder_Singleton;
             CopyTracks(r.TrackCount, r.TrackKinds, r.TrackStarts, r.TrackEnds, r.TrackExploded, r.TrackEndPositions, r.TrackReleaseTimes,
-                r.TrackReleasePositions, r.TrackReleaseVelocities, r.TrackDrags, r.TrackFixedSteps, r.TrackLaunchers);
+                r.TrackReleasePositions, r.TrackReleaseVelocities, r.TrackDrags, r.TrackFixedSteps, r.TrackLaunchers, r.TrackNames);
             _weaponGravity = Physics.gravity;
 
             // The recorder's samples are in time order among all weapons, so they're grouped by track over the next frames.
@@ -134,7 +139,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void GatherReaderWeapons(TV_CompactReader reader)
         {
             CopyTracks(reader.TrackCount, reader.TrackKinds, reader.TrackStarts, reader.TrackEnds, reader.TrackExploded, reader.TrackEndPositions,
-                reader.TrackReleaseTimes, reader.TrackReleasePositions, reader.TrackReleaseVelocities, reader.TrackDrags, reader.TrackFixedSteps, reader.TrackLaunchers);
+                reader.TrackReleaseTimes, reader.TrackReleasePositions, reader.TrackReleaseVelocities, reader.TrackDrags, reader.TrackFixedSteps, reader.TrackLaunchers, reader.TrackNames);
             _weaponGravity = reader.Gravity;
             _groupStage = _GROUP_DONE;
             System.Array.Copy(reader.TrackSampleStarts, _trackSampleStarts, _trackCount);
@@ -147,11 +152,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         private void CopyTracks(int count, int[] kinds, float[] starts, float[] ends, bool[] exploded, Vector3[] endPositions, float[] releaseTimes,
-            Vector3[] releasePositions, Vector3[] releaseVelocities, float[] drags, float[] steps, int[] launchers)
+            Vector3[] releasePositions, Vector3[] releaseVelocities, float[] drags, float[] steps, int[] launchers, string[] names)
         {
             if (_trackKinds.Length < count)
             {
                 _trackKinds = new int[count];
+                _trackGroundAttack = new bool[count];
                 _trackLaunchers = new int[count];
                 _trackStarts = new float[count];
                 _trackEnds = new float[count];
@@ -177,6 +183,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             System.Array.Copy(releaseVelocities, _trackReleaseVelocities, count);
             System.Array.Copy(drags, _trackDrags, count);
             System.Array.Copy(steps, _trackFixedSteps, count);
+            // Recordings from before ground attack missiles had a kind of their own only have their names to go by.
+            for (int t = 0; t < count; t++)
+                _trackGroundAttack[t] = groundMissileModel && (kinds[t] == _WEAPON_GROUND_ATTACK || (kinds[t] != _WEAPON_BOMB && names[t].StartsWith("AGM")));
         }
 
         /// <summary>The tracks by launch time. They come in that order already, so the insertion sort has nothing to do.</summary>
@@ -215,6 +224,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_groupStage != _GROUP_DONE) return;
             int missiles = 0;
+            int groundMissiles = 0;
             int bombs = 0;
             int bursts = 0;
             float time = _time;
@@ -249,8 +259,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (time < end)
                 {
                     bool isBomb = _trackKinds[t] == _WEAPON_BOMB;
-                    GameObject prefab = isBomb ? bombModel : missileModel;
-                    if (!prefab) continue;
+                    bool isGroundAttack = _trackGroundAttack[t];
+                    if (!isGroundAttack && !(isBomb ? bombModel : missileModel)) continue;
 
                     Vector3 position;
                     Quaternion rotation;
@@ -264,7 +274,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
                     Vector3 place = (position - _worldCentre) * _inverseScale - _shift;
                     if (_zoomed && !IsOverTable(place)) continue;
-                    Transform model = isBomb ? PooledWeapon(true, bombs++) : PooledWeapon(false, missiles++);
+                    Transform model = isBomb ? PooledWeapon(_WEAPON_BOMB, bombs++)
+                        : isGroundAttack ? PooledWeapon(_WEAPON_GROUND_ATTACK, groundMissiles++) : PooledWeapon(_WEAPON_GUIDED, missiles++);
                     model.localPosition = place;
                     model.localRotation = rotation;
                     continue;
@@ -290,9 +301,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             _activeCount = kept;
             if (missiles < _missilesShown) HidePooled(_missiles, missiles, _missilesShown);
+            if (groundMissiles < _groundMissilesShown) HidePooled(_groundMissiles, groundMissiles, _groundMissilesShown);
             if (bombs < _bombsShown) HidePooled(_bombs, bombs, _bombsShown);
             if (bursts < _burstsShown) HidePooled(_bursts, bursts, _burstsShown);
             _missilesShown = missiles;
+            _groundMissilesShown = groundMissiles;
             _bombsShown = bombs;
             _burstsShown = bursts;
         }
@@ -372,9 +385,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return v0 * Mathf.Pow(a, n) + _weaponGravity * (dt * a * (1f - Mathf.Pow(a, n)) / (1f - a));
         }
 
-        private Transform PooledWeapon(bool bomb, int index)
+        private Transform PooledWeapon(int kind, int index)
         {
-            Transform[] pool = bomb ? _bombs : _missiles;
+            bool bomb = kind == _WEAPON_BOMB;
+            bool groundAttack = kind == _WEAPON_GROUND_ATTACK;
+            Transform[] pool = bomb ? _bombs : groundAttack ? _groundMissiles : _missiles;
             if (index >= pool.Length)
             {
                 var grown = new Transform[pool.Length + 4];
@@ -382,9 +397,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 int grownCount = grown.Length;
                 for (int i = pool.Length; i < grownCount; i++)
                 {
-                    GameObject prefab = bomb ? bombModel : missileModel;
+                    GameObject prefab = bomb ? bombModel : groundAttack ? groundMissileModel : missileModel;
                     GameObject model = Instantiate(prefab);
-                    model.name = bomb ? "Replay Bomb " + i : "Replay Missile " + i;
+                    model.name = (bomb ? "Replay Bomb " : groundAttack ? "Replay Ground Missile " : "Replay Missile ") + i;
                     model.transform.SetParent(_mapRoot, false);
                     model.transform.localScale = prefab.transform.localScale * (_inverseScale * _objectScale);
                     AddWeaponOutline(model, prefab);
@@ -393,6 +408,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 }
                 pool = grown;
                 if (bomb) _bombs = pool;
+                else if (groundAttack) _groundMissiles = pool;
                 else _missiles = pool;
             }
             Transform pooled = pool[index];
@@ -450,9 +466,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             HideWeaponTrails();
             HidePooled(_missiles, 0, _missilesShown);
+            HidePooled(_groundMissiles, 0, _groundMissilesShown);
             HidePooled(_bombs, 0, _bombsShown);
             HidePooled(_bursts, 0, _burstsShown);
             _missilesShown = 0;
+            _groundMissilesShown = 0;
             _bombsShown = 0;
             _burstsShown = 0;
         }

@@ -47,6 +47,7 @@ public sealed class Recording
     {
         Guided = 0, // Sampled as it flies.
         Bomb = 1, // Falls with gravity and drag from its release.
+        GuidedGroundAttack = 2, // Sampled as it flies too. Only the table shows them differently.
     }
 
     /// <summary>A missile's or bomb's flight. Launcher is a vehicle index or -1. The release fields are a bomb's.</summary>

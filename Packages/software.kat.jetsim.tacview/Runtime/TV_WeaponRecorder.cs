@@ -26,7 +26,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region PRIVATE FIELDS
 
-        [Tooltip("Guided weapons are sampled as they fly. Bombs fall with gravity and drag, so only where they start and end is recorded.")]
+        [Tooltip("Guided weapons are sampled as they fly, ground attack missiles too, which have their own model on the table. Bombs fall with gravity and drag, so only where they start and end is recorded.")]
         [SerializeField] private TV_WeaponKind kind = TV_WeaponKind.Guided;
         [Tooltip("Shown in Tacview, such as AIM-9.")]
         [SerializeField] private string displayName = "Missile";

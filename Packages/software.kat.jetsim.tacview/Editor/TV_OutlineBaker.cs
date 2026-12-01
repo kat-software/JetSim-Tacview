@@ -66,7 +66,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
         /// <summary>Every model a player may show an aircraft or a weapon with.</summary>
         private static GameObject[] Models(SerializedObject player)
         {
-            var own = new[] { "fallbackModel", "missileModel", "bombModel" }.Select(field => (GameObject)player.FindProperty(field).objectReferenceValue);
+            var own = new[] { "fallbackModel", "missileModel", "groundMissileModel", "bombModel" }.Select(field => (GameObject)player.FindProperty(field).objectReferenceValue);
             return Object.FindObjectsOfType<TV_VehicleRecorder>(true).Select(vehicle => vehicle.TableModel).Concat(own).Where(model => model).Distinct().ToArray();
         }
 

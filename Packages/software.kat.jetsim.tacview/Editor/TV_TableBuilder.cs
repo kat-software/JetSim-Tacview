@@ -96,6 +96,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             explosionMaterial.SetFloat("_ZWrite", 0f); // It would hide what's in it.
             GameObject fallback = Template(Primitive("Fallback Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(12f, 2f, 15f));
             GameObject missile = Template(Primitive("Missile Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.5f, 0.5f, 3.7f));
+            GameObject groundMissile = Template(Primitive("Ground Missile Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.7f, 0.7f, 2.5f));
             GameObject bomb = Template(Primitive("Bomb Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.5f, 0.5f, 2.2f));
             GameObject explosion = Template(Primitive("Explosion", "Sphere.fbx", templates.transform,
                 explosionMaterial), Vector3.one);
@@ -115,7 +116,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             feedText.alignment = TextAlignmentOptions.Bottom;
             feedText.rectTransform.sizeDelta = new Vector2(1.6f, 0.4f);
             Set(player, ("table", table), ("fallbackModel", fallback), ("labelPrefab", label), ("labelHeight", 0.015f), ("explosionPrefab", explosion),
-                ("tracerPrefab", tracers), ("missileModel", missile), ("bombModel", bomb), ("ribbonPrefab", ribbon), ("weaponTrailPrefab", weaponTrail), ("linesPrefab", lines), ("outlinePrefab", outline), ("flarePrefab", flares), ("chaffPrefab", chaff), ("killFeedText", feedText));
+                ("tracerPrefab", tracers), ("missileModel", missile), ("groundMissileModel", groundMissile), ("bombModel", bomb), ("ribbonPrefab", ribbon), ("weaponTrailPrefab", weaponTrail), ("linesPrefab", lines), ("outlinePrefab", outline), ("flarePrefab", flares), ("chaffPrefab", chaff), ("killFeedText", feedText));
 
             // Encoding, sharing, saving and loading.
             GameObject writerObject = Make("Compact Writer", root.transform);

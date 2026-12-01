@@ -12,11 +12,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         Violet
     }
 
-    /// <summary>How a weapon is recorded: guided ones are sampled as they fly, bombs only where they start and end.</summary>
+    /// <summary>How a weapon is recorded: guided ones are sampled as they fly, bombs only where they start and end. The table shows ground attack missiles with their own model.</summary>
     public enum TV_WeaponKind
     {
         Guided,
-        Bomb
+        Bomb,
+        GuidedGroundAttack
     }
 
     public static class ObjectColorExtensions
