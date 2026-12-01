@@ -291,13 +291,13 @@ namespace KatSoftware.JetSim.Tacview.Editor
 
             // The check rows are in the settings' bit order, so their check marks are too.
             HeadingRow(list, "Labels");
+            TextMeshProUGUI textSize = StepRow(list, "Text Size", udon, "_TextSmaller", "_TextBigger"); // Over the declutter level, which changes everything under it.
             TextMeshProUGUI level = MenuRow(list, "Declutter", "Declutter Level", udon, "_LevelMenu");
             var levelChecks = new List<GameObject>();
             var levels = new List<GameObject>();
             string[] levelNames = { "No Labels", "Names Only", "Default", "Custom" };
             string[] levelEvents = { "_LevelNone", "_LevelNames", "_LevelDefault", "_LevelCustom" };
             for (int i = 0; i < 4; i++) levels.Add(CheckRow(list, levelNames[i], levelNames[i], 40f, udon, levelEvents[i], levelChecks));
-            TextMeshProUGUI textSize = StepRow(list, "Text Size", udon, "_TextSmaller", "_TextBigger");
             CheckRow(list, "Pilot Name", "Pilot Name", 0f, udon, "_TogglePilot", checks);
             CheckRow(list, "Callsign", "Callsign and Type", 0f, udon, "_ToggleCallsign", checks);
             TextMeshProUGUI speed = MenuRow(list, "Speed", "Speed (knots)", udon, "_SpeedMenu");
