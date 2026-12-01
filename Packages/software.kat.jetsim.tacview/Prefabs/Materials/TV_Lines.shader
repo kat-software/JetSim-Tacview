@@ -16,7 +16,7 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
 
     SubShader
     {
-        Tags { "Queue" = "Transparent-2" "IgnoreProjector" = "True" "RenderType" = "Transparent" "DisableBatching" = "True" }
+        Tags { "Queue" = "Transparent-3" "IgnoreProjector" = "True" "RenderType" = "Transparent" "DisableBatching" = "True" }
         Cull Off
         ZWrite Off
         Blend SrcAlpha OneMinusSrcAlpha
@@ -35,6 +35,7 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
             float _Dash;
             float4 _Shown;
             float _Size;
+            static const float _NEARER = 2; // Half widths.
             float4x4 _WorldToTable;
             float4 _TableHalf;
             UNITY_INSTANCING_BUFFER_START(Props)
@@ -82,7 +83,12 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
                 float grown = v.uv.x > 0.01 ? _GROWN * alongPixel : -_GROWN * alongPixel;
                 float across = v.uv.y * (DrawnHalf(_Width * 0.5 / pixel) + _GROWN) * pixel;
                 world += side * across + along * grown;
+                // Its depth is its middle's all across, a little nearer. Otherwise the ground hides the half of it that turning
+                // towards the viewer puts under the ground.
+                float3 middle = world - side * across;
                 o.pos = UnityWorldToClipPos(world);
+                float4 nearer = UnityWorldToClipPos(middle - normalize(middle - _WorldSpaceCameraPos) * (_NEARER * abs(across)));
+                if (nearer.w > 1e-3) o.pos.z = nearer.z / nearer.w * o.pos.w;
                 // A line that's off has no size.
                 float shown = v.which.x < 0.5 ? _Shown.x : v.which.x < 1.5 ? _Shown.y : _Shown.z;
                 if (shown < 0.5) o.pos = float4(0, 0, 0, 1);
