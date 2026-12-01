@@ -26,7 +26,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 12. A saves until the budget is full. The next save says it's too big, with the most room left, and nothing is lost.
 13. A loads one of their recordings, trims it, and clicks **Save**. It's written over without asking, smaller, and it plays the same over the part that was kept. **Save As…** with the same name asks first, and **Cancel** leaves it alone.
 14. A selects a recording and clicks **Delete**. The window names it; confirming removes it.
-15. Scroll the list with a VR laser and with a mouse, with more recordings than fit.
+15. Scroll the list with a VR laser and with a mouse, by dragging it or its scrollbar, with more recordings than fit. Walking around with a thumbstick doesn't scroll it or move the selection.
 16. Build a world with the table and no `Tacview Player Object`. The build adds one, and saving works.
 
 - A recording saved with an earlier build (format versions 3 to 7) still loads and plays. Ones kept in player data aren't read any more.
@@ -42,6 +42,8 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - Judge the defaults: 150% text, 1:600 when enlarged, 1.5 px outline, 95% trails.
 - **Fuel** on the label matches the cockpit gauge, in pounds with **Full Fuel Kilograms** set and percent without. In a shared and a saved recording it changes in steps of about 10 seconds. A recording from before fuel was saved has no fuel line.
 - **HP** on the label is 100%, drops as the plane is hit in the replay, and is the same in a shared and a saved recording. A recording from before health was saved has no HP line.
+- Labels, lines and effects behind the menu don't show through it, and ones in front of it do show.
+- The lines of a parked aircraft are as wide and smooth as those of one in the air.
 - Put a label beside the same moment in Tacview, with IAS recorded or not: the numbers are close.
 
 ## Looks
