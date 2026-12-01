@@ -84,10 +84,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 linesRenderer.sharedMaterial = _linesMaterial;
                 _lines[vehicle] = lines.transform;
                 lines.transform.SetParent(_models[vehicle], false);
-                lines.transform.localPosition = Vector3.zero;
                 lines.transform.localRotation = Quaternion.identity;
                 lines.SetActive(true);
             }
+            // From the recorded point.
+            Vector3 prefabScale = _modelSources[vehicle].transform.localScale;
+            Vector3 centre = _centres[vehicle];
+            _lines[vehicle].localPosition = new Vector3(centre.x / prefabScale.x, centre.y / prefabScale.y, centre.z / prefabScale.z);
             _propertyBlock.SetColor("_Color", _topColors[vehicle]);
             _lines[vehicle].GetComponent<MeshRenderer>().SetPropertyBlock(_propertyBlock);
         }

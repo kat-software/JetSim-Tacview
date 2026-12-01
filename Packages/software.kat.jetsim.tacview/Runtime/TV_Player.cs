@@ -163,6 +163,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Bounds _mapBounds; // Around the world centre, as high and deep as anything flies.
 
         // One model and label per vehicle slot, kept between recordings. A slot's model is replaced when its prefab changes.
+        private Vector3[] _centres; // Where the recorded points are in the models, in metres.
+        private Vector3[] _centreOffsets = new Vector3[0]; // The same on the table.
         private Transform[] _models = new Transform[0];
         private GameObject[] _modelSources = new GameObject[0];
         private Transform[] _labels = new Transform[0];
@@ -272,6 +274,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _fuels = recorder_Singleton.Fuels;
             _healths = recorder_Singleton.Healths;
             _fullFuels = recorder_Singleton.VehicleFullFuels;
+            _centres = recorder_Singleton.VehicleCentres;
             _seaLevel = recorder_Singleton.SeaLevel;
             _eventCount = recorder_Singleton.EventCount;
             _eventTimes = recorder_Singleton.EventTimes;
@@ -308,6 +311,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _fuels = reader.Fuels;
             _healths = reader.Healths;
             _fullFuels = reader.VehicleFullFuels;
+            _centres = reader.VehicleCentres;
             _seaLevel = reader.SeaLevel;
             _eventCount = reader.EventCount;
             _eventTimes = reader.EventTimes;
@@ -404,6 +408,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 }
                 _models[i].SetParent(_mapRoot, false);
                 _models[i].localScale = prefab.transform.localScale * (_inverseScale * _objectScale);
+                _centreOffsets[i] = _centres[i] * (_inverseScale * _objectScale);
                 SetModelAlpha(i, 1f);
                 PrepareLines(i);
 
@@ -471,6 +476,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _outlines = outlines;
             _labelPairs = new int[_vehicleCount];
             _halfSpans = new float[_vehicleCount];
+            _centreOffsets = new Vector3[_vehicleCount];
             _models = models;
             _modelSources = sources;
             _labels = labels;
@@ -488,7 +494,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             float scale = _inverseScale * _objectScale;
             for (int i = 0; i < _vehicleCount; i++)
-                if (_models.Length > i && _models[i]) _models[i].localScale = _modelSources[i].transform.localScale * scale;
+            {
+                if (_models.Length <= i || !_models[i]) continue;
+                _models[i].localScale = _modelSources[i].transform.localScale * scale;
+                _centreOffsets[i] = _centres[i] * scale;
+            }
             foreach (Transform missile in _missiles) missile.localScale = missileModel.transform.localScale * scale;
             foreach (Transform bomb in _bombs) bomb.localScale = bombModel.transform.localScale * scale;
             ScaleLines();
@@ -624,7 +634,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (!visible) continue;
                 if (_modelAlpha[i] != alpha) SetModelAlpha(i, alpha);
 
-                _models[i].SetLocalPositionAndRotation(position, Quaternion.Slerp(_q0[i], _q1[i], s));
+                Quaternion rotation = Quaternion.Slerp(_q0[i], _q1[i], s);
+                _models[i].SetLocalPositionAndRotation(position - rotation * _centreOffsets[i], rotation);
 
                 if (!hasLabels) continue;
                 _labels[i].SetLocalPositionAndRotation(position + new Vector3(0f, Mathf.Max(labelHeight, _halfSpans[i] * labelRise), 0f), labelRotation);
