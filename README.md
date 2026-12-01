@@ -173,7 +173,7 @@ Exporting writes a recording to the VRChat log as `[JetSimTacview]` lines, a few
 
 Trimmed, shared and saved exports get `-trimmed`, `-shared` and `-saved` after their file names, so they don't overwrite the full one. A compact export names who recorded it as the Tacview file's author.
 
-The converter turns those lines into a `.zip.acmi` file Tacview opens. Download `JetSimTacview-<version>.exe` from the [latest release](https://github.com/kat-software/JetSim-Tacview/releases/latest) and double-click it after you leave VRChat. It needs nothing else installed.
+The converter turns those lines into a `.zip.acmi` file Tacview opens. The easiest way is [tacview.kat.software](https://tacview.kat.software), which reads the log in your browser and doesn't upload it. Or download `JetSimTacview-<version>.exe` from the [latest release](https://github.com/kat-software/JetSim-Tacview/releases/latest) and double-click it after you leave VRChat. It needs nothing else installed.
 
 Without arguments it reads the newest log in `%USERPROFILE%\AppData\LocalLow\VRChat\VRChat` and writes one file per recording into the folder it runs from. From a terminal, pass a log path to read another log (the Unity Editor's `Editor.log` works too), and `--out <folder>` to write somewhere else:
 
@@ -183,7 +183,7 @@ Without arguments it reads the newest log in `%USERPROFILE%\AppData\LocalLow\VRC
 
 To run it from source instead, install the [.NET 10 SDK](https://dotnet.microsoft.com/download) and run `dotnet run --project Tools/KatSoftware.JetSim.Tacview.Converter`.
 
-The exe isn't signed, so Windows can block it, as Smart App Control does. `Tools/KatSoftware.JetSim.Tacview.Converter.Web` is the same converter as WebAssembly, for a web page that reads the log in the browser. `dotnet publish -c Release` puts what the page needs in `wwwroot/_framework`.
+The exe isn't signed, so Windows can block it, as Smart App Control does. The website still works then. `Tools/KatSoftware.JetSim.Tacview.Converter.Web` is the same converter as WebAssembly, which the website runs. `dotnet publish -c Release` puts what it needs in `wwwroot/_framework`.
 
 If the world uses a floating origin, drag its anchor into **Origin Anchor** on the `TV_Recorder`, so recordings don't jump when the origin moves.
 
