@@ -66,6 +66,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TextMeshProUGUI ownerText;
         [Tooltip("How much of the storage budget your recordings use.")]
         [SerializeField] private TextMeshProUGUI storageText;
+        [Tooltip("The storage text's colour with plenty of room.")]
+        [SerializeField] private Color roomColor = Color.white;
+        [Tooltip("From 60% full.")]
+        [SerializeField] private Color gettingThereColor = new Color(1f, 0.85f, 0.35f, 1f);
+        [Tooltip("From 80% full.")]
+        [SerializeField] private Color fillingColor = new Color(1f, 0.6f, 0.24f, 1f);
+        [Tooltip("From 95% full.")]
+        [SerializeField] private Color nearlyFullColor = new Color(1f, 0.37f, 0.33f, 1f);
         [Tooltip("What the last save, load, copy or delete did, or why it didn't.")]
         [SerializeField] private TextMeshProUGUI statusText;
         [Tooltip("Saves over your recording that's loaded, or else asks for a name. Point its On Click at _Save.")]
@@ -137,6 +145,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _entryCount;
         private byte[] _listData = new byte[0];
         private int[] _entryOrdinals = new int[0]; // Its place in the list as it's saved.
+        // How full the storage is, from which its text has each colour.
+        private const float _GETTING_THERE = 0.6f;
+        private const float _FILLING = 0.8f;
+        private const float _NEARLY_FULL = 0.95f;
+
         private int[] _entryOffsets = new int[0]; // Where its compact bytes start.
         private int[] _entryLengths = new int[0];
         private string[] _entryNames = new string[0];
@@ -923,10 +936,26 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             ReadList(owner);
             if (_selected >= _entryCount) _selected = -1;
             if (ownerText) ownerText.text = owner.isLocal ? "Your recordings" : owner.displayName + "'s recordings";
-            if (storageText) storageText.text = "Saved: " + Kilobytes(UsedBytes_Internal()) + " of " + Kilobytes(BudgetBytes_Internal());
+            ShowStorage();
             ShowRows();
             ShowDetails();
             UpdateButtons();
+        }
+
+        private void ShowStorage()
+        {
+            if (!storageText) return;
+            int used = UsedBytes_Internal();
+            int budget = BudgetBytes_Internal();
+            storageText.text = "Saved: " + Kilobytes(used) + " of " + Kilobytes(budget);
+            storageText.color = StorageColor(budget > 0 ? (float)used / budget : 0f);
+        }
+
+        private Color StorageColor(float full)
+        {
+            if (full >= _NEARLY_FULL) return nearlyFullColor;
+            if (full >= _FILLING) return fillingColor;
+            return full >= _GETTING_THERE ? gettingThereColor : roomColor;
         }
 
         private void ShowRows()
