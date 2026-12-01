@@ -127,7 +127,9 @@ The rest has nothing to do with the declutter level:
 * **UI Sounds:** how loud the buttons' sounds are, from off to 200%.
 * **Haptics Strength:** how strong the pulse is when a VR hand points at a button, from off to 200%.
 
-A UI of your own gets sounds and haptics from a `TV_UIFeedback` on its canvas. It needs buttons with a Color Tint transition. A click's sound is another entry in the button's **On Click**, such as `_Click` or `_Back`. Its icons are RawImages listed in a `TV_UIIcons` on the canvas. The icons' licenses are in `Prefabs/Icons`.
+A UI of your own gets sounds and haptics from a `TV_UIFeedback` on its canvas. It needs buttons with a Color Tint transition. A click's sound is another entry in the button's **On Click**, such as `_Click` or `_Back`. Its icons are RawImages listed in a `TV_UIIcons` on the canvas.
+
+**Credits** in the preferences says who made what's in the package. Please keep it, or put the same credits somewhere else in the world.
 
 ---
 
@@ -192,6 +194,16 @@ Shared and saved recordings store when each gun fired instead of every bullet, a
 For a gun that already sends collision messages, add `TV_BulletHitRelay` and point it at the bullet source. It records that gun's bullets hitting vehicles. With SaccFlight, it's added to `GunParticle_pilot` on build. Don't turn collision messages on for a gun that doesn't send them already: flight systems like SaccFlight would apply the damage twice.
 
 On build, each gun gets a `TacviewBulletMarkers` child: a Birth sub-emitter that spawns one invisible marker per recorded bullet. The source reads those few markers instead of every live bullet. The markers don't render or collide, so the guns look and play the same. Hits on terrain and buildings come from a few raycasts along each new bullet's path, so they need no setup.
+
+---
+
+## Credits
+
+* **Missile, AGM and bomb models:** [SaccFlightAndVehicles](https://github.com/Sacchan-VRC/SaccFlightAndVehicles) by Sacchan-VRC, MIT License.
+* **Icons:** [Lucide](https://lucide.dev) by Lucide Icons and Contributors (ISC License, with some from Feather by Cole Bemis, MIT License), [Tabler Icons](https://tabler.io/icons) by Paweł Kuna (MIT License), [Phosphor Icons](https://phosphoricons.com) (MIT License), [Material Icons](https://fonts.google.com/icons) by Google (Apache License 2.0) and [Font Awesome Free](https://fontawesome.com) by Fonticons, Inc. ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). All were drawn in white at one size and put together in pictures.
+* **Made with:** [VR RefAssist](https://github.com/LiveDimensions/VRRefAssist) by LiveDimensions, MIT License.
+
+The licenses are in the package, beside the models and the icons. Exports open in [Tacview](https://www.tacview.net) by Raia Software. This isn't made or endorsed by them.
 
 ---
 

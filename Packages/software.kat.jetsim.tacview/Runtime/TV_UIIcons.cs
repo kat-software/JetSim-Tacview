@@ -51,6 +51,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public const int _MORE = 28;
         public const int _DOWN = 29;
         public const int _CONFIRM = 30;
+        public const int _CREDITS = 31;
 
         #endregion // ICONS
 

@@ -295,7 +295,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Place((RectTransform)window.transform, 0f, 0f, width, height);
             MakeOutside(window.transform, width, height, udon, "_Close");
             Image panel = MakeImage(window.transform, "Preferences Panel", (width - 760f) / 2f, 20f, 760f, height - 40f, new Color(0.14f, 0.15f, 0.17f, 1f));
-            MakeText(panel.transform, "Title", "Preferences", 30f, 14f, 500f, 44f, 30f);
+            MakeText(panel.transform, "Title", "Preferences", 30f, 14f, 400f, 44f, 30f);
+            MakeButton(panel.transform, "Credits", 450f, 14f, 140f, 44f, udon, "_Credits");
             MakeButton(panel.transform, "Close", 600f, 14f, 130f, 44f, udon, "_Close");
             RectTransform list = MakeList(panel.transform, "Preferences List", 20f, 72f, 720f, height - 132f);
             var checks = new List<GameObject>();
@@ -366,6 +367,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI sounds = StepRow(list, "UI Sounds", udon, "_SoundsQuieter", "_SoundsLouder");
             TextMeshProUGUI haptics = StepRow(list, "Haptics Strength", udon, "_HapticsWeaker", "_HapticsStronger");
 
+            BuildCredits(panel.transform, preferences);
             Set(preferences, ("soundsText", sounds), ("hapticsText", haptics), ("iconsText", iconPack));
             SetArray(preferences, "iconOptions", iconRows);
             SetArray(preferences, "iconChecks", iconChecks);
@@ -384,6 +386,42 @@ namespace KatSoftware.JetSim.Tacview.Editor
             foreach (GameObject option in energies) option.SetActive(false);
             foreach (GameObject option in fuels) option.SetActive(false);
             window.SetActive(false);
+        }
+
+        private static readonly (string heading, string text)[] _credits =
+        {
+            ("JetSim - Tacview", "KatSoftware\n<size=20><color=#A8B0B8>MIT License. github.com/kat-software/JetSim-Tacview</color></size>"),
+            ("Missile, AGM and bomb models", "SaccFlightAndVehicles by Sacchan-VRC\n<size=20><color=#A8B0B8>MIT License. github.com/Sacchan-VRC/SaccFlightAndVehicles</color></size>"),
+            ("Icons", "Lucide by Lucide Icons and Contributors\n<size=20><color=#A8B0B8>ISC License. Some are from Feather by Cole Bemis, MIT License. lucide.dev</color></size>\n"
+                + "Tabler Icons by Paweł Kuna\n<size=20><color=#A8B0B8>MIT License. tabler.io/icons</color></size>\n"
+                + "Phosphor Icons\n<size=20><color=#A8B0B8>MIT License. phosphoricons.com</color></size>\n"
+                + "Material Icons by Google\n<size=20><color=#A8B0B8>Apache License 2.0. fonts.google.com/icons</color></size>\n"
+                + "Font Awesome Free by Fonticons, Inc.\n<size=20><color=#A8B0B8>CC BY 4.0, creativecommons.org/licenses/by/4.0. fontawesome.com</color></size>\n"
+                + "<size=20><color=#A8B0B8>All were drawn in white at one size and put together in pictures.</color></size>"),
+            ("Made with", "VR RefAssist by LiveDimensions\n<size=20><color=#A8B0B8>MIT License. github.com/LiveDimensions/VRRefAssist</color></size>"),
+            ("Tacview", "Exports open in Tacview by Raia Software.\n<size=20><color=#A8B0B8>This isn't made or endorsed by them. tacview.net</color></size>"),
+        };
+
+        /// <summary>Who made what's in the package, over the preferences until Back.</summary>
+        public static void BuildCredits(Transform preferencesPanel, TV_Preferences preferences)
+        {
+            Vector2 size = ((RectTransform)preferencesPanel).rect.size;
+            UdonBehaviour udon = Udon(preferences);
+            Image panel = MakeImage(preferencesPanel, "Credits Panel", 0f, 0f, size.x, size.y, new Color(0.14f, 0.15f, 0.17f, 1f)); // Blocks clicks behind it.
+            MakeText(panel.transform, "Title", "Credits", 30f, 14f, 400f, 44f, 30f);
+            MakeButton(panel.transform, "Back", 600f, 14f, 130f, 44f, udon, "_CreditsBack");
+            RectTransform list = MakeList(panel.transform, "Credits List", 20f, 72f, 720f, size.y - 92f);
+            list.GetComponent<VerticalLayoutGroup>().padding = new RectOffset(12, 12, 4, 12);
+            foreach ((string heading, string text) in _credits)
+            {
+                HeadingRow(list, heading);
+                TextMeshProUGUI credit = MakeText(list, heading, text, 0f, 0f, 0f, 0f, 24f);
+                credit.enableWordWrapping = true;
+                credit.alignment = TextAlignmentOptions.TopLeft;
+                credit.margin = new Vector4(8f, 0f, 8f, 0f);
+            }
+            panel.gameObject.SetActive(false);
+            Set(preferences, ("credits", panel.gameObject));
         }
 
         /// <summary>The shade around a window's panel, which blocks clicks behind it and closes the window.</summary>
@@ -431,6 +469,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 case "_SaveAsCancel":
                 case "_ModalCancel":
                 case "_CancelRecord":
+                case "_CreditsBack":
                     return "_Back";
                 case "_Open":
                 case "_SaveAs":
@@ -439,6 +478,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 case "_EnergyMenu":
                 case "_FuelMenu":
                 case "_IconsMenu":
+                case "_Credits":
                     return "_Open";
                 case "_Record":
                 case "_ConfirmRecord":
@@ -539,6 +579,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
                     case "_CancelRecord":
                     case "_SaveAsCancel":
                     case "_ModalCancel": IconBeside(button, TV_UIIcons._CLOSE); break;
+                    case "_Credits": IconBeside(button, TV_UIIcons._CREDITS); break;
+                    case "_CreditsBack": IconBeside(button, TV_UIIcons._LEFT); break;
                     case "_ModalConfirm": IconBeside(button, TV_UIIcons._CONFIRM, widest: "Replace"); break;
                     default:
                         Transform arrow = button.transform.Find("Box/Arrow");

@@ -84,6 +84,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         [Header("Window")]
         [SerializeField] private GameObject window;
+        [Tooltip("Covers the preferences while it's shown.")]
+        [SerializeField] private GameObject credits;
         [Tooltip("The chosen declutter level.")]
         [SerializeField] private TextMeshProUGUI levelText;
         [Tooltip("The declutter levels to choose from, shown while that menu is open.")]
@@ -149,6 +151,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _localPlayer = Networking.LocalPlayer;
             if (window) window.SetActive(false);
+            if (credits) credits.SetActive(false);
             SetMenus(false, false, false, false, false);
             Apply();
             ApplyDisplay();
@@ -378,8 +381,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _Close()
         {
             SetMenus(false, false, false, false, false);
+            if (credits) credits.SetActive(false);
             if (window) window.SetActive(false);
             _SaveNow();
+        }
+
+        public void _Credits()
+        {
+            if (credits) credits.SetActive(true);
+        }
+
+        public void _CreditsBack()
+        {
+            if (credits) credits.SetActive(false);
         }
 
         public void _LevelMenu() => SetMenus(!IsOpen(levelOptions), false, false, false, false);
