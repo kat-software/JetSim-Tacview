@@ -82,6 +82,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject saveAsRoot;
         [Tooltip("Where the name is typed. Its character limit is set to the most a name can have.")]
         [SerializeField] private TMP_InputField nameField;
+        [Tooltip("Says what's going to be saved.")]
+        [SerializeField] private TextMeshProUGUI saveAsText;
+        [Tooltip("Shown while there's both a new recording and a shared one, to save the other. Point its On Click at _SaveAsOther.")]
+        [SerializeField] private GameObject saveAsOther;
+        [SerializeField] private TextMeshProUGUI saveAsOtherText;
 
         [Header("Confirmation (optional)")]
         [Tooltip("Shown to ask before deleting or replacing a recording. Without it, those happen straight away.")]
@@ -531,9 +536,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Encodes what's on the table, then saves it as _pendingName, new or over the target.</summary>
         private bool EncodeTable(int action)
         {
-            if (!_restored || _encodingAction != _ACTION_NONE || !controls._CanEncodeTable()) return false;
+            if (!_restored || _encodingAction != _ACTION_NONE || !controls._CanSave()) return false;
             _encodingAction = action;
-            _savingOwn = controls._IsPreviewingOwn();
+            _savingOwn = controls._SavesOwn();
             SetStatus("Getting the recording ready to save…");
             if (controls._StartTableEncode(this, nameof(_OnTableEncoded))) return true;
             _encodingAction = _ACTION_NONE;
@@ -550,6 +555,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool saved = action == _ACTION_OVERWRITE ? Overwrite(_targetOrdinal, _pendingName, data) : SaveRecording_Internal(_pendingName, data);
             // A slot only has room for the compact version, so the full one goes to the log.
             if (saved && _savingOwn) controls._OnOwnSaved();
+            UpdateButtons(); // With a new recording saved, there may be nothing left to save.
         }
 
         /// <summary>Adds a named recording to the local player's list, if it fits.</summary>
@@ -707,7 +713,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public due to UI events. Don't call this.</remarks>
         public void _SaveAs()
         {
-            if (!_restored || !controls._CanEncodeTable()) return;
+            if (!_restored || !controls._CanSave()) return;
+            controls._ChooseShared(false);
             if (!saveAsRoot)
             {
                 _pendingName = UniqueName(SuggestedName());
@@ -716,7 +723,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             if (nameField) nameField.text = SuggestedName();
             CloseModal();
+            ShowSaveSource();
             saveAsRoot.SetActive(true);
+        }
+
+        /// <summary>The shared recording rather than the new one, or the other way around.</summary>
+        /// <remarks>Public due to UI events. Don't call this.</remarks>
+        public void _SaveAsOther()
+        {
+            controls._ChooseShared(!controls._SavesShared());
+            ShowSaveSource();
+        }
+
+        private void ShowSaveSource()
+        {
+            if (saveAsText) saveAsText.text = controls._DescribeSave();
+            if (saveAsOther) saveAsOther.SetActive(controls._CanChooseShared());
+            if (saveAsOtherText) saveAsOtherText.text = controls._SavesShared() ? "Save your new one" : "Save the shared one";
         }
 
         /// <summary>Saves under the typed name, asking first if one of yours has it already.</summary>
@@ -970,7 +993,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool mine = Browsed().isLocal;
             bool busy = _encodingAction != _ACTION_NONE || reader.IsDecoding;
             bool selected = _selected >= 0 && _selected < _entryCount;
-            bool canSave = _restored && !busy && controls._CanEncodeTable();
+            bool canSave = _restored && !busy && controls._CanSave();
             if (saveButton) saveButton.interactable = canSave;
             if (saveAsButton) saveAsButton.interactable = canSave;
             if (loadButton) loadButton.interactable = selected && !busy;

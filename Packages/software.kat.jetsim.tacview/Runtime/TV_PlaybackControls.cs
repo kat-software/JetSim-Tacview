@@ -443,9 +443,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (recorder_Singleton.ExportCompact(_tableEncoded, id)) StartProgress();
         }
 
-        /// <summary>Whether the preview shows the local player's own new recording.</summary>
+        /// <summary>Whether what would be saved is the local player's own new recording, in the preview or not.</summary>
         /// <remarks>Called by TV_SavedRecordings.</remarks>
-        internal bool _IsPreviewingOwn() => _previewing && !_previewSaved;
+        internal bool _SavesOwn() => SavesNew() || (_previewing && !_previewSaved);
 
         /// <summary>The preview was saved to a slot: exports the same part of it at full quality. It's under way already if it was exported right before.</summary>
         /// <remarks>Called by TV_SavedRecordings.</remarks>
@@ -455,7 +455,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (recorder_Singleton.ExportLastRecording(_encodedStart, _encodedEnd)) StartProgress();
         }
 
-        private bool CanExport() => !recorder_Singleton.IsExporting && !_tableEncoding && _CanEncodeTable();
+        private bool CanExport() => !recorder_Singleton.IsExporting && !_tableEncoding && HasTable();
 
         /// <summary>Puts a decoded saved recording on the table, just for the local player, paused at the start.</summary>
         private void OpenDecodedPreview(TV_CompactReader reader, byte[] data)
@@ -479,33 +479,69 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region TABLE ENCODING
 
+        private bool _savesShared; // Rather than a new recording that isn't in the preview.
+
         /// <summary>Whether there's a recording on the table to share, save or export: the preview, or a decoded shared recording.</summary>
+        private bool HasTable() => _previewing || HasShared();
+
+        private bool HasShared() => _syncedShown && share._IsDecoded(_syncedShareId);
+
+        /// <summary>Whether the local player has stopped a recording that isn't saved yet.</summary>
+        private bool HasNew() => recorder_Singleton.HasUnsavedRecording && CanPreview();
+
+        private bool SavesNew() => !_previewing && !_savesShared && HasNew();
+
+        /// <summary>Whether there's something to save: a new recording, or what's on the table.</summary>
         /// <remarks>Called by TV_SavedRecordings.</remarks>
-        internal bool _CanEncodeTable() => _previewing || (_syncedShown && share._IsDecoded(_syncedShareId));
+        internal bool _CanSave() => HasTable() || HasNew();
+
+        /// <summary>Whether it's either a new recording or the shared one that can be saved. The preview is neither.</summary>
+        /// <remarks>Called by TV_SavedRecordings.</remarks>
+        internal bool _CanChooseShared() => !_previewing && HasNew() && HasShared();
+
+        /// <remarks>Called by TV_SavedRecordings.</remarks>
+        internal void _ChooseShared(bool shared) => _savesShared = shared;
+
+        /// <remarks>Called by TV_SavedRecordings.</remarks>
+        internal bool _SavesShared() => !_previewing && !SavesNew();
+
+        /// <summary>What would be saved, in words.</summary>
+        /// <remarks>Called by TV_SavedRecordings.</remarks>
+        internal string _DescribeSave()
+        {
+            if (SavesNew()) return "Your new recording, " + TV_Utils.FormatTime(recorder_Singleton.RecordingSeconds);
+            if (!_previewing) return "The shared recording, " + TV_Utils.FormatTime(player.Duration);
+            return (_previewSaved ? "The recording in the preview, " : "Your new recording, ") + TV_Utils.FormatTime(player.TrimEnd - player.TrimStart);
+        }
 
         /// <summary>
-        /// Gets what's on the table in the compact format, then sends the listener the event, and _GetTableEncoded has it.
-        /// The preview is encoded at its trim, over a few frames. An untrimmed saved recording and the shared recording
-        /// are already encoded, so the event comes straight away. Returns false if it can't start.
+        /// Gets what's on the table, or else the new recording, in the compact format, then sends the listener the event,
+        /// and _GetTableEncoded has it. The preview is encoded at its trim, and a new recording that isn't in it whole, over
+        /// a few frames. An untrimmed saved recording and the shared recording are already encoded, so the event comes
+        /// straight away. Returns false if it can't start.
         /// </summary>
         /// <remarks>Called by TV_SavedRecordings.</remarks>
         internal bool _StartTableEncode(UdonSharpBehaviour listener, string doneEvent)
         {
-            if (_tableEncoding || compactWriter_Singleton.IsEncoding || !_CanEncodeTable()) return false;
-            if (!_previewing || (_previewSaved && !IsTrimmed()))
+            if (_tableEncoding || compactWriter_Singleton.IsEncoding) return false;
+            bool savesNew = SavesNew();
+            if (!savesNew && !HasTable()) return false;
+            if (!savesNew && (!_previewing || (_previewSaved && !IsTrimmed())))
             {
                 _tableEncoded = _previewing ? _previewBytes : share._GetDecodedData();
                 listener.SendCustomEvent(doneEvent);
                 return true;
             }
 
-            bool started = _previewSaved
-                ? compactWriter_Singleton.StartEncodeDecoded(_previewReader, player.TrimStart, player.TrimEnd, this, nameof(_OnTableEncoded))
-                : compactWriter_Singleton.StartEncode(player.TrimStart, player.TrimEnd, this, nameof(_OnTableEncoded));
+            float start = savesNew ? 0f : player.TrimStart;
+            float end = savesNew ? recorder_Singleton.RecordingSeconds : player.TrimEnd;
+            bool started = _previewing && _previewSaved
+                ? compactWriter_Singleton.StartEncodeDecoded(_previewReader, start, end, this, nameof(_OnTableEncoded))
+                : compactWriter_Singleton.StartEncode(start, end, this, nameof(_OnTableEncoded));
             if (!started) return false;
             _tableEncoding = true;
-            _encodedStart = player.TrimStart;
-            _encodedEnd = player.TrimEnd;
+            _encodedStart = start;
+            _encodedEnd = end;
             _tableListener = listener;
             _tableEvent = doneEvent;
             StartProgress();
