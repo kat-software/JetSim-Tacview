@@ -12,11 +12,11 @@
   "unity": "2022.3",
   "dependencies": {
     "com.livedimensions.vrrefassist": "2.1.0",
-    "com.vrchat.worlds": "3.10.5"
+    "com.vrchat.worlds": "3.10.6"
   },
   "vpmDependencies": {
     "com.livedimensions.vrrefassist": "^2.1.0",
-    "com.vrchat.worlds": "^3.10.5"
+    "com.vrchat.worlds": "^3.10.6"
   },
   "keywords": [
     "katsoftware",
