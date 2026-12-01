@@ -53,6 +53,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 ## Looks
 
 - A table model with an opaque material has no white inside its shape. It doesn't receive shadows.
+- Missiles, bombs, flares and chaff show at every zoom, with **Enlarge When Zoomed Out** off too.
 - A second realtime light doesn't change the models, the terrain or the table top.
 - Press **Bake Terrain**. At 96 × 96 the ground looks fine zoomed out and in.
 - Change a table model and build. Its outline follows the new shape.
