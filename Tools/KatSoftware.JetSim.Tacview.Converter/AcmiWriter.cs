@@ -32,7 +32,7 @@ public static class AcmiWriter
     private const float _HOLD_GAP = 0.01f;
 
     /// <summary>The Pilot of an aircraft nobody is in.</summary>
-    private const string _UNOCCUPIED = "Unoccupied";
+    public const string Unoccupied = "Unoccupied";
 
     /// <summary>Hits by the same attacker closer together than this get one message.</summary>
     private const float _HIT_MESSAGE_GAP = 3f;
@@ -290,7 +290,7 @@ public static class AcmiWriter
             case Recording.EventKind.Pilot:
                 // One that's back in Tacview later gets its pilot then.
                 if (!IsPresent(presence, vehicleEvent.Vehicle, vehicleEvent.Time)) break;
-                lines.Add(new TimedLine(vehicleEvent.Time, 0, id + ",Pilot=" + Escape(vehicleEvent.Text == "" ? _UNOCCUPIED : vehicleEvent.Text)));
+                lines.Add(new TimedLine(vehicleEvent.Time, 0, id + ",Pilot=" + Escape(vehicleEvent.Text == "" ? Unoccupied : vehicleEvent.Text)));
                 break;
 
             case Recording.EventKind.Destroyed:
@@ -454,7 +454,7 @@ public static class AcmiWriter
         foreach (Recording.VehicleEvent e in recording.Events)
             if (e.Kind == Recording.EventKind.Pilot && e.Vehicle == vehicle && e.Time <= time)
                 pilot = e.Text;
-        return pilot == "" ? _UNOCCUPIED : pilot;
+        return pilot == "" ? Unoccupied : pilot;
     }
 
     /// <summary>How an aircraft is named in event texts: its callsign, or its type.</summary>
@@ -619,6 +619,23 @@ public sealed class FlatWorldProjection(double referenceLatitude, double seaLeve
         double convergence = longitude * Math.Sin(phi);
 
         return new Projected(longitude, latitude, p.Y - seaLevel, east, north, convergence);
+    }
+
+    /// <summary>Project, the other way.</summary>
+    public Vector3 Unproject(double longitude, double latitude, double altitude, out double convergence)
+    {
+        double phi = (referenceLatitude + latitude) * Math.PI / 180d;
+        convergence = longitude * Math.Sin(phi);
+        return new Vector3((float)(-longitude * MetersPerDegreeLongitude(phi)), (float)(altitude + seaLevel), (float)(-latitude * _metersPerDegreeLatitude));
+    }
+
+    /// <summary>Attitude, the other way. Unity turns around z first, then x, then y.</summary>
+    public static Quaternion FromAttitude(double roll, double pitch, double heading)
+    {
+        const double toRadians = Math.PI / 180d;
+        return Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)((heading - 180d) * toRadians))
+            * Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)(-pitch * toRadians))
+            * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, (float)(-roll * toRadians)));
     }
 
     /// <summary>Longitude|Latitude|Altitude|Roll|Pitch|Yaw|U|V|Heading</summary>

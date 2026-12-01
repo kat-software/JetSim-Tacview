@@ -34,6 +34,14 @@ public static partial class Program
         _conversion = Conversion.From(_log.Complete[index]);
     }
 
+    /// <summary>Converts an ACMI file of any game. Throws if it can't be read.</summary>
+    [JSExport]
+    internal static void ConvertAcmi(byte[] file, string fileName)
+    {
+        _conversion = null;
+        _conversion = Conversion.FromAcmi(new MemoryStream(file), fileName);
+    }
+
     [JSExport]
     internal static string GetFileName() => _conversion!.FileName;
 
@@ -41,7 +49,7 @@ public static partial class Program
     internal static string GetSummary() => _conversion!.Summary;
 
     [JSExport]
-    internal static byte[] GetAcmi() => _conversion!.Acmi;
+    internal static byte[] GetAcmi() => _conversion!.Acmi ?? [];
 
     [JSExport]
     internal static string GetCompactFileName() => _conversion!.CompactFileName;
