@@ -64,7 +64,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _THICKNESS_SHIFT = 12;
         private const int _OPACITY_SHIFT = 16;
         private const int _USUAL_OPACITY = 11;
-        private const int _DISPLAY_DEFAULT = _OUTLINED | 4 << _TEXT_SHIFT | 2 << _SCALE_SHIFT | 2 << _THICKNESS_SHIFT | _USUAL_OPACITY << _OPACITY_SHIFT;
+        private const int _DISPLAY_DEFAULT = _OUTLINED | 4 << _TEXT_SHIFT | 4 << _SCALE_SHIFT | 3 << _THICKNESS_SHIFT | _USUAL_OPACITY << _OPACITY_SHIFT;
         private readonly float[] _textSizes = { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f };
         private readonly float[] _scales = { 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f, 5f, 7.5f, 10f };
         private readonly float[] _thicknesses = { 0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 4f, 5f, 6f, 8f };
