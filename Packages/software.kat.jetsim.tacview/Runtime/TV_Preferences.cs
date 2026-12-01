@@ -336,15 +336,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Moves one of the steps up or down.</summary>
         private void Step(int shift, float[] values, int lowest, int by)
         {
-            SetStep(shift, Mathf.Clamp(StepOf(shift, values) + by, lowest, values.Length - 1));
-            if (feedback) feedback._Stepped();
+            int highest = values.Length - 1;
+            int step = Mathf.Clamp(StepOf(shift, values) + by, lowest, highest);
+            SetStep(shift, step);
+            if (feedback) feedback._Stepped(by > 0, (float)(step - lowest) / (highest - lowest));
         }
 
         private void StepFeedback(int shift, int by)
         {
-            SetStep(shift, Mathf.Clamp(((_display >> shift) & _STEP_MASK) + by, 1, _MOST_FEEDBACK));
+            int step = Mathf.Clamp(((_display >> shift) & _STEP_MASK) + by, 1, _MOST_FEEDBACK);
+            SetStep(shift, step);
             if (!feedback) return;
-            feedback._Stepped();
+            feedback._Stepped(by > 0, (step - 1f) / (_MOST_FEEDBACK - 1f));
             if (shift == _HAPTICS_SHIFT) feedback._Try();
         }
 

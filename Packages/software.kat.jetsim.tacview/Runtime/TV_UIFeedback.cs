@@ -50,6 +50,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("How much the pitch varies, up and down.")]
         [SerializeField, Range(0f, 0.5f)] private float pitchVariation = 0.05f;
 
+        [Tooltip("How much higher a step up is, and lower a step down.")]
+        [SerializeField, Range(0f, 0.5f)] private float stepDirectionPitch = 0.1f;
+        [Tooltip("How much higher the highest value's step is, and lower the lowest's.")]
+        [SerializeField, Range(0f, 0.5f)] private float stepValuePitch = 0.2f;
+
         [Header("Haptics")]
         [Tooltip("How strong they are at 100%, from 0 to 0.5.")]
         [SerializeField, Range(0f, 0.5f)] private float hapticAmplitude = 0.3f;
@@ -208,10 +213,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region FEEDBACK
 
-        private void Play(AudioSource source, AudioClip clip)
+        private void Play(AudioSource source, AudioClip clip) => PlayAt(source, clip, 1f);
+
+        private void PlayAt(AudioSource source, AudioClip clip, float pitch)
         {
             if (!source || !clip || _sounds <= 0f) return;
-            source.pitch = Random.Range(1f - pitchVariation, 1f + pitchVariation);
+            source.pitch = pitch * Random.Range(1f - pitchVariation, 1f + pitchVariation);
             source.PlayOneShot(clip, volume * _sounds * Random.Range(1f - volumeVariation, 1f + volumeVariation));
         }
 
@@ -265,8 +272,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by TV_Preferences, which knows which it was.</remarks>
         internal void _Toggled(bool on) => Play(clickSource, on ? onClip : offClip);
 
+        /// <summary>Higher for a step up, and for a higher value, from 0 to 1 of the way up.</summary>
         /// <remarks>Called by TV_Preferences.</remarks>
-        internal void _Stepped() => Play(clickSource, stepClip);
+        internal void _Stepped(bool up, float value) =>
+            PlayAt(clickSource, stepClip, (up ? 1f + stepDirectionPitch : 1f - stepDirectionPitch) * (1f + (value * 2f - 1f) * stepValuePitch));
 
         /// <summary>A pulse at the new strength.</summary>
         /// <remarks>Called by TV_Preferences.</remarks>
