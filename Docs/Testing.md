@@ -54,6 +54,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 ## Looks
 
 - A table model with an opaque material has no white inside its shape. It doesn't receive shadows.
+- An AGM has its own model on the table, also in a recording from an earlier build.
 - Missiles and bombs have a thin line behind them, in their launcher's light colour, that stays a while after they hit. Turning **Trail Opacity** off hides it.
 - Missiles and bombs are at the same scale as the aircraft, with a white outline that shows them at every zoom. The outline setting turns theirs off too. Flares and chaff show at every zoom.
 - A second realtime light doesn't change the models, the terrain or the table top.
