@@ -8,7 +8,7 @@ using VRC.SDK3.Components;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
-    /// Starts and stops recordings, and shows whether one is running, for how long, and how long it can be.
+    /// Starts, stops and saves recordings, and shows whether one is running, for how long, and how long it can be.
     /// </summary>
     /// <remarks>
     /// A new recording replaces the last one in memory. If that one hasn't been saved or exported, it asks first.
@@ -23,15 +23,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         [SerializeField, HideInInspector] private TV_Recorder recorder_Singleton;
 
+        /// <summary>Where recordings are saved, or none. Set on build.</summary>
+        [SerializeField, HideInInspector] private TV_SavedRecordings savedRecordings;
+
         #endregion // VRRefAssist
 
         #region PRIVATE FIELDS
+
+        [Tooltip("Save opens the table's Save As window, to name the recording. For a panel on the table. Otherwise Save names it after the date and saves it straight away.")]
+        [SerializeField] private bool asksForName;
 
         [Header("UI (all optional)")]
         [Tooltip("Point its On Click at _Record.")]
         [SerializeField] private Selectable recordButton;
         [Tooltip("Point its On Click at _Stop.")]
         [SerializeField] private Selectable stopButton;
+        [Tooltip("Saves the last recording. Hidden in a world without a TV_SavedRecordings. Point its On Click at _Save.")]
+        [SerializeField] private Selectable saveButton;
         [Tooltip("Says whether it's recording.")]
         [SerializeField] private TextMeshProUGUI stateText;
         [Tooltip("How long it's been recording, and how long a recording can be.")]
@@ -51,6 +59,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private VRCTweenHandle _tick;
         private bool _lit;
+        private bool _saving;
+        private string _problem = ""; // Why the last save failed.
 
         #endregion // PRIVATE FIELDS
 
@@ -61,6 +71,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void OnEnable()
         {
             if (warningRoot) warningRoot.SetActive(false);
+            if (saveButton) saveButton.gameObject.SetActive(savedRecordings);
             Show();
         }
 
@@ -74,6 +85,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         internal void _OnRecorderChanged()
         {
             if (recorder_Singleton.IsRecording && warningRoot) warningRoot.SetActive(false);
+            _problem = "";
             if (gameObject.activeInHierarchy) Show();
         }
 
@@ -89,6 +101,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool ready = recorder_Singleton.CanStartRecording;
             if (recordButton) recordButton.interactable = ready;
             if (stopButton) stopButton.interactable = recording;
+            if (_saving && !savedRecordings._IsSaving())
+            {
+                _saving = false;
+                if (recorder_Singleton.HasUnsavedRecording) _problem = savedRecordings.Status;
+            }
+            if (saveButton) saveButton.interactable = ready && !_saving && recorder_Singleton.HasUnsavedRecording;
 
             _lit = recording && !_lit;
             if (recordingLight) recordingLight.SetActive(_lit);
@@ -106,7 +124,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (lastText) lastText.text = LastText(recording);
 
             if (recording) _tick = VRCTween.DelayedCall(this, nameof(_Tick), _TICK_INTERVAL);
-            else if (!ready) _tick = VRCTween.DelayedCall(this, nameof(_Tick), _BUSY_INTERVAL);
+            else if (!ready || _saving) _tick = VRCTween.DelayedCall(this, nameof(_Tick), _BUSY_INTERVAL);
         }
 
         /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
@@ -116,6 +134,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (recording) return "Stops by itself at " + TV_Utils.FormatTime(recorder_Singleton.MaxRecordingSeconds) + ".";
             if (!recorder_Singleton.HasRecording) return "Nothing recorded yet.";
+            if (_saving) return "Saving…";
+            if (_problem != "") return "<color=#FFC24D>" + _problem + "</color>";
             return "Last recording: " + TV_Utils.FormatTime(recorder_Singleton.RecordingSeconds) + ", "
                 + (recorder_Singleton.HasUnsavedRecording ? "<color=#FFC24D>not saved</color>" : "saved") + ".";
         }
@@ -154,6 +174,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _Stop() => recorder_Singleton.StopRecording();
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _Save()
+        {
+            if (!savedRecordings || !recorder_Singleton.CanStartRecording || !recorder_Singleton.HasUnsavedRecording) return;
+            _problem = "";
+            if (!savedRecordings._SaveNew(asksForName)) _problem = "Couldn't save it just now. Try again in a moment.";
+            _saving = savedRecordings._IsSaving();
+            Show();
+        }
 
         #endregion // UI EVENTS
     }

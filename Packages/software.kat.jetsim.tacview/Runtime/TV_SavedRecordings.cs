@@ -540,7 +540,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _encodingAction = action;
             _savingOwn = controls._SavesOwn();
             SetStatus("Getting the recording ready to save…");
-            if (controls._StartTableEncode(this, nameof(_OnTableEncoded))) return true;
+            bool started = controls._StartTableEncode(this, nameof(_OnTableEncoded));
+            controls._EndNewWhole();
+            if (started) return true;
             _encodingAction = _ACTION_NONE;
             SetStatus("");
             return false;
@@ -684,8 +686,35 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private string SuggestedName()
         {
             if (CanOverwrite() && _loadedName != "") return _loadedName;
-            return "Flight " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+            return NewName();
         }
+
+        private static string NewName() => "Flight " + DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// Saves the local player's new recording, whole, named after the date. If it asks for a name, it opens the Save As
+        /// window with it instead, trimmed if it's in the preview. Returns false if it can't be saved right now.
+        /// </summary>
+        /// <remarks>Called by TV_RecordingPanel.</remarks>
+        internal bool _SaveNew(bool asksForName)
+        {
+            if (!_restored || _encodingAction != _ACTION_NONE || !controls._HasNew()) return false;
+            CloseSaveAs();
+            CloseModal();
+            controls._ChooseShared(false);
+            if (!asksForName || !controls._SavesOwn()) controls._ChooseNewWhole();
+            if (asksForName && saveAsRoot)
+            {
+                OpenSaveAs(NewName());
+                return true;
+            }
+            _pendingName = UniqueName(NewName());
+            return EncodeTable(_ACTION_SAVE);
+        }
+
+        /// <summary>Whether a recording is being got ready to save.</summary>
+        /// <remarks>Called by TV_RecordingPanel.</remarks>
+        internal bool _IsSaving() => _encodingAction != _ACTION_NONE;
 
         #endregion // ACTIONS
 
@@ -700,6 +729,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public due to UI events. Don't call this.</remarks>
         public void _Save()
         {
+            controls._ChooseShared(false);
             if (!CanOverwrite())
             {
                 _SaveAs();
@@ -721,10 +751,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 EncodeTable(_ACTION_SAVE);
                 return;
             }
-            if (nameField) nameField.text = SuggestedName();
             CloseModal();
+            OpenSaveAs(SuggestedName());
+        }
+
+        private void OpenSaveAs(string name)
+        {
+            if (nameField) nameField.text = name;
             ShowSaveSource();
             saveAsRoot.SetActive(true);
+        }
+
+        private void CloseSaveAs()
+        {
+            if (saveAsRoot) saveAsRoot.SetActive(false);
         }
 
         /// <summary>The shared recording rather than the new one, or the other way around.</summary>
@@ -752,7 +792,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 SetStatus("Give it a name first.");
                 return;
             }
-            if (saveAsRoot) saveAsRoot.SetActive(false);
+            CloseSaveAs();
             _pendingName = name;
             int existing = FindName(name);
             if (existing < 0)
@@ -767,7 +807,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public due to UI events. Don't call this.</remarks>
         public void _SaveAsCancel()
         {
-            if (saveAsRoot) saveAsRoot.SetActive(false);
+            CloseSaveAs();
+            controls._EndNewWhole();
         }
 
         /// <remarks>Public due to UI events. Don't call this.</remarks>
@@ -801,7 +842,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <remarks>Public due to UI events. Don't call this.</remarks>
-        public void _ModalCancel() => CloseModal();
+        public void _ModalCancel()
+        {
+            CloseModal();
+            controls._EndNewWhole();
+        }
 
         /// <summary>Asks before something that can't be undone. Without a modal, it goes ahead.</summary>
         private void Ask(int action, string question, string confirm)

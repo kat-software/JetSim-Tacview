@@ -15,7 +15,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
 {
     /// <summary>
     /// Build steps for saved recordings: tells TV_SavedRecordings whether the player object has a store, and checks the
-    /// storage budget and the store's setup.
+    /// storage budget and the store's setup. Gives recording panels what they save to.
     /// </summary>
     internal static class TV_SavedRecordingsSetup
     {
@@ -66,6 +66,22 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 hasStore.boolValue = stores.Length > 0;
                 serialized.ApplyModifiedProperties();
                 UdonSharpEditorUtility.CopyProxyToUdon(saver);
+            }
+        }
+
+        /// <summary>Recording panels save to the scene's TV_SavedRecordings. Without one, they have no Save button.</summary>
+        [RunOnBuild(1005)]
+        public static void SetUpRecordingPanels()
+        {
+            TV_SavedRecordings saver = Object.FindObjectsOfType<TV_SavedRecordings>(true).FirstOrDefault();
+            foreach (TV_RecordingPanel panel in Object.FindObjectsOfType<TV_RecordingPanel>(true))
+            {
+                var serialized = new SerializedObject(panel);
+                SerializedProperty saved = serialized.FindProperty("savedRecordings");
+                if (saved.objectReferenceValue == saver) continue;
+                saved.objectReferenceValue = saver;
+                serialized.ApplyModifiedProperties();
+                UdonSharpEditorUtility.CopyProxyToUdon(panel);
             }
         }
 

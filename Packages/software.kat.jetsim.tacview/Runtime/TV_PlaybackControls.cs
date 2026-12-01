@@ -480,6 +480,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region TABLE ENCODING
 
         private bool _savesShared; // Rather than a new recording that isn't in the preview.
+        private bool _savesNewWhole; // The new recording, whole, whatever is in the preview.
 
         /// <summary>Whether there's a recording on the table to share, save or export: the preview, or a decoded shared recording.</summary>
         private bool HasTable() => _previewing || HasShared();
@@ -487,9 +488,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool HasShared() => _syncedShown && share._IsDecoded(_syncedShareId);
 
         /// <summary>Whether the local player has stopped a recording that isn't saved yet.</summary>
+        /// <remarks>Called by TV_SavedRecordings.</remarks>
+        internal bool _HasNew() => HasNew();
+
         private bool HasNew() => recorder_Singleton.HasUnsavedRecording && CanPreview();
 
-        private bool SavesNew() => !_previewing && !_savesShared && HasNew();
+        private bool SavesNew() => (_previewing ? _savesNewWhole : !_savesShared) && HasNew();
 
         /// <summary>Whether there's something to save: a new recording, or what's on the table.</summary>
         /// <remarks>Called by TV_SavedRecordings.</remarks>
@@ -500,7 +504,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         internal bool _CanChooseShared() => !_previewing && HasNew() && HasShared();
 
         /// <remarks>Called by TV_SavedRecordings.</remarks>
-        internal void _ChooseShared(bool shared) => _savesShared = shared;
+        internal void _ChooseShared(bool shared)
+        {
+            _savesShared = shared;
+            _savesNewWhole = false;
+        }
+
+        /// <summary>Saves the new recording, whole, even with something else in the preview, until _ChooseShared or _EndNewWhole.</summary>
+        /// <remarks>Called by TV_SavedRecordings.</remarks>
+        internal void _ChooseNewWhole()
+        {
+            _savesShared = false;
+            _savesNewWhole = true;
+        }
+
+        /// <remarks>Called by TV_SavedRecordings.</remarks>
+        internal void _EndNewWhole() => _savesNewWhole = false;
 
         /// <remarks>Called by TV_SavedRecordings.</remarks>
         internal bool _SavesShared() => !_previewing && !SavesNew();
@@ -525,7 +544,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_tableEncoding || compactWriter_Singleton.IsEncoding) return false;
             bool savesNew = SavesNew();
-            if (!savesNew && !HasTable()) return false;
+            if (!savesNew && (_savesNewWhole || !HasTable())) return false;
             if (!savesNew && (!_previewing || (_previewSaved && !IsTrimmed())))
             {
                 _tableEncoded = _previewing ? _previewBytes : share._GetDecodedData();
@@ -535,7 +554,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             float start = savesNew ? 0f : player.TrimStart;
             float end = savesNew ? recorder_Singleton.RecordingSeconds : player.TrimEnd;
-            bool started = _previewing && _previewSaved
+            bool started = !savesNew && _previewSaved
                 ? compactWriter_Singleton.StartEncodeDecoded(_previewReader, start, end, this, nameof(_OnTableEncoded))
                 : compactWriter_Singleton.StartEncode(start, end, this, nameof(_OnTableEncoded));
             if (!started) return false;
