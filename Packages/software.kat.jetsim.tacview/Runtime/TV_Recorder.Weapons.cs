@@ -13,7 +13,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     {
         #region WEAPONS
 
-        private const int _WEAPON_GUIDED = 0;
         private const int _WEAPON_BOMB = 1;
         private const float _WEAPON_SAMPLE_INTERVAL = 0.1f;
         private const int _MAX_WEAPONS_IN_FLIGHT = 128;
@@ -81,7 +80,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _flyingReleased[_flyingCount] = false;
             _flyingCount++;
 
-            if (_trackKinds[track] == _WEAPON_GUIDED) AddWeaponSample(track, weapon.transform, now);
+            if (_trackKinds[track] != _WEAPON_BOMB) AddWeaponSample(track, weapon.transform, now);
         }
 
         /// <remarks>Called by TV_WeaponRecorder when its object turns off.</remarks>
@@ -125,7 +124,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < _flyingCount; i++)
             {
                 int track = _flyingTracks[i];
-                if (_trackKinds[track] == _WEAPON_GUIDED && _flying[i]._IsPhysics()) AddWeaponSample(track, _flying[i].transform, now);
+                if (_trackKinds[track] != _WEAPON_BOMB && _flying[i]._IsPhysics()) AddWeaponSample(track, _flying[i].transform, now);
             }
         }
 
@@ -137,7 +136,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < _flyingCount; i++)
             {
                 int track = _flyingTracks[i];
-                if (_trackKinds[track] == _WEAPON_GUIDED && !_flying[i]._IsPhysics()) AddWeaponSample(track, _flying[i].transform, now);
+                if (_trackKinds[track] != _WEAPON_BOMB && !_flying[i]._IsPhysics()) AddWeaponSample(track, _flying[i].transform, now);
             }
         }
 
@@ -158,7 +157,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             // A bomb that ends before its first physics step is released where it ends.
             if (_trackKinds[track] == _WEAPON_BOMB && !_flyingReleased[flying]) TakeRelease(track, _flying[flying], now);
-            if (_trackKinds[track] == _WEAPON_GUIDED) AddWeaponSample(track, weapon, now);
+            if (_trackKinds[track] != _WEAPON_BOMB) AddWeaponSample(track, weapon, now);
 
             _trackEnds[track] = now;
             _trackExploded[track] = exploded;
