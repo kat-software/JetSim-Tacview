@@ -1,5 +1,6 @@
 // The table's terrain, where all of it shows. TV_Player sets where that is, and draws the rest, which fades out, with the Map
-// Rim shader, which can't be drawn this early. It has no pass for lights
+// Rim shader, which can't be drawn this early. It's the last
+// opaque thing that's drawn, so what it hides can be dimmed instead; see TV_Pixels.cginc. It has no pass for lights
 // other than the main one, vertex lights and light probes, since it's a lot of small triangles to draw again.
 Shader "KatSoftware/JetSim/Tacview/Map"
 {
@@ -12,8 +13,14 @@ Shader "KatSoftware/JetSim/Tacview/Map"
 
     SubShader
     {
-        Tags { "Queue" = "Geometry" "RenderType" = "Opaque" "DisableBatching" = "True" }
+        Tags { "Queue" = "Geometry+500" "RenderType" = "Opaque" "DisableBatching" = "True" }
         LOD 200
+        Stencil
+        {
+            Ref 64
+            WriteMask 64
+            Pass Replace
+        }
 
         CGPROGRAM
         #pragma surface surf Lambert noforwardadd

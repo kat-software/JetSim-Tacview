@@ -6,7 +6,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// <remarks>
     /// A white line around each aircraft, as Tacview draws. It's a child of the model with a mesh of its own, made on build:
     /// the model's edges, which its shader draws where they're the outline, and the model with smooth normals, which a second
-    /// material pushes out to write the line's depth, so it also shows over aircraft further away.
+    /// material pushes out to write the line's depth, so it also shows over aircraft further away. A third draws that again
+    /// where the terrain is in front of it.
     /// </remarks>
     public partial class TV_Player
     {
@@ -41,11 +42,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 _outlineMaterials = outlineRenderer.materials;
                 ApplyOutlineWidth();
+                ApplyOutlines();
             }
             outlineRenderer.sharedMaterials = _outlineMaterials;
             _outlineColor = _outlineMaterials[0].GetColor("_Color");
             _outlines[vehicle] = outlineRenderer;
-            outlineRenderer.gameObject.SetActive(_outlined);
+            outlineRenderer.gameObject.SetActive(true);
         }
 
         /// <summary>Gives a new missile or bomb its outline.</summary>
@@ -60,6 +62,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _weaponOutlineMaterials = outlineRenderer.materials;
                 foreach (Material material in _weaponOutlineMaterials) AddCutMaterial(material);
                 ApplyOutlineWidth();
+                ApplyOutlines();
             }
             outlineRenderer.sharedMaterials = _weaponOutlineMaterials;
             int count = _weaponOutlines.Length;
@@ -67,7 +70,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _weaponOutlines.CopyTo(grown, 0);
             grown[count] = outlineRenderer;
             _weaponOutlines = grown;
-            outlineRenderer.gameObject.SetActive(_outlined);
+            outlineRenderer.gameObject.SetActive(true);
         }
 
         /// <summary>
@@ -179,11 +182,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return count;
         }
 
+        /// <summary>Off, their materials draw nothing but the model where the terrain is in front of it.</summary>
         private void ApplyOutlines()
         {
-            foreach (Renderer outline in _outlines)
-                if (outline) outline.gameObject.SetActive(_outlined);
-            foreach (Renderer outline in _weaponOutlines) outline.gameObject.SetActive(_outlined);
+            foreach (Material material in _outlineMaterials)
+                if (material.HasProperty("_On")) material.SetFloat("_On", _outlined ? 1f : 0f);
+            foreach (Material material in _weaponOutlineMaterials)
+                if (material.HasProperty("_On")) material.SetFloat("_On", _outlined ? 1f : 0f);
         }
 
         /// <summary>A thicker line may be more of a small aircraft too. A weapon's is always as thick, or it would be too thin to see.</summary>
@@ -208,6 +213,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Color color = _outlineColor;
             color.a *= Mathf.Max(1f - (1f - alpha) * _OUTLINE_FADE, 0f);
             _propertyBlock.SetColor("_Color", color);
+            Color side = _sideColors[vehicle];
+            side.a *= alpha;
+            _propertyBlock.SetColor("_Side", side);
             outline.SetPropertyBlock(_propertyBlock);
         }
 

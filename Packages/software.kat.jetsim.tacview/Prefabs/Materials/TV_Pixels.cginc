@@ -30,6 +30,11 @@ float Coverage(float halfPixels, float distance)
 // where what's drawn turns away, the edge isn't any softer.
 float EdgeCoverage(float inside, float most) { return saturate(inside / clamp(length(float2(ddx(inside), ddy(inside))), 1e-9, most) + 0.5); }
 
+// What the terrain would hide is drawn dimmed instead, in a pass of its own. The terrain is the last opaque thing that's
+// drawn, and sets the stencil's bit 64 where it's in front of the rest; what writes depth over it clears it again. So the
+// pass draws what's further away than that, and still not what a wall or a player hides.
+static const float _BEHIND = 0.6; // Of its alpha.
+
 // How much of something on the table shows at a place on it: all in the middle, and none from the view's radius on. The
 // view is the radius, how much of it fades, and whether there is one.
 float ViewShare(float3 table_, float4 view)

@@ -90,6 +90,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             explosionMaterial.enableInstancing = true;
             explosionMaterial.renderQueue = _EFFECT_QUEUE; // Over the trails and lines.
             explosionMaterial.SetFloat("_ZWrite", 0f); // It would hide what's in it.
+            explosionMaterial.SetFloat("_Behind", 1f);
+            explosionMaterial.SetFloat("_StencilPass", 0f);
             GameObject fallback = Template(Primitive("Fallback Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(12f, 2f, 15f));
             GameObject missile = Template(Primitive("Missile Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.5f, 0.5f, 3.7f));
             GameObject groundMissile = Template(Primitive("Ground Missile Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.7f, 0.7f, 2.5f));
@@ -1597,7 +1599,9 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Material depth = MakeMaterial("TV_OutlineDepth", "KatSoftware/JetSim/Tacview/Outline Depth", Color.white);
             color.enableInstancing = true;
             depth.enableInstancing = true;
-            renderer.sharedMaterials = new[] { color, depth }; // A part of the mesh each.
+            Material behind = MakeMaterial("TV_Behind", "KatSoftware/JetSim/Tacview/Behind", new Color(0.8f, 0.8f, 0.8f, 1f));
+            behind.enableInstancing = true;
+            renderer.sharedMaterials = new[] { color, depth, behind }; // A part of the mesh each, and the last one again.
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             go.SetActive(false);
@@ -1677,7 +1681,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             const string path = _FOLDER + "Materials/TV_Text.mat";
             var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (existing) return existing;
-            var material = new Material(text.fontSharedMaterial) { renderQueue = _TEXT_QUEUE };
+            var material = new Material(text.fontSharedMaterial) { shader = Shader.Find("KatSoftware/JetSim/Tacview/Text"), renderQueue = _TEXT_QUEUE };
             AssetDatabase.CreateAsset(material, path);
             return material;
         }

@@ -18,6 +18,12 @@ Shader "KatSoftware/JetSim/Tacview/Map Rim"
         {
             ZWrite On
             ColorMask 0
+            Stencil
+            {
+                Ref 64
+                WriteMask 64
+                Pass Replace
+            }
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag

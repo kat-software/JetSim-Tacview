@@ -8,6 +8,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
         _Color ("Color", Color) = (1, 1, 1, 1)
         _Pixels ("Width, in pixels of a 1440 pixel high picture", Float) = 1.5
         _Most ("Most of half the model's length", Float) = 0.12
+        [HideInInspector] _On ("On", Float) = 1
         [HideInInspector] _TableView ("What the table shows; see TV_Pixels.cginc", Vector) = (0, 0, 0, 0)
     }
 
@@ -27,6 +28,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
             #pragma multi_compile_instancing
             #include "TV_Outline.cginc"
 
+            float _On;
             float4x4 _WorldToTable;
             float4 _TableView;
             static const float _SHORT = 1.2; // How many lines over each other are as strong as one.
@@ -60,7 +62,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
                 // inside the model is covered by it.
                 float3 view = mul(unity_WorldToObject, float4(_WorldSpaceCameraPos, 1)).xyz - v.vertex.xyz;
                 bool hidden = v.tangent.w > 0.5 && dot(view, v.normal) * dot(view, v.tangent.xyz) > 0;
-                if (hidden || min(start.w, end.w) < 1e-3)
+                if (hidden || _On < 0.5 || min(start.w, end.w) < 1e-3)
                 {
                     o.pos = float4(0, 0, 0, 1);
                     return o;

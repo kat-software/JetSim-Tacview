@@ -29,6 +29,8 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _Behind: 1
+    - _StencilPass: 0
     - _ZWrite: 0
     m_Colors:
     - _Color: {r: 1, g: 0.55, b: 0.1, a: 1}

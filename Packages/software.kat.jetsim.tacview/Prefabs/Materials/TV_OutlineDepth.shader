@@ -7,6 +7,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline Depth"
         _Color ("Color (none at 0 alpha)", Color) = (1, 1, 1, 1)
         _Pixels ("Width, in pixels of a 1440 pixel high picture", Float) = 1.5
         _Most ("Most of half the model's length", Float) = 0.12
+        [HideInInspector] _On ("On", Float) = 1
         _Back ("How much further back, in half lengths", Range(0, 2)) = 1
     }
 
@@ -16,6 +17,11 @@ Shader "KatSoftware/JetSim/Tacview/Outline Depth"
         Cull Front
         ZWrite On
         ColorMask 0
+        Stencil
+        {
+            WriteMask 64
+            Pass Zero
+        }
 
         Pass
         {
@@ -26,6 +32,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline Depth"
             #include "TV_Outline.cginc"
 
             float _Back;
+            float _On;
 
             struct v2f
             {
@@ -47,6 +54,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline Depth"
                 world += normalize(world - _WorldSpaceCameraPos) * (_Back * HalfLength(v));
                 float4 back = UnityWorldToClipPos(world);
                 o.pos.z = back.z / back.w * o.pos.w;
+                if (_On < 0.5) o.pos = float4(0, 0, 0, 1);
                 return o;
             }
 

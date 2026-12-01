@@ -9,6 +9,8 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
         _Color ("Color", Color) = (1, 1, 1, 1)
         _MainTex ("Texture (alpha fades it)", 2D) = "white" {}
         [ToggleUI] _ZWrite ("Write depth", Float) = 1
+        [ToggleUI] _Behind ("Show through the terrain (what writes depth has its outline for that)", Float) = 0
+        [Enum(Keep,0,Zero,1)] _StencilPass ("Stencil (Zero for what writes depth)", Float) = 1
         [HideInInspector] _TableView ("What the table shows; see TV_Pixels.cginc", Vector) = (0, 0, 0, 0)
     }
 
@@ -25,6 +27,7 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
         #include "UnityStandardUtils.cginc"
         #include "TV_Pixels.cginc"
 
+        float _Behind;
         float4x4 _WorldToTable;
         float4 _TableView;
         sampler2D _MainTex;
@@ -86,16 +89,57 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
             UNITY_APPLY_FOG(i.fogCoord, color);
             return fixed4(color, c.a);
         }
+
+        v2f vertBehind(appdata v)
+        {
+            v2f o = vert(v);
+            if (_Behind < 0.5) o.pos = float4(0, 0, 0, 1);
+            return o;
+        }
+
+        fixed4 fragBehind(v2f i) : SV_Target
+        {
+            fixed4 c = frag(i);
+            c.a *= _BEHIND;
+            return c;
+        }
         ENDCG
 
         Pass
         {
             Tags { "LightMode" = "ForwardBase" }
             ZWrite [_ZWrite]
+            Stencil
+            {
+                WriteMask 64
+                Pass [_StencilPass]
+            }
             Blend SrcAlpha OneMinusSrcAlpha
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
+            #pragma multi_compile_instancing
+            #pragma multi_compile_fog
+            #pragma multi_compile_fwdbase noshadowmask nodynlightmap nolightmap nodirlightmap noshadow
+            ENDCG
+        }
+
+        // Where the terrain is in front of it. See TV_Pixels.cginc.
+        Pass
+        {
+            Tags { "LightMode" = "ForwardBase" }
+            ZTest Greater
+            ZWrite Off
+            Blend SrcAlpha OneMinusSrcAlpha
+            Stencil
+            {
+                Ref 64
+                ReadMask 64
+                Comp Equal
+            }
+            CGPROGRAM
+            #pragma vertex vertBehind
+            #pragma fragment fragBehind
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
             #pragma multi_compile_fwdbase noshadowmask nodynlightmap nolightmap nodirlightmap noshadow
