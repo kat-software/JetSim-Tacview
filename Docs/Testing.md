@@ -40,6 +40,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - **Reset to the World's Defaults** asks first, then puts every setting back, also after rejoining. A fresh player starts with the world's defaults.
 - **Credits** opens over the preferences and scrolls, **Back** goes back to them, and a click beside the window closes both.
 - **Icons** changes every icon to another pack, on the runway panel a second later. They're crisp from close and from across the table, also in VR. Play, Show and Lock show what a click does.
+- A step up sounds higher than a step down, and higher values higher.
 - **UI Sounds** and **Haptics Strength** go from Off to 200%, straight away.
 - Rejoin: they're as they were, on every table in the world, and your saved recordings are still there.
 - In VR, in both eyes, from across the room: lines and trails stay whole and steady as you move your head, and get fainter with distance rather than broken. A trail seen edge on fades away.

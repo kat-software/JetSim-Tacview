@@ -408,6 +408,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 + "Material Icons by Google\n<size=20><color=#A8B0B8>Apache License 2.0. fonts.google.com/icons</color></size>\n"
                 + "Font Awesome Free by Fonticons, Inc.\n<size=20><color=#A8B0B8>CC BY 4.0, creativecommons.org/licenses/by/4.0. fontawesome.com</color></size>\n"
                 + "<size=20><color=#A8B0B8>All were drawn in white at one size and put together in pictures.</color></size>"),
+            ("Sounds", "UI Audio by Kenney\n<size=20><color=#A8B0B8>CC0. kenney.nl</color></size>"),
             ("Made with", "VR RefAssist by LiveDimensions\n<size=20><color=#A8B0B8>MIT License. github.com/LiveDimensions/VRRefAssist</color></size>"),
             ("Tacview", "Exports open in Tacview by Raia Software.\n<size=20><color=#A8B0B8>This isn't made or endorsed by them. tacview.net</color></size>"),
         };

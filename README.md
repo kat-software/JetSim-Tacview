@@ -203,6 +203,7 @@ On build, each gun gets a `TacviewBulletMarkers` child: a Birth sub-emitter that
 
 * **Missile, AGM and bomb models:** [SaccFlightAndVehicles](https://github.com/Sacchan-VRC/SaccFlightAndVehicles) by Sacchan-VRC, MIT License.
 * **Icons:** [Lucide](https://lucide.dev) by Lucide Icons and Contributors (ISC License, with some from Feather by Cole Bemis, MIT License), [Tabler Icons](https://tabler.io/icons) by Paweł Kuna (MIT License), [Phosphor Icons](https://phosphoricons.com) (MIT License), [Material Icons](https://fonts.google.com/icons) by Google (Apache License 2.0) and [Font Awesome Free](https://fontawesome.com) by Fonticons, Inc. ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). All were drawn in white at one size and put together in pictures.
+* **Sounds:** UI Audio by [Kenney](https://kenney.nl) (CC0). Where every sound is from is in the package, beside them.
 * **Made with:** [VR RefAssist](https://github.com/LiveDimensions/VRRefAssist) by LiveDimensions, MIT License.
 
 The licenses are in the package, beside the models and the icons. Exports open in [Tacview](https://www.tacview.net) by Raia Software. This isn't made or endorsed by them.
