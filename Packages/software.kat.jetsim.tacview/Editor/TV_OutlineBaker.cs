@@ -63,11 +63,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
             }
         }
 
-        /// <summary>Every model a player may show an aircraft with.</summary>
+        /// <summary>Every model a player may show an aircraft or a weapon with.</summary>
         private static GameObject[] Models(SerializedObject player)
         {
-            var fallback = (GameObject)player.FindProperty("fallbackModel").objectReferenceValue;
-            return Object.FindObjectsOfType<TV_VehicleRecorder>(true).Select(vehicle => vehicle.TableModel).Append(fallback).Where(model => model).Distinct().ToArray();
+            var own = new[] { "fallbackModel", "missileModel", "bombModel" }.Select(field => (GameObject)player.FindProperty(field).objectReferenceValue);
+            return Object.FindObjectsOfType<TV_VehicleRecorder>(true).Select(vehicle => vehicle.TableModel).Concat(own).Where(model => model).Distinct().ToArray();
         }
 
         /// <remarks>
