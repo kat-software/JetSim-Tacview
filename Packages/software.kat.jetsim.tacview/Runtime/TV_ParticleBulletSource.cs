@@ -341,7 +341,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             collision.enabled = false;
 
             var renderer = markers.GetComponent<ParticleSystemRenderer>();
-            if (renderer) renderer.enabled = false;
+            if (!renderer) return;
+            renderer.enabled = false;
+            renderer.allowRoll = false; // VRWorldToolkit warns about it all the same.
         }
 
         /// <summary>Adds the markers as a Birth sub-emitter that never emits until a recording starts. Returns its index.</summary>
