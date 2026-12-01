@@ -41,6 +41,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("Says when it's downloading or loading, or why it couldn't.")]
         [SerializeField] private TextMeshProUGUI statusText;
 
+        [Tooltip("Turns while it's downloading. Optional.")]
+        [SerializeField] private RectTransform spinner;
+
+        private const float _SPIN_INTERVAL = 0.08f;
+        private const float _SPIN_STEP = 45f; // Degrees, the dots' distance.
+        private VRCTweenHandle _spin;
         private bool _downloading;
         private byte[] _data = new byte[0];
         private string _status = "";
@@ -54,6 +60,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public override void OnStringLoadSuccess(IVRCStringDownload result)
         {
             _downloading = false;
+            _Spin();
             byte[] data = result.ResultBytes;
             if (data == null || data.Length == 0)
             {
@@ -69,6 +76,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public override void OnStringLoadError(IVRCStringDownload result)
         {
             _downloading = false;
+            _Spin();
             SetStatus("Couldn't download it: " + result.Error);
         }
 
@@ -82,6 +90,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_downloading || reader.IsDecoding || url == null || url.Get() == "") return false;
             _downloading = true;
             SetStatus("Downloading the recording…");
+            _Spin();
             VRCStringDownloader.LoadUrl(url, this);
             return true;
         }
@@ -108,6 +117,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _LoadFromField()
         {
             if (urlField) LoadUrl_Internal(urlField.GetUrl());
+        }
+
+        /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
+        public void _Spin()
+        {
+            if (_spin.IsValid) _spin.Kill();
+            if (!spinner) return;
+            spinner.gameObject.SetActive(_downloading);
+            if (!_downloading) return;
+            spinner.Rotate(0f, 0f, -_SPIN_STEP);
+            _spin = VRCTween.DelayedCall(this, nameof(_Spin), _SPIN_INTERVAL);
         }
 
         private void SetStatus(string status)

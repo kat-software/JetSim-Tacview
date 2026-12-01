@@ -266,6 +266,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             MakeButton(c, "Load URL", 1360f, 600f, 120f, 44f, loading, "_LoadFromField");
             TextMeshProUGUI urlStatus = MakeText(c, "URL Status", "", 790f, 648f, 690f, 40f, 20f);
             Set(loader, ("urlField", url), ("statusText", urlStatus));
+            BuildSpinner(c, loader);
 
             BuildSorting(c, saved, 1500f, 700f);
 
@@ -308,6 +309,30 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Slider bar = MakeSlider(parent, "Details Progress", 1192f, 420f, 276f, 14f, null, null, false);
             bar.gameObject.SetActive(false);
             Set(saved, ("detailsProgress", bar));
+        }
+
+        /// <summary>Eight dots, each fainter than the one before it, that turn while a URL downloads.</summary>
+        public static void BuildSpinner(Transform parent, TV_UrlLoader loader)
+        {
+            const int dots = 8;
+            const float side = 36f;
+            GameObject spinner = Make("URL Spinner", parent, typeof(RectTransform));
+            var rect = (RectTransform)spinner.transform;
+            Place(rect, 1402f, 650f, side, side); // Under Load URL.
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition += new Vector2(side / 2f, -side / 2f);
+            for (int i = 0; i < dots; i++)
+            {
+                Image dot = MakeImage(rect, "Dot", 0f, 0f, 7f, 7f, new Color(1f, 1f, 1f, 1f - i * 0.11f));
+                dot.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
+                dot.raycastTarget = false;
+                RectTransform place = dot.rectTransform;
+                place.anchorMin = place.anchorMax = place.pivot = new Vector2(0.5f, 0.5f);
+                float angle = i * Mathf.PI * 2f / dots;
+                place.anchoredPosition = new Vector2(Mathf.Sin(angle), Mathf.Cos(angle)) * 13f;
+            }
+            spinner.SetActive(false);
+            Set(loader, ("spinner", rect));
         }
 
         private const float _LIT = 1.9f; // Times as bright, that a button is when it's pointed at.
@@ -1323,7 +1348,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
         /// <summary>Ten times as long as they're wide, like SaccFlight's tracers.</summary>
         public static void Stretched(ParticleSystemRenderer renderer)
         {
-            Material material = MakeMaterial("TV_Tracer", "Sprites/Default", Color.white);
+            Material material = MakeMaterial("TV_Tracer", "KatSoftware/JetSim/Tacview/Particle", Color.white);
             material.renderQueue = _EFFECT_QUEUE;
             renderer.sharedMaterial = material;
             renderer.renderMode = ParticleSystemRenderMode.Stretch;
@@ -1442,7 +1467,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             gradient.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
                 new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.6f), new GradientAlphaKey(0f, 1f) });
             fade.color = gradient;
-            Material material = MakeMaterial("TV_Decoy", "Sprites/Default", Color.white);
+            Material material = MakeMaterial("TV_Decoy", "KatSoftware/JetSim/Tacview/Particle", Color.white);
             material.renderQueue = _EFFECT_QUEUE;
             if (!material.mainTexture) material.mainTexture = AssetDatabase.GetBuiltinExtraResource<Texture2D>("Default-Particle.psd");
             var renderer = go.GetComponent<ParticleSystemRenderer>();
