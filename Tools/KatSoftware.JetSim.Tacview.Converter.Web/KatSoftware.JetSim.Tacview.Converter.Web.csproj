@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!-- The converter as WebAssembly, for a web page. See the README for how to build it. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>JetSimTacviewWeb</AssemblyName>
+    <RootNamespace>KatSoftware.JetSim.Tacview.Converter.Web</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\KatSoftware.JetSim.Tacview.Converter\*.cs" Exclude="..\KatSoftware.JetSim.Tacview.Converter\Program.cs" />
+  </ItemGroup>
+
+</Project>

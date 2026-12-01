@@ -26,5 +26,8 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      - name: Build for the Web
+        run: dotnet build Tools/KatSoftware.JetSim.Tacview.Converter.Web -c Release
+
       - name: Test
         run: dotnet test Tools/KatSoftware.JetSim.Tacview.Converter.Tests --logger "console;verbosity=normal"

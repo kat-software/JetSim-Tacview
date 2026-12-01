@@ -183,6 +183,8 @@ Without arguments it reads the newest log in `%USERPROFILE%\AppData\LocalLow\VRC
 
 To run it from source instead, install the [.NET 10 SDK](https://dotnet.microsoft.com/download) and run `dotnet run --project Tools/KatSoftware.JetSim.Tacview.Converter`.
 
+The exe isn't signed, so Windows can block it, as Smart App Control does. `Tools/KatSoftware.JetSim.Tacview.Converter.Web` is the same converter as WebAssembly, for a web page that reads the log in the browser. `dotnet publish -c Release` puts what the page needs in `wwwroot/_framework`.
+
 If the world uses a floating origin, drag its anchor into **Origin Anchor** on the `TV_Recorder`, so recordings don't jump when the origin moves.
 
 ### Bullets
