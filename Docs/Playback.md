@@ -329,7 +329,20 @@ Each vehicle's health and how full its tank is, in whole percent, on every frame
 - **The table's labels** show the fuel, as `_fuels` at the frame before the clock, in pounds or percent, and the health from `_healths` in percent.
 - **Tested headless:** health within half a percent and fuel as the rule above says, unknown where they were, in both coders, sliced, and trimmed after decoding. The C# and Udon readers read each other's files the same. A version 4 recording loads without them, and trims into a version 5 one.
 
-### Layout, version 8
+### The recorded point
+
+A vehicle's position is recorded at its centre of mass, which it turns around, and its rotation from its tracked transform. A point away from the centre swings as it rolls: the SF-1's mesh pivot, between its wheels, is 1.75 m from its centre of mass, so a roll of 180 degrees a second adds up to 4.7 m/s sideways (worked out, not measured).
+
+- **Where:** `TV_VehicleRecorder.Centre`: the **Centre** field, else the flight system's centre of mass (`FindCentre`, SaccFlight's `SaccEntity.CenterOfMass`), else the tracked transform.
+- **The offset** from the tracked transform's pivot, along its axes, goes in the recording, so the table can put the model's pivot where it belongs. It's measured on build, since SaccFlight moves a vehicle's root to its centre of mass when it starts, after which a tracked root has no offset. A vehicle registered later is measured then.
+- **On the table** the model is drawn that far from the recorded point. Lines, trails, labels and the explosion are at the point itself. Recordings from before version 9 have no offset, so they're drawn as they were recorded.
+- **In Tacview** aircraft are at their centre of mass. Nothing else changes.
+- **Tested headless:** recorded positions and offsets for a centre away from the pivot, also when the root moves to it after the build; models within a centimetre on and between frames; offsets to a centimetre through both coders, after trimming, and between the C# and Udon readers.
+
+### Layout, version 9
+
+Version 9 added the recorded point to version 8: after each vehicle's full tank in the header, 3 ints, its offset from the model's pivot in centimetres.
+
 
 Version 8 made it 8% smaller on real flights (see Compression.md), by keeping rotations and positions on frames of their own:
 
@@ -358,7 +371,7 @@ With bursts, these are in place of 3 and 4 below:
 1. The gun count, then per gun its vehicle (or -1 for one in the world's axes), place in decimetres (x, y, z), speed in m/s, spread in 1/1000 rad and gravity scale in thousandths.
 2. The burst count, then per burst by start time: its start in hundredths of a second minus the last one's, length in hundredths, gun, bullet count, life in hundredths minus the same gun's last, and a code for how many aims follow (0 for 1, else 2^(code-1) + 1, up to 6). Each aim is yaw and pitch in 1/2048 turns, relative to the vehicle, minus the gun's last aim.
 
-Version 3 predicts every value from the ones before it and codes the differences with a range coder, or with Huffman codes when the header says so. See Compression.md for why. The converter still reads versions 1 and 2; the Udon reader reads versions 3 to 8.
+Version 3 predicts every value from the ones before it and codes the differences with a range coder, or with Huffman codes when the header says so. See Compression.md for why. The converter still reads versions 1 and 2; the Udon reader reads versions 3 to 9.
 
 **The header** is one bit stream, filled from each byte's lowest bit, so a saved recording can be listed without decoding it:
 
@@ -498,11 +511,11 @@ Any player can copy a recording into their own storage:
 
 A button on the table exports the recording on the table to the log, for the converter to turn into a `.acmi` file, the same as the live export:
 
-- **Your own recording, in the preview:** the text export from the recorder's full-rate arrays (now version 8), ending with `TRIM <start> <end>` when it's trimmed. The converter cuts it with the same `Trimming` the compact writer uses, so Udon doesn't need to trim it. Its log ID gets `-trimmed`.
+- **Your own recording, in the preview:** the text export from the recorder's full-rate arrays (now version 9), ending with `TRIM <start> <end>` when it's trimmed. The converter cuts it with the same `Trimming` the compact writer uses, so Udon doesn't need to trim it. Its log ID gets `-trimmed`.
 - **A shared, saved or loaded recording:** the compact bytes, base64 encoded, in the same chunked log lines after `JSTVC 1`, one line a frame. Its log ID gets `-shared`. At 27 KB per 10 minutes of 4 jets that's about 36 KB of text, a fraction of the text export, so it takes a few frames instead of seconds.
 - **Frames are taken on a physics step, at its time** (`TV_Recorder.BeginFrame` and `FinishFrame`). A body that physics moves on this client is read in `FixedUpdate`, where its transform has no interpolation or extrapolation in it. Everything else, such as other players' aircraft, is read there and again in `PostLateUpdate`, once scripts have moved it, and interpolated to the step's time. Missiles and bombs that physics moves are read on physics steps too. Headless, at 150 m/s, vehicles that scripts move were up to 1.7 m from where they were at the recorded time, and 2.3 m in circles; now 0.001 m. A bomb's fall was 0.3 m off where physics put it, now 0.001 m.
 - **The text export is the full quality recording:** every recorded frame, bullet and hit, with positions to a millimetre, times to 0.1 ms and rotations to a float's own precision. `TV_Recorder`'s EXPORT region has the layout. Recording times come from `Time.timeAsDouble`: a float clock would be 4 ms coarse after 9 hours in an instance, a metre of flight.
-- **Version 6 added what Tacview can show beyond the flight:** who recorded it, the world's title and comments, each vehicle's registration, group, coalition and country, vertical g and throttle on every frame, and the afterburner, gear, flaps, air brakes, tailhook, on the ground, health and fuel as they change. Version 7 has fuel as a fraction, and what a full tank weighs. Version 8 dropped the height above ground that versions 6 and 7 had. Bullets say which vehicle and gun fired them. Values a recorder doesn't know are left out.
+- **Version 6 added what Tacview can show beyond the flight:** who recorded it, the world's title and comments, each vehicle's registration, group, coalition and country, vertical g and throttle on every frame, and the afterburner, gear, flaps, air brakes, tailhook, on the ground, health and fuel as they change. Version 7 has fuel as a fraction, and what a full tank weighs. Version 8 dropped the height above ground that versions 6 and 7 had. Version 9 has the recorded point. Bullets say which vehicle and gun fired them. Values a recorder doesn't know are left out.
 - **In Tacview** that's `Author`, `Title`, `Comments` (with the recording's quality), `Registration`, `Group`, `Coalition`, `Country`, `VerticalGForce`, `Throttle`, `Afterburner`, `LandingGear`, `Flaps`, `AirBrakes`, `Tailhook`, `OnGround`, `Health` and `FuelWeight`. A destroyed vehicle is `Disabled` until it respawns. `TriggerPressed` follows the recorded bullets. Bullets and weapons get their vehicle as `Parent` and its colour and coalition. Positions are written to a millimetre, angles to 0.001° and times to 1 ms.
 - **Left out on purpose:** the height above ground, which needs a raycast per vehicle and frame; SaccFlight's angle of attack, which other clients only get as the larger of its two parts without a sign; indicated airspeed and Mach, which would be guesses about the air; and the fuel's weight unless **Full Fuel Kilograms** is set, since SaccFlight's fuel has no unit. On a client that isn't flying it, SaccFlight's airspeed is ground speed, since wind isn't synced.
 - The converter decodes the compact format itself, a C# port of the Udon reader, and rebuilds the dropped frames with the same Hermite curve as the table. Its tests check that the C# and Udon readers give the same frames.

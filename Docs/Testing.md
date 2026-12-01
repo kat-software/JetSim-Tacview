@@ -29,7 +29,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 15. Scroll the list with a VR laser and with a mouse, by dragging it or its scrollbar, with more recordings than fit. Walking around with a thumbstick doesn't scroll it or move the selection.
 16. Build a world with the table and no `Tacview Player Object`. The build adds one, and saving works.
 
-- A recording saved with an earlier build (format versions 3 to 7) still loads and plays. Ones kept in player data aren't read any more.
+- A recording saved with an earlier build (format versions 3 to 8) still loads and plays. Ones kept in player data aren't read any more.
 
 ## Preferences
 
@@ -43,6 +43,8 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - **Fuel** on the label matches the cockpit gauge, in pounds with **Full Fuel Kilograms** set and percent without. In a shared and a saved recording it changes in steps of about 10 seconds. A recording from before fuel was saved has no fuel line.
 - **HP** on the label is 100%, drops as the plane is hit in the replay, and is the same in a shared and a saved recording. A recording from before health was saved has no HP line.
 - Labels, lines and effects behind the menu don't show through it, and ones in front of it do show.
+- Lines and trails start at an aircraft's centre of mass, and its model sits where it did, with its wheels on the ground when parked. In an older recording they start where they used to.
+- Clicking a slider and then walking with the keys or a thumbstick moves neither it nor anything else in the UI.
 - The lines of a parked aircraft are as wide and smooth as those of one in the air.
 - Put a label beside the same moment in Tacview, with IAS recorded or not: the numbers are close.
 
