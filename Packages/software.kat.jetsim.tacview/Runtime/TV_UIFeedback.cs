@@ -59,8 +59,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _SLICE = 16; // Buttons a frame.
         private const float _RANGE = 12f;
         private const float _CHECK_INTERVAL = 1f;
-        private const float _SAME_AIM = 0.05f; // Both hands point at it about as well.
-        private readonly Quaternion _laser = Quaternion.Euler(0f, 41f, 0f); // About how a hand's laser is turned from its tracking data.
+        private const float _SAME_MISS = 20f; // In UI units. Both hands point at it about as well.
+        private const float _BEHIND = 1000000f;
+        // VRChat's UI laser, which Udon can't read, as Kat Dual Laser measured it on PC and on Quest 2: it starts this far
+        // from the hand, per metre of eye height, and points along the hand's forward turned this many degrees.
+#if UNITY_ANDROID
+        private const float _LASER_X = 0.0079f;
+        private const float _LASER_Z = 0.02125f;
+        private const float _LASER_YAW = 45f;
+#else
+        private const float _LASER_X = 0.0185f;
+        private const float _LASER_Z = 0.0506f;
+        private const float _LASER_YAW = 40f;
+#endif
+        private readonly Vector3 _laserDirection = Quaternion.Euler(0f, _LASER_YAW, 0f) * Vector3.forward;
 
         private Button[] _buttons = new Button[0];
         private CanvasRenderer[] _renderers = new CanvasRenderer[0]; // Each button's background, with its tint.
@@ -71,7 +83,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _listed;
         private float _sounds = 1f;
         private float _haptics = 1f;
-        private bool _leftUsedLast;
+        private bool _leftIsActive; // The hand that last used its trigger or grip, which has the main laser.
         private VRCTweenHandle _check;
 
         #endregion // PRIVATE FIELDS
@@ -138,7 +150,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         public override void InputUse(bool value, UdonInputEventArgs args)
         {
-            if (value) _leftUsedLast = (int)args.handType == (int)HandType.LEFT;
+            if (value) _leftIsActive = (int)args.handType == (int)HandType.LEFT;
+        }
+        public override void InputGrab(bool value, UdonInputEventArgs args)
+        {
+            if (value) _leftIsActive = (int)args.handType == (int)HandType.LEFT;
         }
 
         #endregion // VRC OVERRIDES
@@ -182,7 +198,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (!button.IsInteractable() || !button.gameObject.activeInHierarchy) return; // Disabled ones are tinted too.
             Play(hoverSource, hoverClip);
-            Pulse(button.transform.position);
+            Pulse((RectTransform)button.transform);
         }
 
         #endregion // BUTTONS
@@ -196,21 +212,35 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             source.PlayOneShot(clip, volume * _sounds * Random.Range(1f - volumeVariation, 1f + volumeVariation));
         }
 
-        /// <summary>In the hand that points at a place best. Udon isn't told which hand's laser is on the UI.</summary>
-        private void Pulse(Vector3 target)
+        /// <summary>In the hand whose laser is on a part of the UI, or the active hand if that's both or neither.</summary>
+        private void Pulse(RectTransform target)
         {
             if (_haptics <= 0f) return;
             VRCPlayerApi player = Networking.LocalPlayer;
             if (!player.IsUserInVR()) return;
-            float left = Aim(player.GetTrackingData(VRCPlayerApi.TrackingDataType.LeftHand), target);
-            float right = Aim(player.GetTrackingData(VRCPlayerApi.TrackingDataType.RightHand), target);
-            bool isLeft = Mathf.Abs(left - right) < _SAME_AIM ? _leftUsedLast : left > right;
-            player.PlayHapticEventInHand(isLeft ? VRC_Pickup.PickupHand.Left : VRC_Pickup.PickupHand.Right, hapticDuration, Mathf.Min(hapticAmplitude * _haptics, 1f), hapticFrequency);
+            Vector3 offset = new Vector3(_LASER_X, 0f, _LASER_Z) * player.GetAvatarEyeHeightAsMeters();
+            float left = Miss(player.GetTrackingData(VRCPlayerApi.TrackingDataType.LeftHand), offset, target);
+            float right = Miss(player.GetTrackingData(VRCPlayerApi.TrackingDataType.RightHand), offset, target);
+            PulseHand(PointsLeft(left, right));
         }
 
-        /// <summary>1 when a hand points right at a place, down to -1 for the other way.</summary>
-        private float Aim(VRCPlayerApi.TrackingData hand, Vector3 target) =>
-            Vector3.Dot(hand.rotation * _laser * Vector3.forward, (target - hand.position).normalized);
+        private bool PointsLeft(float leftMiss, float rightMiss) => Mathf.Abs(leftMiss - rightMiss) <= _SAME_MISS ? _leftIsActive : leftMiss < rightMiss;
+
+        private void PulseHand(bool left) => Networking.LocalPlayer.PlayHapticEventInHand(left ? VRC_Pickup.PickupHand.Left : VRC_Pickup.PickupHand.Right,
+            hapticDuration, Mathf.Min(hapticAmplitude * _haptics, 1f), hapticFrequency);
+
+        /// <summary>How far from a part of the UI a hand's laser meets its plane, in UI units. 0 is on it.</summary>
+        private float Miss(VRCPlayerApi.TrackingData hand, Vector3 offset, RectTransform target)
+        {
+            Vector3 origin = target.InverseTransformPoint(hand.position + hand.rotation * offset);
+            Vector3 along = target.InverseTransformVector(hand.rotation * _laserDirection);
+            if (origin.z >= 0f || along.z <= 0f) return _BEHIND; // From behind it, or pointing away.
+            Vector3 hit = origin + along * (-origin.z / along.z);
+            Rect rect = target.rect;
+            float x = Mathf.Max(rect.xMin - hit.x, hit.x - rect.xMax, 0f);
+            float y = Mathf.Max(rect.yMin - hit.y, hit.y - rect.yMax, 0f);
+            return Mathf.Max(x, y);
+        }
 
         private void Load(VRCPlayerApi player)
         {
@@ -235,7 +265,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <summary>A pulse at the new strength.</summary>
         /// <remarks>Called by TV_Preferences.</remarks>
-        internal void _Try() => Pulse(transform.position);
+        internal void _Try()
+        {
+            if (_haptics > 0f && Networking.LocalPlayer.IsUserInVR()) PulseHand(_leftIsActive); // The hand that clicked.
+        }
 
         #endregion // FEEDBACK
 
