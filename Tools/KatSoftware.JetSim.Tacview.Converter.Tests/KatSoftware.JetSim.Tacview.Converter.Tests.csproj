@@ -19,13 +19,6 @@
 
   <ItemGroup>
     <None Include="SampleLog.txt" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="CompactV1.txt" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="CompactV3.txt" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="CompactV4.txt" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="CompactV5.txt" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="CompactV6.txt" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="CompactV7.txt" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="CompactV8.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

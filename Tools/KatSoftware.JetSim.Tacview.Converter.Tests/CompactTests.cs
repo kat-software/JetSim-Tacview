@@ -103,26 +103,6 @@ public class CompactTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Version2_StillDecodes()
-    {
-        Recording recording = Sample();
-        byte[] old = CompactV2.Encode(recording);
-        Recording viaNew = Compact.Decode(old), viaOld = CompactV2.Decode(old);
-        Assert.Equal(viaOld.Frames.Length, viaNew.Frames.Length);
-        Assert.Equal(viaOld.Bullets, viaNew.Bullets);
-        Assert.Equal(viaOld.RecordedBy, Compact.Peek(old).RecordedBy);
-    }
-
-    [Fact]
-    public void Version3_IsSmallerThanVersion2()
-    {
-        Recording recording = Dogfight(jets: 4, seconds: 600, seed: 4191);
-        int v2 = CompactV2.Encode(recording).Length, v3 = Compact.Encode(recording).Length;
-        output.WriteLine($"Dogfight, 4 jets, 10 minutes: version 2 {v2} bytes, version 3 {v3} bytes.");
-        Assert.True(v3 < v2 * 0.65, $"{v3} against {v2}");
-    }
-
-    [Fact]
     public void SineTable_MatchesSine()
     {
         for (int k = -600; k < 1200; k++)
@@ -202,18 +182,6 @@ public class CompactTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Version1_StillDecodes()
-    {
-        // From the Udon writer before version 2: 16 vehicles over 13 frames.
-        byte[] data = Convert.FromBase64String(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "CompactV1.txt")).Trim());
-        Recording decoded = Compact.Decode(data);
-        Assert.Equal(16, decoded.Vehicles.Length);
-        Assert.Equal(13, decoded.Frames.Length);
-        Assert.Equal("", decoded.RecordedBy);
-        Assert.Equal(0f, Compact.Peek(data).Length);
-    }
-
-    [Fact]
     public void LogExport_OfACompactRecording_ReadsBack()
     {
         Recording recording = Sample();
@@ -237,8 +205,7 @@ public class CompactTests(ITestOutputHelper output)
     {
         string payload = LogReader.Read(SampleLog).Complete[0].Payload;
         Recording whole = Recording.Parse(payload);
-        // Version 4 ends with the part to keep.
-        string trimmed = payload.Replace("JSTV 2 ", "JSTV 4 ").Replace(" END", " EVENTS 0 TRIM 10 20 END");
+        string trimmed = payload.Replace(" END", " TRIM 10 20 END");
         Recording cut = Recording.Parse(trimmed);
         Assert.Equal(0f, cut.Frames[0].Time);
         Assert.True(cut.Frames[^1].Time >= 10f - 0.001f && cut.Frames[^1].Time <= 10.6f, $"{cut.Frames[^1].Time}");
@@ -346,28 +313,21 @@ public class CompactTests(ITestOutputHelper output)
     [Fact]
     public void BitStream_RoundTripsEveryKindOfValue()
     {
-        var w = new CompactV2.BitWriter();
-        int[] values = [0, 1, -1, 1000, -1000, int.MaxValue / 2, int.MinValue / 2, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+        var w = new BitWriter();
         w.UInt(0);
         w.UInt(127);
         w.UInt(128);
         w.UInt(int.MaxValue);
         w.Int(-12345);
         w.Text("｜KitKat｜");
-        w.Channel(values, values.Length);
-        w.PredictedChannel(values, values.Length);
-        w.DeltaChannel(values, values.Length);
 
-        var r = new CompactV2.BitReader(w.ToArray());
+        var r = new BitReader(w.ToArray());
         Assert.Equal(0, r.UInt());
         Assert.Equal(127, r.UInt());
         Assert.Equal(128, r.UInt());
         Assert.Equal(int.MaxValue, r.UInt());
         Assert.Equal(-12345, r.Int());
         Assert.Equal("｜KitKat｜", r.Text());
-        Assert.Equal(values, r.Channel(values.Length));
-        Assert.Equal(values, r.PredictedChannel(values.Length));
-        Assert.Equal(values, r.DeltaChannel(values.Length));
     }
 
     private void AssertFramesClose(Recording.Frame[] original, Recording.Frame[] decoded, float timeShift)

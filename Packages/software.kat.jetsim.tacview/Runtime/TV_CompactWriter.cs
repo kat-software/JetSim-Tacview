@@ -25,7 +25,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     }
 
     /// <summary>
-    /// Writes the recorder's last recording in the compact format, version 9, for sharing, saving and exporting.
+    /// Writes the recorder's last recording in the compact format for sharing, saving and exporting.
     /// </summary>
     /// <remarks>
     /// Follows the converter's Compact and CompactCoding classes, the reference implementation, value for value. See
@@ -54,7 +54,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region PRIVATE FIELDS
 
-        private const int _VERSION = 9;
+        private const int _VERSION = 1;
         private const float _POSITION_TOLERANCE = 2f; // Metres.
         private const float _ROTATION_TOLERANCE = 2f; // Degrees.
         private const int _MAX_GAP = 32;
@@ -1573,30 +1573,26 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool fuel = _level == 1;
             float[] values = fuel ? _srcFuels : _srcHealths;
             int frameCount = _frameCount;
-            // A decoded recording from before version 5 has none.
-            int end = values.Length == 0 ? frameCount : _cursor + _LEVEL_CHUNK < frameCount ? _cursor + _LEVEL_CHUNK : frameCount;
-            if (values.Length > 0)
+            int end = _cursor + _LEVEL_CHUNK < frameCount ? _cursor + _LEVEL_CHUNK : frameCount;
+            int n = _srcVehicleCount;
+            int[] times = _times;
+            // A decoded recording has its fuel at that rate already. Looking at it that rarely again would make it late twice.
+            int interval = fuel && !_sourceReader ? _FUEL_INTERVAL : 0;
+            for (int f = _cursor; f < end; f++)
             {
-                int n = _srcVehicleCount;
-                int[] times = _times;
-                // A decoded recording has its fuel at that rate already. Looking at it that rarely again would make it late twice.
-                int interval = fuel && !_sourceReader ? _FUEL_INTERVAL : 0;
-                for (int f = _cursor; f < end; f++)
-                {
-                    int time = times[f];
-                    float value = values[(_first + f) * n + _vehicle];
-                    // Anything above nothing is at least 1%, so a plane on its last bit of health doesn't look dead.
-                    int percent = float.IsNaN(value) ? -1 : value <= 0f ? 0 : Mathf.Max(Mathf.RoundToInt(value * 100f), 1);
-                    // Between looks, only a jump, running out, or becoming known or unknown.
-                    int last = _levelLast;
-                    if (time < _levelLook && Mathf.Abs(percent - last) < _FUEL_JUMP && (percent == 0) == (last == 0) && (percent < 0) == (last < 0)) continue;
-                    _levelLook = time + interval;
-                    if (percent == last) continue;
-                    _levelLast = percent;
-                    _levelFrames[_levelCount] = f;
-                    _levelPercents[_levelCount] = percent;
-                    _levelCount++;
-                }
+                int time = times[f];
+                float value = values[(_first + f) * n + _vehicle];
+                // Anything above nothing is at least 1%, so a plane on its last bit of health doesn't look dead.
+                int percent = float.IsNaN(value) ? -1 : value <= 0f ? 0 : Mathf.Max(Mathf.RoundToInt(value * 100f), 1);
+                // Between looks, only a jump, running out, or becoming known or unknown.
+                int last = _levelLast;
+                if (time < _levelLook && Mathf.Abs(percent - last) < _FUEL_JUMP && (percent == 0) == (last == 0) && (percent < 0) == (last < 0)) continue;
+                _levelLook = time + interval;
+                if (percent == last) continue;
+                _levelLast = percent;
+                _levelFrames[_levelCount] = f;
+                _levelPercents[_levelCount] = percent;
+                _levelCount++;
             }
             _cursor = end;
             if (_cursor < frameCount) return;

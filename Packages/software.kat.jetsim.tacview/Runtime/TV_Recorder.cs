@@ -597,7 +597,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // [JetSimTacview] <recordingId> <chunk>/<total> <tokens...>
         // Text tokens are escaped with TV_Utils.EscapeToken so they never contain spaces.
         //
-        // JSTV 9
+        // JSTV 1
         // REF <referenceLatitude> <referenceLongitude> <seaLevel> <startUtc> <gravityX> <gravityY> <gravityZ> <recordedBy> <title> <comments>
         // OBJ <vehicleCount>, then per vehicle: <name> <objectType> <color> <callsign> <pilot> <registration> <group> <coalition> <country> <fullFuelKilograms>
         //   <centreX> <centreY> <centreZ>, which is the recorded point from the model's pivot, along the vehicle's axes
@@ -614,7 +614,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         //   9 hit (otherVehicle is the attacker or -1). A pilot event without a text is the pilot leaving.
         // WEAPONS <trackCount>, then per track: <kind> <name> <launcher> <start> <end> <exploded> <endX> <endY> <endZ>
         //   <releaseTime> <releaseX> <releaseY> <releaseZ> <releaseVX> <releaseVY> <releaseVZ> <drag> <fixedStep>
-        //   kind 0 is guided, sampled below; 1 a bomb, whose fall is worked out from the release; launcher is a vehicle or -1
+        //   kind 0 is guided and 2 guided ground attack, sampled below; 1 a bomb, whose fall is worked out from the release; launcher is a vehicle or -1
         // WSAMPLES <sampleCount>, then per guided weapon sample: <time> <track> <x> <y> <z> <qx> <qy> <qz> <qw>
         // TRIM <start> <end>, only if trimmed: the part to keep, which the converter cuts the recording to
         // END
@@ -628,7 +628,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // works out each bullet's path from its sampled position and velocity, and ends a bullet at the closest hit.
 
         private const string _LOG_TAG = "[JetSimTacview] ";
-        private const int _FORMAT_VERSION = 9;
+        private const int _FORMAT_VERSION = 1;
         private const int _TOKENS_PER_CHUNK = 512; // About 5 KB per log line.
         // About one chunk per Update. Udon spends 3 to 5 us per token, so that's 1.5 to 2.5 ms a frame,
         // and a 30 minute recording of 8 aircraft exports in about 15 seconds at 90 fps.
@@ -726,7 +726,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _hitTotal += source.HitCount;
             }
 
-            int tokenTotal = 2 // JSTV 2
+            int tokenTotal = 2 // JSTV
                 + 11 // REF
                 + 2 + _vehicleCount * 13 // OBJ
                 + 2 + _frameCount * (1 + _vehicleCount * 10) // FRAMES

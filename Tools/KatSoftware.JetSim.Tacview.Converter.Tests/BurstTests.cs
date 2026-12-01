@@ -121,51 +121,10 @@ public class BurstTests(ITestOutputHelper output)
     [Fact]
     public void Bursts_NeedGuns()
     {
-        Recording old = Recording.Parse(LogReader.Read(File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "SampleLog.txt"))).Complete[0].Payload);
-        Recording decoded = Compact.Decode(Compact.Encode(old, detail: Compact.BulletDetail.Bursts));
+        Recording sample = Recording.Parse(LogReader.Read(File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "SampleLog.txt"))).Complete[0].Payload);
+        Recording decoded = Compact.Decode(Compact.Encode(sample, detail: Compact.BulletDetail.Bursts));
         Assert.Equal(Recording.Quality.Compact, decoded.Source);
         Assert.Equal(56, decoded.Bullets.Length);
-    }
-
-    [Fact]
-    public void Version3_StillDecodes()
-    {
-        // From this converter before version 4: the same recording with each coder.
-        string[] files = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "CompactV3.txt"));
-        Recording range = Compact.Decode(Convert.FromBase64String(files[0])), huffman = Compact.Decode(Convert.FromBase64String(files[1]));
-        foreach (Recording r in new[] { range, huffman })
-        {
-            Assert.Equal((16, 13, 3, 2, 2), (r.Vehicles.Length, r.Frames.Length, r.Bullets.Length, r.Hits.Length, r.Weapons.Length));
-            Assert.Equal(range.Frames[12].States[3].Position, r.Frames[12].States[3].Position);
-        }
-        Assert.Equal(Compact.Peek(Convert.FromBase64String(files[0])).RecordedBy, range.RecordedBy);
-    }
-
-    [Fact]
-    public void Version4_StillDecodes()
-    {
-        // From the Udon writer before version 5, with each coder: the harness's dogfight, 212 shots in five bursts.
-        foreach (string file in File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "CompactV4.txt")))
-        {
-            Recording r = Compact.Decode(Convert.FromBase64String(file));
-            Assert.Equal((4, 2400, 212), (r.Vehicles.Length, r.Frames.Length, r.Bullets.Length));
-            Assert.Null(r.Frames[0].States[0].Telemetry);
-        }
-    }
-
-    [Theory]
-    [InlineData("CompactV6.txt")]
-    [InlineData("CompactV7.txt")]
-    [InlineData("CompactV8.txt")]
-    public void Versions6To8_StillDecode(string file)
-    {
-        Recording[] read = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, file)).Select(f => Compact.Decode(Convert.FromBase64String(f))).ToArray();
-        foreach (Recording r in read)
-        {
-            Assert.Equal((4, 2400, 3249f), (r.Vehicles.Length, r.Frames.Length, r.Vehicles[1].FullFuelKilograms));
-            Assert.All(r.Vehicles, v => Assert.Equal(System.Numerics.Vector3.Zero, v.Centre));
-            Assert.Equal(read[0].Frames[^1].States[2], r.Frames[^1].States[2] with { Telemetry = read[0].Frames[^1].States[2].Telemetry });
-        }
     }
 
     [Theory]
@@ -258,15 +217,6 @@ public class BurstTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Version9_HasCentres()
-    {
-        Recording recording = Recording.Parse(_VERSION6.Replace("JSTV 6", "JSTV 9").Replace("Allies no ", "Allies no 3000 0 1.5 -0.88 ").Replace("10 2800", "10 0.75")
-            .Replace("0.5 990.5", "0.5").Replace("3.5 - -", "3.5 -"));
-        Assert.Equal((3000f, new System.Numerics.Vector3(0f, 1.5f, -0.88f)), (recording.Vehicles[0].FullFuelKilograms, recording.Vehicles[0].Centre));
-        Assert.Equal(0.5f, recording.Frames[0].States[0].Telemetry![Recording.TelemetryIndex.Throttle]);
-    }
-
-    [Fact]
     public void Fuel_IsStoredEvery10Seconds_OrWhenItJumps()
     {
         const int fuel = Recording.TelemetryIndex.Fuel;
@@ -288,40 +238,23 @@ public class BurstTests(ITestOutputHelper output)
         Assert.All(now[60..], x => Assert.True(float.IsNaN(x)));
     }
 
-    [Fact]
-    public void Version7_HasFuelAsAFraction()
-    {
-        Recording recording = Recording.Parse(_VERSION6.Replace("JSTV 6", "JSTV 7").Replace("Allies no ", "Allies no 3000 ").Replace("10 2800", "10 0.75"));
-        Assert.Equal(0.75f, recording.Frames[2].States[0].Telemetry![Recording.TelemetryIndex.Fuel]);
-        Assert.Contains(AcmiWriter.Write(recording).Split('\n'), l => l.StartsWith("1,T=") && l.Contains(",FuelWeight=2250"));
-    }
-
-    [Fact]
-    public void Version8_HasNoHeights()
-    {
-        Recording recording = Recording.Parse(_VERSION6.Replace("JSTV 6", "JSTV 8").Replace("Allies no ", "Allies no 3000 ").Replace("10 2800", "10 0.75")
-            .Replace("0.5 990.5", "0.5").Replace("3.5 - -", "3.5 -"));
-        Assert.True(float.IsNaN(recording.Frames[0].States[0].Telemetry![Recording.TelemetryIndex.Agl]));
-        Assert.Equal(0.5f, recording.Frames[0].States[0].Telemetry![Recording.TelemetryIndex.Throttle]);
-        Assert.Equal(1f, recording.Frames[0].States[0].Telemetry![Recording.TelemetryIndex.LandingGear]);
-        Assert.DoesNotContain("AGL", AcmiWriter.Write(recording));
-    }
-
-    private const string _VERSION6 = "JSTV 6 REF 0 0 0 2026-01-01T00:00:00.25Z 0 -9.81 0 Kat Top%20Gun From%20the%20test. "
-        + "OBJ 1 F-16C Air+FixedWing Blue Viper Kat 86-0254 Red%20Flag Allies no "
-        + "FRAMES 3 0 0.0014 1000 0 0 0 0 1 200.25 1.016 0.5 990.5 0.25 0 1000 50 0 0 0 1 200.25 3.5 - - 0.5 0 1000 100 0 0 0 1 200.25 3.5 - - "
-        + "CHANGES 3 0 0 4 1 0 0 10 2800 1 0 4 0 "
+    private const string _FULL = "JSTV 1 REF 0 0 0 2026-01-01T00:00:00.25Z 0 -9.81 0 Kat Top%20Gun From%20the%20test. "
+        + "OBJ 1 F-16C Air+FixedWing Blue Viper Kat 86-0254 Red%20Flag Allies no 3000 0 1.5 -0.88 "
+        + "FRAMES 3 0 0.0014 1000 0 0 0 0 1 200.25 1.016 0.5 0.25 0 1000 50 0 0 0 1 200.25 3.5 - 0.5 0 1000 100 0 0 0 1 200.25 3.5 - "
+        + "CHANGES 3 0 0 3 1 0 0 9 0.75 1 0 3 0 "
         + "SPAWNS 2 0.3 0.2 2 7 0 1000 100 0 0 1000 1 0 0 0.3 0.25 2 8 0 1000 50 0 0 1000 1 0 0 HITS 0 EVENTS 0 WEAPONS 0 WSAMPLES 0 END";
 
     [Fact]
-    public void Version6_HasTelemetryAndMetadata()
+    public void TextExport_HasTelemetryAndMetadata()
     {
-        Recording recording = Recording.Parse(_VERSION6);
+        Recording recording = Recording.Parse(_FULL);
         Assert.Equal((0, 0), (recording.Bullets[1].Vehicle, recording.Bullets[1].Gun));
         Assert.Equal(250, recording.StartUtc.Millisecond);
         Assert.Equal(1f, recording.Frames[0].States[0].Telemetry![Recording.TelemetryIndex.LandingGear]);
         Assert.Equal(0f, recording.Frames[2].States[0].Telemetry![Recording.TelemetryIndex.LandingGear]);
-        Assert.Equal(2800f, recording.Frames[2].States[0].Telemetry![Recording.TelemetryIndex.FuelWeight]);
+        Assert.Equal(0.75f, recording.Frames[2].States[0].Telemetry![Recording.TelemetryIndex.Fuel]);
+        Assert.Equal((3000f, new Vector3(0f, 1.5f, -0.88f)), (recording.Vehicles[0].FullFuelKilograms, recording.Vehicles[0].Centre));
+        Assert.Equal(0.5f, recording.Frames[0].States[0].Telemetry![Recording.TelemetryIndex.Throttle]);
         Assert.True(float.IsNaN(recording.Frames[1].States[0].Telemetry![Recording.TelemetryIndex.Throttle]));
         Assert.True(float.IsNaN(recording.Frames[1].States[0].Telemetry![Recording.TelemetryIndex.Flaps]));
 
@@ -331,7 +264,7 @@ public class BurstTests(ITestOutputHelper output)
         Assert.Contains("0,ReferenceTime=2026-01-01T00:00:00.25Z", lines);
         Assert.Contains("0,Comments=From the test. Full recording: every recorded frame\\, bullet and hit.", lines);
         string first = lines.First(l => l.StartsWith("1,T="));
-        foreach (string property in new[] { "VerticalGForce=1.02", "Throttle=0.5", "AGL=990.5", "LandingGear=1", "FuelWeight=2800", "Registration=86-0254", "Group=Red Flag", "Coalition=Allies", "Country=no", "TAS=200.25" })
+        foreach (string property in new[] { "VerticalGForce=1.02", "Throttle=0.5", "LandingGear=1", "FuelWeight=2250", "Registration=86-0254", "Group=Red Flag", "Coalition=Allies", "Country=no", "TAS=200.25" })
             Assert.Contains("," + property, first);
         Assert.DoesNotContain("Flaps", first);
         Assert.Contains("|-0.001|", first); // East, in millimetres.
@@ -346,15 +279,15 @@ public class BurstTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Version6_RefusesAChangeThatDoesntFit() =>
-        Assert.Throws<FormatException>(() => Recording.Parse(_VERSION6.Replace("CHANGES 3 0 0 4", "CHANGES 3 9 0 4")));
+    public void TextExport_RefusesAChangeThatDoesntFit() =>
+        Assert.Throws<FormatException>(() => Recording.Parse(_FULL.Replace("CHANGES 3 0 0 3", "CHANGES 3 9 0 3")));
 
     [Fact]
     public void Destroyed_IsDisabledUntilItRespawns()
     {
-        string payload = "JSTV 3 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 OBJ 1 F-16C Air+FixedWing Blue Viper Kat FRAMES 2 0 0 0 0 0 0 0 1 0 10 0 0 0 0 0 0 1 0 "
-            + "SPAWNS 0 HITS 0 EVENTS 2 2 1 0 -1 %00 6 6 0 -1 %00 END";
-        string[] lines = AcmiWriter.Write(Recording.Parse(payload)).Split('\n');
+        string payload = "OBJ 1 F-16C Air+FixedWing Blue Viper Kat FRAMES 2 0 0 0 0 0 0 0 1 0 10 0 0 0 0 0 0 1 0 "
+            + "SPAWNS 0 HITS 0 EVENTS 2 2 1 0 -1 %00 6 6 0 -1 %00";
+        string[] lines = AcmiWriter.Write(Recording.Parse(Shorthand.Expand(payload))).Split('\n');
         Assert.True(Array.IndexOf(lines, "1,Disabled=1") > Array.IndexOf(lines, "#2"));
         Assert.True(Array.IndexOf(lines, "1,Disabled=0") > Array.IndexOf(lines, "#6"));
     }

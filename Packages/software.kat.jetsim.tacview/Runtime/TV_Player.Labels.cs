@@ -39,7 +39,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _shown = TV_Preferences._DEFAULT; // The viewer's preferences, a bit each.
         private float[] _speeds;
         private float[] _verticalGs; // Null when the recording has none.
-        private float[] _fuels; // Parts of a full tank. NaN where it isn't known, and none at all in older recordings.
+        private float[] _fuels; // Parts of a full tank. NaN where it isn't known.
         private float[] _healths; // From 0 to 1, like the fuels.
         private float[] _fullFuels; // In kg, 0 where it isn't known.
         private float _seaLevel;
@@ -179,7 +179,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>In pounds, as Tacview shows it, or in percent, or both. Pounds are percent where a full tank's weight isn't known. Nothing where the fuel isn't.</summary>
         private void AddFuel(int vehicle, int slot)
         {
-            if (slot >= _fuels.Length) return;
             float fuel = _fuels[slot];
             if (float.IsNaN(fuel)) return;
             float full = _fullFuels[vehicle];
@@ -191,7 +190,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>In percent, and only 0% when there's none left. Nothing where it isn't known.</summary>
         private void AddHealth(int slot)
         {
-            if (slot >= _healths.Length) return;
             float health = _healths[slot];
             if (float.IsNaN(health)) return;
             float percent = health * 100f;

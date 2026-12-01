@@ -102,9 +102,9 @@ public class ConverterTests
     public void Text_UnescapesWhatTheRecorderEscaped()
     {
         // TV_Utils.EscapeToken turns "50% off, now" into "50%25%20off,%20now".
-        string payload = "JSTV 2 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 OBJ 1 50%25%20off,%20now %00 Red A B FRAMES 0 SPAWNS 0 HITS 0 END";
+        string payload = "OBJ 1 50%25%20off,%20now %00 Red A B FRAMES 0 SPAWNS 0 HITS 0";
 
-        Recording recording = Recording.Parse(payload);
+        Recording recording = Recording.Parse(Shorthand.Expand(payload));
 
         Assert.Equal("50% off, now", recording.Vehicles[0].Name);
         Assert.Equal("", recording.Vehicles[0].ObjectType);
@@ -168,14 +168,13 @@ public class ConverterTests
     [Fact]
     public void Events_BecomeTacviewEventsAndPilotChanges()
     {
-        // Version 3: two parked jets, then a pilot climbs in, takes off, shoots the other down and lands.
-        string payload = "JSTV 3 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 "
-            + "OBJ 2 SF-1 Air+FixedWing Red Bravo%201-1 %00 SF-1 Air+FixedWing Blue Alpha%201-1 Kat "
+        // Two parked jets, then a pilot climbs in, takes off, shoots the other down and lands.
+        string payload = "OBJ 2 SF-1 Air+FixedWing Red Bravo%201-1 %00 SF-1 Air+FixedWing Blue Alpha%201-1 Kat "
             + "FRAMES 2 0 0 0 0 0 0 0 1 0 10 0 0 0 0 0 1 0 1 0 0 0 0 0 0 1 0 10 0 0 0 0 0 1 0 "
             + "SPAWNS 0 HITS 0 "
-            + "EVENTS 5 0.5 0 0 -1 Mav,%20erick 1 2 0 -1 %00 2 1 1 0 Mav,%20erick 3 3 0 -1 %00 4 0 1 -1 %00 END";
+            + "EVENTS 5 0.5 0 0 -1 Mav,%20erick 1 2 0 -1 %00 2 1 1 0 Mav,%20erick 3 3 0 -1 %00 4 0 1 -1 %00";
 
-        Recording recording = Recording.Parse(payload);
+        Recording recording = Recording.Parse(Shorthand.Expand(payload));
         string[] lines = AcmiWriter.Write(recording).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
         Assert.Equal(5, recording.Events.Length);
@@ -198,10 +197,9 @@ public class ConverterTests
         static string State(int t) => $"0 1000 {t * 100} 0 0 0 1 100 ";
         string parked = "0 0 0 0 0 0 1 0 ";
         string frames = string.Concat(Enumerable.Range(0, 11).Select(t => $"{t} " + State(t) + parked));
-        string payload = "JSTV 3 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 "
-            + "OBJ 2 SF-1 Air+FixedWing Red Bravo%201-1 Kat SF-1 Air+FixedWing Blue Alpha%201-1 Kat "
-            + "FRAMES 11 " + frames + "SPAWNS 0 HITS 0 EVENTS 5 1 7 0 2 %00 1 9 0 1 %00 1.2 9 0 1 %00 2 8 0 1 %00 5 9 0 1 %00 END";
-        Recording recording = Recording.Parse(payload);
+        string payload = "OBJ 2 SF-1 Air+FixedWing Red Bravo%201-1 Kat SF-1 Air+FixedWing Blue Alpha%201-1 Kat "
+            + "FRAMES 11 " + frames + "SPAWNS 0 HITS 0 EVENTS 5 1 7 0 2 %00 1 9 0 1 %00 1.2 9 0 1 %00 2 8 0 1 %00 5 9 0 1 %00";
+        Recording recording = Recording.Parse(Shorthand.Expand(payload));
 
         List<Decoys.Decoy> decoys = Decoys.Find(recording);
         Assert.Equal(3, decoys.Count);
@@ -227,12 +225,11 @@ public class ConverterTests
     {
         // Frames at 0 to 4 s. The jet sits still until 2 s, then flies east at 100 m/s.
         string Frame(int time, int x) => $"{time} {x} 0 0 0 0 0 1 {(x == 0 ? 0 : 100)} ";
-        string payload = "JSTV 3 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 "
-            + "OBJ 1 SF-1 Air+FixedWing Red Bravo%201-1 %00 "
+        string payload = "OBJ 1 SF-1 Air+FixedWing Red Bravo%201-1 %00 "
             + "FRAMES 5 " + Frame(0, 0) + Frame(1, 0) + Frame(2, 0) + Frame(3, -100) + Frame(4, -200)
-            + "SPAWNS 0 HITS 0 EVENTS 0 END";
+            + "SPAWNS 0 HITS 0 EVENTS 0";
 
-        string[] lines = AcmiWriter.Write(Recording.Parse(payload)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        string[] lines = AcmiWriter.Write(Recording.Parse(Shorthand.Expand(payload))).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         string[] At(string time)
         {
             int start = Array.IndexOf(lines, "#" + time);
@@ -262,13 +259,12 @@ public class ConverterTests
     {
         // Frames at 0, 1, 2 and 3 s. Vehicle 0 gets a pilot at 0.5, turns off at 1 and back on at 3. Vehicle 1 starts turned off.
         string frame = "0 0 0 0 0 0 1 100 ";
-        string payload = "JSTV 3 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 "
-            + "OBJ 2 SF-1 Air+FixedWing Red Bravo%201-1 %00 SF-1 Air+FixedWing Blue Alpha%201-1 %00 "
+        string payload = "OBJ 2 SF-1 Air+FixedWing Red Bravo%201-1 %00 SF-1 Air+FixedWing Blue Alpha%201-1 %00 "
             + "FRAMES 4 0 " + frame + frame + "1 " + frame + frame + "2 " + frame + frame + "3 " + frame + frame
             + "SPAWNS 0 HITS 0 "
-            + "EVENTS 4 0 4 1 -1 %00 0.5 0 0 -1 Kat 1 4 0 -1 %00 3 5 0 -1 %00 END";
+            + "EVENTS 4 0 4 1 -1 %00 0.5 0 0 -1 Kat 1 4 0 -1 %00 3 5 0 -1 %00";
 
-        string[] lines = AcmiWriter.Write(Recording.Parse(payload)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        string[] lines = AcmiWriter.Write(Recording.Parse(Shorthand.Expand(payload))).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
         // Vehicle 1 never appears. Vehicle 0 leaves at 1 s, is missing at 2 s, and comes back at 3 s with its properties and the newer pilot.
         Assert.DoesNotContain(lines, l => l.StartsWith("2,"));
@@ -292,11 +288,10 @@ public class ConverterTests
         string parked = "0 0 0 0 0 0 1 0 ";
         string frames = "0 " + State(0) + parked + "1 " + State(100) + parked + "2 " + State(200) + parked
             + "3 " + State(300) + parked + "4 " + State(50000) + parked;
-        string payload = "JSTV 3 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 "
-            + "OBJ 2 SF-1 Air+FixedWing Red Bravo%201-1 %00 SF-1 Air+FixedWing Blue Alpha%201-1 %00 "
-            + "FRAMES 5 " + frames + "SPAWNS 0 HITS 0 EVENTS 2 1.5 1 0 1 %00 4 6 0 -1 %00 END";
+        string payload = "OBJ 2 SF-1 Air+FixedWing Red Bravo%201-1 %00 SF-1 Air+FixedWing Blue Alpha%201-1 %00 "
+            + "FRAMES 5 " + frames + "SPAWNS 0 HITS 0 EVENTS 2 1.5 1 0 1 %00 4 6 0 -1 %00";
 
-        Recording recording = Recording.Parse(payload);
+        Recording recording = Recording.Parse(Shorthand.Expand(payload));
         Deaths.Death death = Assert.Single(Deaths.Infer(recording));
         Assert.Equal(150f, death.Position.Z, 3);
         Assert.Equal(4f, death.RespawnTime);
@@ -325,13 +320,12 @@ public class ConverterTests
         Assert.Equal(31, lines.Count(l => l.StartsWith("200000000,") && l.Contains("Visible=")));
     }
 
-    [Fact]
-    public void Version2_StillParses()
-    {
-        Recording recording = Recording.Parse(LogReader.Read(SampleLog).Complete[0].Payload);
-
-        Assert.Empty(recording.Events);
-    }
+    [Theory]
+    [InlineData("JSTV 0")]
+    [InlineData("JSTV 2")]
+    [InlineData("JSTV 9")]
+    public void OtherVersions_AreRefused(string start) =>
+        Assert.Throws<FormatException>(() => Recording.Parse(Shorthand.Expand("").Replace("JSTV 1", start)));
 
     // Quaternions and the eulerAngles Unity 2022.3 gave for them.
     [Theory]

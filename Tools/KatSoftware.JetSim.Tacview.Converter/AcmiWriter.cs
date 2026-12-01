@@ -43,8 +43,8 @@ public static class AcmiWriter
     /// <summary>ACMI's name and number format for each kind of telemetry, by TelemetryIndex.</summary>
     private static readonly (string Name, string Format)[] _telemetry =
     [
-        ("VerticalGForce", "0.##"), ("Throttle", "0.###"), ("AGL", "0.##"), ("Afterburner", "0.##"), ("LandingGear", "0.##"), ("Flaps", "0.##"),
-        ("AirBrakes", "0.##"), ("Tailhook", "0.##"), ("OnGround", "0"), ("Health", "0.###"), ("", ""), ("FuelWeight", "0.#"), // ACMI has no fuel fraction, only weights.
+        ("VerticalGForce", "0.##"), ("Throttle", "0.###"), ("Afterburner", "0.##"), ("LandingGear", "0.##"), ("Flaps", "0.##"),
+        ("AirBrakes", "0.##"), ("Tailhook", "0.##"), ("OnGround", "0"), ("Health", "0.###"), ("FuelWeight", "0.#"), // ACMI has no fuel fraction, only weights.
     ];
 
     public static string FileName(Recording recording) =>
@@ -225,9 +225,8 @@ public static class AcmiWriter
     {
         if (state.Telemetry == null) return [];
         float[] values = (float[])state.Telemetry.Clone();
-        if (float.IsNaN(values[Recording.TelemetryIndex.FuelWeight]) && vehicle.FullFuelKilograms > 0f)
-            values[Recording.TelemetryIndex.FuelWeight] = values[Recording.TelemetryIndex.Fuel] * vehicle.FullFuelKilograms;
-        return values.Select((value, i) => float.IsNaN(value) || i == Recording.TelemetryIndex.Fuel ? "" : Format(Math.Round(value, 3) + 0d, _telemetry[i].Format)).ToArray();
+        values[Recording.TelemetryIndex.Fuel] = vehicle.FullFuelKilograms > 0f ? values[Recording.TelemetryIndex.Fuel] * vehicle.FullFuelKilograms : float.NaN;
+        return values.Select((value, i) => float.IsNaN(value) ? "" : Format(Math.Round(value, 3) + 0d, _telemetry[i].Format)).ToArray();
     }
 
     /// <summary>What a weapon or bullet takes from the vehicle that fired it: its parent and its side.</summary>

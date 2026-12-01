@@ -76,7 +76,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             TV_Recorder r = recorder_Singleton;
             CopyTracks(r.TrackCount, r.TrackKinds, r.TrackStarts, r.TrackEnds, r.TrackExploded, r.TrackEndPositions, r.TrackReleaseTimes,
-                r.TrackReleasePositions, r.TrackReleaseVelocities, r.TrackDrags, r.TrackFixedSteps, r.TrackLaunchers, r.TrackNames);
+                r.TrackReleasePositions, r.TrackReleaseVelocities, r.TrackDrags, r.TrackFixedSteps, r.TrackLaunchers);
             _weaponGravity = Physics.gravity;
 
             // The recorder's samples are in time order among all weapons, so they're grouped by track over the next frames.
@@ -140,7 +140,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void GatherReaderWeapons(TV_CompactReader reader)
         {
             CopyTracks(reader.TrackCount, reader.TrackKinds, reader.TrackStarts, reader.TrackEnds, reader.TrackExploded, reader.TrackEndPositions,
-                reader.TrackReleaseTimes, reader.TrackReleasePositions, reader.TrackReleaseVelocities, reader.TrackDrags, reader.TrackFixedSteps, reader.TrackLaunchers, reader.TrackNames);
+                reader.TrackReleaseTimes, reader.TrackReleasePositions, reader.TrackReleaseVelocities, reader.TrackDrags, reader.TrackFixedSteps, reader.TrackLaunchers);
             _weaponGravity = reader.Gravity;
             _groupStage = _GROUP_DONE;
             System.Array.Copy(reader.TrackSampleStarts, _trackSampleStarts, _trackCount);
@@ -153,7 +153,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         private void CopyTracks(int count, int[] kinds, float[] starts, float[] ends, bool[] exploded, Vector3[] endPositions, float[] releaseTimes,
-            Vector3[] releasePositions, Vector3[] releaseVelocities, float[] drags, float[] steps, int[] launchers, string[] names)
+            Vector3[] releasePositions, Vector3[] releaseVelocities, float[] drags, float[] steps, int[] launchers)
         {
             if (_trackKinds.Length < count)
             {
@@ -184,9 +184,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             System.Array.Copy(releaseVelocities, _trackReleaseVelocities, count);
             System.Array.Copy(drags, _trackDrags, count);
             System.Array.Copy(steps, _trackFixedSteps, count);
-            // Recordings from before ground attack missiles had a kind of their own only have their names to go by.
-            for (int t = 0; t < count; t++)
-                _trackGroundAttack[t] = groundMissileModel && (kinds[t] == _WEAPON_GROUND_ATTACK || (kinds[t] != _WEAPON_BOMB && names[t].StartsWith("AGM")));
+            for (int t = 0; t < count; t++) _trackGroundAttack[t] = groundMissileModel && kinds[t] == _WEAPON_GROUND_ATTACK;
         }
 
         /// <summary>The tracks by launch time. They come in that order already, so the insertion sort has nothing to do.</summary>

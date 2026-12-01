@@ -107,16 +107,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // What GetTelemetry fills in, by index, the same as the converter's TelemetryIndex.
         public const int _TELEMETRY_VERTICAL_G = 0; // In g, up through the cockpit. 1 in level flight.
         public const int _TELEMETRY_THROTTLE = 1; // 0 to 1, or more with an afterburner.
-        // 2 was the height above ground, which nothing records any more.
-        public const int _TELEMETRY_AFTERBURNER = 3; // The rest are from 0 to 1.
-        public const int _TELEMETRY_LANDING_GEAR = 4; // 1 is down.
-        public const int _TELEMETRY_FLAPS = 5;
-        public const int _TELEMETRY_AIR_BRAKES = 6;
-        public const int _TELEMETRY_TAILHOOK = 7; // 1 is down.
-        public const int _TELEMETRY_ON_GROUND = 8;
-        public const int _TELEMETRY_HEALTH = 9;
-        public const int _TELEMETRY_FUEL = 10; // Of a full tank. Health and fuel are in shared and saved recordings too.
-        public const int _TELEMETRY_COUNT = 11;
+        public const int _TELEMETRY_AFTERBURNER = 2; // The rest are from 0 to 1.
+        public const int _TELEMETRY_LANDING_GEAR = 3; // 1 is down.
+        public const int _TELEMETRY_FLAPS = 4;
+        public const int _TELEMETRY_AIR_BRAKES = 5;
+        public const int _TELEMETRY_TAILHOOK = 6; // 1 is down.
+        public const int _TELEMETRY_ON_GROUND = 7;
+        public const int _TELEMETRY_HEALTH = 8;
+        public const int _TELEMETRY_FUEL = 9; // Of a full tank. Health and fuel are in shared and saved recordings too.
+        public const int _TELEMETRY_COUNT = 10;
 
         /// <summary>
         /// Fills in what the flight system knows about the vehicle right now, by the _TELEMETRY_ indices. The values come as

@@ -37,10 +37,9 @@ public sealed class Recording
     /// <summary>What a state's telemetry holds, by index. NaN where the recorder doesn't know it.</summary>
     public static class TelemetryIndex
     {
-        public const int VerticalG = 0, Throttle = 1, Agl = 2; // Recorded on every frame, Agl only in versions 6 and 7.
-        public const int Afterburner = 3, LandingGear = 4, Flaps = 5, AirBrakes = 6, Tailhook = 7, OnGround = 8, Health = 9, Fuel = 10; // Recorded on change. Fuel is a fraction of a full tank.
-        public const int FuelWeight = 11; // In kg. Only version 6 exports have it; later ones have the fraction and what a full tank weighs.
-        public const int Count = 12;
+        public const int VerticalG = 0, Throttle = 1; // Recorded on every frame.
+        public const int Afterburner = 2, LandingGear = 3, Flaps = 4, AirBrakes = 5, Tailhook = 6, OnGround = 7, Health = 8, Fuel = 9; // Recorded on change. Fuel is a fraction of a full tank.
+        public const int Count = 10;
     }
 
     public enum WeaponKind
@@ -56,7 +55,7 @@ public sealed class Recording
 
     public sealed record WeaponSample(float Time, int Track, Vector3 Position, Quaternion Rotation);
 
-    /// <param name="Centre">The recorded point from the model's pivot, in metres along the vehicle's axes. Zero before it was recorded.</param>
+    /// <param name="Centre">The recorded point from the model's pivot, in metres along the vehicle's axes.</param>
     public sealed record Vehicle(string Name, string ObjectType, string Color, string Callsign, string Pilot,
         string Registration = "", string Group = "", string Coalition = "", string Country = "", float FullFuelKilograms = 0f, Vector3 Centre = default);
 
@@ -99,6 +98,9 @@ public sealed class Recording
     /// </summary>
     public static Recording FromLog(string payload) => CompactFromLog(payload) is byte[] data ? Compact.Decode(data) : Parse(payload);
 
+    /// <summary>The text export's.</summary>
+    public const int TextVersion = 1;
+
     /// <summary>The file extension for the compact format, which the world loads from a URL as it is.</summary>
     public const string CompactExtension = ".jstc";
 
@@ -129,7 +131,7 @@ public sealed class Recording
 
         tokens.Expect("JSTV");
         int version = tokens.Int();
-        if (version is < 2 or > 9) throw new FormatException($"Unsupported export version {version}. This converter reads versions 2 to 9.");
+        if (version != TextVersion) throw new FormatException($"Unsupported export version {version}. This converter reads version {TextVersion}.");
 
         tokens.Expect("REF");
         double latitude = tokens.Double();
@@ -137,19 +139,14 @@ public sealed class Recording
         double seaLevel = tokens.Double();
         DateTime start = DateTime.Parse(tokens.Next(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
         var gravity = new Vector3(tokens.Float(), tokens.Float(), tokens.Float());
-        // Version 6 added who recorded it and the world's title and comments.
-        string recordedBy = version >= 6 ? tokens.Text() : "", title = version >= 6 ? tokens.Text() : "", comments = version >= 6 ? tokens.Text() : "";
+        string recordedBy = tokens.Text(), title = tokens.Text(), comments = tokens.Text();
 
         tokens.Expect("OBJ");
         var vehicles = new Vehicle[tokens.Count()];
         for (int i = 0; i < vehicles.Length; i++)
         {
-            vehicles[i] = new Vehicle(tokens.Text(), tokens.Text(), tokens.Text(), tokens.Text(), tokens.Text());
-            if (version >= 6)
-                vehicles[i] = vehicles[i] with { Registration = tokens.Text(), Group = tokens.Text(), Coalition = tokens.Text(), Country = tokens.Text() };
-            // Version 7 has fuel as a fraction, so it says what a full tank weighs.
-            if (version >= 7) vehicles[i] = vehicles[i] with { FullFuelKilograms = tokens.Float() };
-            if (version >= 9) vehicles[i] = vehicles[i] with { Centre = new Vector3(tokens.Float(), tokens.Float(), tokens.Float()) };
+            vehicles[i] = new Vehicle(tokens.Text(), tokens.Text(), tokens.Text(), tokens.Text(), tokens.Text(),
+                tokens.Text(), tokens.Text(), tokens.Text(), tokens.Text(), tokens.Float(), new Vector3(tokens.Float(), tokens.Float(), tokens.Float()));
         }
 
         tokens.Expect("FRAMES");
@@ -164,45 +161,36 @@ public sealed class Recording
                 var rotation = new Quaternion(tokens.Float(), tokens.Float(), tokens.Float(), tokens.Float());
                 if (!float.IsFinite(position.LengthSquared()) || !float.IsFinite(rotation.LengthSquared())) throw new FormatException($"Vehicle {v} is nowhere in frame {f}.");
                 float speed = tokens.Float();
-                float[]? telemetry = null;
-                if (version >= 6)
-                {
-                    telemetry = new float[TelemetryIndex.Count];
-                    Array.Fill(telemetry, float.NaN);
-                    // Versions 6 and 7 had the height above ground too.
-                    for (int i = 0; i <= (version >= 8 ? TelemetryIndex.Throttle : TelemetryIndex.Agl); i++) telemetry[i] = tokens.FloatOrNaN();
-                }
+                var telemetry = new float[TelemetryIndex.Count];
+                Array.Fill(telemetry, float.NaN);
+                for (int i = 0; i <= TelemetryIndex.Throttle; i++) telemetry[i] = tokens.FloatOrNaN();
                 states[v] = new VehicleState(position, rotation, speed, telemetry);
             }
             frames[f] = new Frame(time, states);
         }
 
-        // Version 6: what changes now and then, as changes. Each holds from its frame on.
-        if (version >= 6)
+        // What changes now and then, as changes. Each holds from its frame on.
+        tokens.Expect("CHANGES");
+        int changes = tokens.Count();
+        var last = new float[vehicles.Length * TelemetryIndex.Count];
+        Array.Fill(last, float.NaN);
+        int filled = 0; // Frames whose values are final.
+        void FillTo(int frame)
         {
-            tokens.Expect("CHANGES");
-            int changes = tokens.Count();
-            var last = new float[vehicles.Length * TelemetryIndex.Count];
-            Array.Fill(last, float.NaN);
-            int filled = 0; // Frames whose values are final.
-            void FillTo(int frame)
-            {
-                for (; filled < frame; filled++)
-                    for (int v = 0; v < vehicles.Length; v++)
-                        Array.Copy(last, v * TelemetryIndex.Count + TelemetryIndex.Agl + 1, frames[filled].States[v].Telemetry!, TelemetryIndex.Agl + 1, TelemetryIndex.Count - TelemetryIndex.Agl - 1);
-            }
-            for (int i = 0; i < changes; i++)
-            {
-                int frame = tokens.Int(), vehicle = tokens.Int(), index = tokens.Int();
-                float value = tokens.FloatOrNaN();
-                if (frame < filled || frame >= frames.Length || vehicle < 0 || vehicle >= vehicles.Length || index <= TelemetryIndex.Agl || index > TelemetryIndex.Fuel)
-                    throw new FormatException($"A change that doesn't fit the recording: frame {frame}, vehicle {vehicle}, property {index}.");
-                FillTo(frame);
-                if (version == 6 && index == TelemetryIndex.Fuel) index = TelemetryIndex.FuelWeight;
-                last[vehicle * TelemetryIndex.Count + index] = value;
-            }
-            FillTo(frames.Length);
+            for (; filled < frame; filled++)
+                for (int v = 0; v < vehicles.Length; v++)
+                    Array.Copy(last, v * TelemetryIndex.Count + TelemetryIndex.Afterburner, frames[filled].States[v].Telemetry!, TelemetryIndex.Afterburner, TelemetryIndex.Count - TelemetryIndex.Afterburner);
         }
+        for (int i = 0; i < changes; i++)
+        {
+            int frame = tokens.Int(), vehicle = tokens.Int(), index = tokens.Int();
+            float value = tokens.FloatOrNaN();
+            if (frame < filled || frame >= frames.Length || vehicle < 0 || vehicle >= vehicles.Length || index < TelemetryIndex.Afterburner || index > TelemetryIndex.Fuel)
+                throw new FormatException($"A change that doesn't fit the recording: frame {frame}, vehicle {vehicle}, property {index}.");
+            FillTo(frame);
+            last[vehicle * TelemetryIndex.Count + index] = value;
+        }
+        FillTo(frames.Length);
 
         tokens.Expect("SPAWNS");
         var bullets = new Bullet[tokens.Count()];
@@ -214,8 +202,7 @@ public sealed class Recording
             uint id = uint.Parse(tokens.Next(), CultureInfo.InvariantCulture);
             var position = new Vector3(tokens.Float(), tokens.Float(), tokens.Float());
             var velocity = new Vector3(tokens.Float(), tokens.Float(), tokens.Float());
-            bullets[i] = new Bullet(sampleTime, spawnTime, deathTime, id, position, velocity, tokens.Float());
-            if (version >= 6) bullets[i] = bullets[i] with { Vehicle = tokens.Int(), Gun = tokens.Int() };
+            bullets[i] = new Bullet(sampleTime, spawnTime, deathTime, id, position, velocity, tokens.Float(), tokens.Int(), tokens.Int());
         }
 
         tokens.Expect("HITS");
@@ -227,45 +214,33 @@ public sealed class Recording
             hits[i] = new Hit(time, position, tokens.Float());
         }
 
-        // Version 3 added vehicle events.
-        var events = Array.Empty<VehicleEvent>();
-        if (version >= 3)
-        {
-            tokens.Expect("EVENTS");
-            events = new VehicleEvent[tokens.Count()];
-            for (int i = 0; i < events.Length; i++)
-                events[i] = new VehicleEvent(tokens.Float(), (EventKind)tokens.Int(), tokens.Int(), tokens.Int(), tokens.Text());
-        }
+        tokens.Expect("EVENTS");
+        var events = new VehicleEvent[tokens.Count()];
+        for (int i = 0; i < events.Length; i++)
+            events[i] = new VehicleEvent(tokens.Float(), (EventKind)tokens.Int(), tokens.Int(), tokens.Int(), tokens.Text());
 
-        // Version 5 added missiles and bombs.
-        var weapons = Array.Empty<WeaponTrack>();
-        var weaponSamples = Array.Empty<WeaponSample>();
-        if (version >= 5)
-        {
-            tokens.Expect("WEAPONS");
-            weapons = new WeaponTrack[tokens.Count()];
-            for (int i = 0; i < weapons.Length; i++)
-                weapons[i] = new WeaponTrack((WeaponKind)tokens.Int(), tokens.Text(), tokens.Int(), tokens.Float(), tokens.Float(), tokens.Int() != 0,
-                    new Vector3(tokens.Float(), tokens.Float(), tokens.Float()), tokens.Float(),
-                    new Vector3(tokens.Float(), tokens.Float(), tokens.Float()), new Vector3(tokens.Float(), tokens.Float(), tokens.Float()),
-                    tokens.Float(), tokens.Float());
+        tokens.Expect("WEAPONS");
+        var weapons = new WeaponTrack[tokens.Count()];
+        for (int i = 0; i < weapons.Length; i++)
+            weapons[i] = new WeaponTrack((WeaponKind)tokens.Int(), tokens.Text(), tokens.Int(), tokens.Float(), tokens.Float(), tokens.Int() != 0,
+                new Vector3(tokens.Float(), tokens.Float(), tokens.Float()), tokens.Float(),
+                new Vector3(tokens.Float(), tokens.Float(), tokens.Float()), new Vector3(tokens.Float(), tokens.Float(), tokens.Float()),
+                tokens.Float(), tokens.Float());
 
-            tokens.Expect("WSAMPLES");
-            weaponSamples = new WeaponSample[tokens.Count()];
-            for (int i = 0; i < weaponSamples.Length; i++)
-                weaponSamples[i] = new WeaponSample(tokens.Float(), tokens.Int(), new Vector3(tokens.Float(), tokens.Float(), tokens.Float()),
-                    new Quaternion(tokens.Float(), tokens.Float(), tokens.Float(), tokens.Float()));
-        }
+        tokens.Expect("WSAMPLES");
+        var weaponSamples = new WeaponSample[tokens.Count()];
+        for (int i = 0; i < weaponSamples.Length; i++)
+            weaponSamples[i] = new WeaponSample(tokens.Float(), tokens.Int(), new Vector3(tokens.Float(), tokens.Float(), tokens.Float()),
+                new Quaternion(tokens.Float(), tokens.Float(), tokens.Float(), tokens.Float()));
 
-        // Version 4 can end with the part to keep, from the preview's trim handles.
+        // It can end with the part to keep, from the preview's trim handles.
         float trimStart = 0f, trimEnd = float.PositiveInfinity;
-        bool trimmed = false;
-        if (version >= 4 && tokens.Peek() == "TRIM")
+        bool trimmed = tokens.Peek() == "TRIM";
+        if (trimmed)
         {
             tokens.Expect("TRIM");
             trimStart = tokens.Float();
             trimEnd = tokens.Float();
-            trimmed = true;
         }
 
         tokens.Expect("END");

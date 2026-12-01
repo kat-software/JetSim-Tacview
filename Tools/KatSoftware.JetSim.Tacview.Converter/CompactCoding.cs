@@ -1,7 +1,7 @@
 namespace KatSoftware.JetSim.Tacview.Converter;
 
 /// <summary>
-/// The coding under compact format versions 3 to 7: every value after the header is an integer with a context, coded either by
+/// The coding under the compact format: every value after the header is an integer with a context, coded either by
 /// an adaptive range coder or by Huffman-coded bit lengths. TV_CompactWriter and TV_CompactReader do the same in Udon, so
 /// everything a prediction depends on is integer arithmetic that both sides get exactly the same.
 /// </summary>
@@ -27,20 +27,17 @@ public static class CompactCoding
     public const int WeaponTime = 31, WeaponGap = 32;
     public const int WeaponYaw = 33, WeaponPitch = 34, WeaponRoll = 35;
     public const int WeaponX = 36, WeaponY = 37, WeaponZ = 38;
-    // Version 4: guns and their bursts.
+    // Guns and their bursts.
     public const int GunField = 39;
     public const int BurstStart = 40, BurstLength = 41, BurstGun = 42, BurstCount = 43, BurstLife = 44;
     public const int AimCode = 45, AimYaw = 46, AimPitch = 47;
-    // Version 5: health and fuel.
+    // Health and fuel.
     public const int HealthGap = 48, HealthValue = 49, FuelGap = 50, FuelValue = 51;
-    // Version 7: which text it is.
+    // Which text it is.
     public const int TextRef = 52;
-    /// <summary>Gaps between the frames positions are kept on, which from version 8 aren't the ones rotations are.</summary>
+    /// <summary>Gaps between the frames positions are kept on, which aren't the ones rotations are.</summary>
     public const int PositionGap = 53, WeaponPositionGap = 54;
     public const int Contexts = 55;
-
-    /// <summary>Huffman's tables come one per context, so a reader has to know how many each version had.</summary>
-    public static int ContextsIn(int version) => version == 3 ? 39 : version == 4 ? 48 : version < 7 ? 52 : version == 7 ? 53 : Contexts;
 
     #endregion
 
@@ -147,10 +144,8 @@ public static class CompactCoding
         int Read(int context);
     }
 
-    /// <param name="texts">The texts so far, or null before version 7, which wrote each one out.</param>
     public static string ReadText(IValueReader r, TextTable texts)
     {
-        if (texts == null) return ReadText(r);
         int reference = r.Read(TextRef);
         return reference == TextTable.New ? texts.Add(ReadText(r)) : texts.Get(reference);
     }
@@ -202,7 +197,7 @@ public static class CompactCoding
     const uint Top = 1u << 24, FrequencyStep = 24, FrequencyLimit = 1 << 16;
 
     /// <summary>
-    /// What the tracks' statistics usually are, which a range coder starts from in version 7: per context from 0 to 9, how
+    /// What the tracks' statistics usually are, which a range coder starts from: per context from 0 to 9, how
     /// often each bit length comes up, from 0 to 12. Trained on real dogfights; see Docs/Compression.md. TV_CompactTables has them too.
     /// </summary>
     static readonly uint[] _trainedFrequencies =
@@ -235,10 +230,10 @@ public static class CompactCoding
     ];
     const int TrainedContexts = 10, TrainedLengths = 13;
 
-    static Model[] Models(bool trained)
+    static Model[] Models()
     {
         Model[] models = Enumerable.Range(0, Contexts).Select(_ => new Model()).ToArray();
-        for (int c = 0; trained && c < TrainedContexts; c++)
+        for (int c = 0; c < TrainedContexts; c++)
         {
             Array.Copy(_trainedFrequencies, c * TrainedLengths, models[c].Frequencies, 0, TrainedLengths);
             Array.Copy(_trainedBits, c * TrainedLengths * AdaptiveBits, models[c].Bits, 0, TrainedLengths * AdaptiveBits);
@@ -269,7 +264,7 @@ public static class CompactCoding
 
     static byte[] RangeCode(ValueWriter w)
     {
-        Model[] models = Models(true);
+        Model[] models = Models();
         var output = new List<byte>();
         ulong low = 0;
         uint range = 0xFFFFFFFF;
@@ -356,10 +351,9 @@ public static class CompactCoding
         uint _range = 0xFFFFFFFF, _code;
         readonly Model[] _models;
 
-        /// <param name="trained">From version 7 on.</param>
-        public RangeReader(byte[] data, int start, bool trained)
+        public RangeReader(byte[] data, int start)
         {
-            _models = Models(trained);
+            _models = Models();
             _data = data;
             _position = start;
             for (int i = 0; i < 5; i++) _code = (_code << 8) | Next();
@@ -449,7 +443,7 @@ public static class CompactCoding
         for (int c = 0; c < Contexts; c++) histograms[c] = new long[33];
         for (int i = 0; i < w.Values.Count; i++) histograms[w.ContextsOf[i]][BitLength(Zigzag(w.Values[i]))]++;
 
-        var bits = new CompactV2.BitWriter();
+        var bits = new BitWriter();
         var codes = new (uint code, int length)[Contexts][];
         for (int c = 0; c < Contexts; c++)
         {
@@ -523,17 +517,17 @@ public static class CompactCoding
 
     public sealed class HuffmanReader : IValueReader
     {
-        readonly CompactV2.BitReader _bits;
+        readonly BitReader _bits;
         // Per context: how many codes of each length, the first code of each length, and the symbols in canonical order.
         readonly int[][] _countOfLength = new int[Contexts][];
         readonly uint[][] _firstOfLength = new uint[Contexts][];
         readonly int[][] _firstIndexOfLength = new int[Contexts][];
         readonly int[][] _symbols = new int[Contexts][];
 
-        public HuffmanReader(CompactV2.BitReader bits, int contexts = Contexts)
+        public HuffmanReader(BitReader bits)
         {
             _bits = bits;
-            for (int c = 0; c < contexts; c++)
+            for (int c = 0; c < Contexts; c++)
             {
                 if (bits.Bits(1) == 0) continue;
                 int highest = (int)bits.Bits(6);

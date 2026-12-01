@@ -47,21 +47,20 @@ public class WeaponTests
     }
 
     [Fact]
-    public void Version5_WritesMissilesAndBombsToTacview()
+    public void MissilesAndBombs_AreWritten()
     {
         static string F(float f) => f.ToString(CultureInfo.InvariantCulture);
         string frame(float t) => $"{F(t)} 0 1500 {F(t * 200f)} 0 0 0 1 200 ";
-        string payload = "JSTV 5 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 "
-            + "OBJ 1 F-16C Air+FixedWing Blue Viper%201-1 %00 "
+        string payload = "OBJ 1 F-16C Air+FixedWing Blue Viper%201-1 %00 "
             + "FRAMES 4 " + frame(0) + frame(1) + frame(2) + frame(3)
             + "SPAWNS 0 HITS 0 EVENTS 0 "
             + "WEAPONS 2 "
             // A missile from 0.5 s to 1.5 s that exploded, and a bomb released at 1 s that hit at 2.8 s.
             + "0 AIM-9 0 0.5 1.5 1 0 1500 900 0 0 0 0 0 0 0 0 0 "
             + "1 Mk-82 0 1 2.8 1 330 1480 200 1 0 1500 200 250 0 0 0.1 0.02 "
-            + "WSAMPLES 3 0.5 0 0 1500 100 0 0 0 1 1 0 0 1500 500 0 0 0 1 1.5 0 0 1500 900 0 0 0 1 END";
+            + "WSAMPLES 3 0.5 0 0 1500 100 0 0 0 1 1 0 0 1500 500 0 0 0 1 1.5 0 0 1500 900 0 0 0 1";
 
-        Recording recording = Recording.Parse(payload);
+        Recording recording = Recording.Parse(Shorthand.Expand(payload));
         Assert.Equal(2, recording.Weapons.Length);
         Assert.Equal(3, recording.WeaponSamples.Length);
 
@@ -81,12 +80,12 @@ public class WeaponTests
     {
         static string F(float f) => f.ToString(CultureInfo.InvariantCulture);
         string frame(float t) => $"{F(t)} 0 1500 {F(t * 200f)} 0 0 0 1 200 ";
-        string payload = "JSTV 5 REF 0 0 0 2026-01-01T00:00:00Z 0 -9.81 0 OBJ 1 F-16C Air+FixedWing Blue Viper %00 "
+        string payload = "OBJ 1 F-16C Air+FixedWing Blue Viper %00 "
             + "FRAMES 6 " + frame(0) + frame(1) + frame(2) + frame(3) + frame(4) + frame(5) + "SPAWNS 0 HITS 0 EVENTS 0 "
             + "WEAPONS 2 0 First 0 0.2 0.8 1 0 0 0 0 0 0 0 0 0 0 0 0 0 Second 0 2.5 4 1 0 0 0 0 0 0 0 0 0 0 0 0 "
-            + "WSAMPLES 4 0.2 0 0 0 0 0 0 0 1 0.8 0 0 0 0 0 0 0 1 2.5 1 0 0 0 0 0 0 1 4 1 0 0 0 0 0 0 1 TRIM 2 5 END";
+            + "WSAMPLES 4 0.2 0 0 0 0 0 0 0 1 0.8 0 0 0 0 0 0 0 1 2.5 1 0 0 0 0 0 0 1 4 1 0 0 0 0 0 0 1 TRIM 2 5";
 
-        Recording cut = Recording.Parse(payload);
+        Recording cut = Recording.Parse(Shorthand.Expand(payload));
         Recording.WeaponTrack second = Assert.Single(cut.Weapons);
         Assert.Equal("Second", second.Name);
         Assert.Equal(0.5f, second.Start, 3);
