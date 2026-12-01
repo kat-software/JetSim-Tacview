@@ -9,6 +9,8 @@ Shader "KatSoftware/JetSim/Tacview/Text"
         _TextureWidth ("Texture Width", Float) = 512
         _TextureHeight ("Texture Height", Float) = 512
         _GradientScale ("Gradient Scale", Float) = 5
+        [HideInInspector] _OutlineWidth ("Outline Width", Float) = 0 // TextMeshPro reads these two.
+        [HideInInspector] _OutlineSoftness ("Outline Softness", Float) = 0
         _WeightNormal ("Weight Normal", Float) = 0
         _WeightBold ("Weight Bold", Float) = 0.5
         _ScaleRatioA ("Scale Ratio A", Float) = 1
