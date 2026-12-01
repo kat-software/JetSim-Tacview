@@ -36,6 +36,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _deathCursor;
         private float _deathTime;
         private int[] _deadBy = new int[0]; // The death each vehicle is gone by, or -1.
+        private int[] _latestDeaths = new int[0]; // The same, but it stays after the respawn.
+        private int[] _deathsBefore = new int[0]; // For each death, what its vehicle's latest was before it, to go back.
         private int _burningFirst; // The explosions showing.
         private int _burningEnd;
 
@@ -59,6 +61,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _deathTimes = new float[_deathCount];
                 _deathVehicles = new int[_deathCount];
                 _respawnTimes = new float[_deathCount];
+                _deathsBefore = new int[_deathCount];
             }
             if (explosionPrefab && _explosions.Length < _deathCount) GrowExplosions();
 
@@ -84,7 +87,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 SetExplosionActive(i, false);
             System.Array.Copy(_fullAlpha, _planeAlpha, _vehicleCount);
             _deadBy = new int[_vehicleCount];
-            _deathTime = float.PositiveInfinity; // So the first time starts from the beginning.
+            _latestDeaths = new int[_vehicleCount];
+            for (int i = 0; i < _vehicleCount; i++) _latestDeaths[i] = -1;
+            for (d = 0; d < _deathCount; d++)
+            {
+                int vehicle = _deathVehicles[d];
+                int held = _latestDeaths[vehicle];
+                _deathsBefore[d] = held;
+                if (held < 0 || _respawnTimes[held] <= _deathTimes[d]) _latestDeaths[vehicle] = d;
+            }
+            for (int i = 0; i < _vehicleCount; i++) _latestDeaths[i] = -1;
+            System.Array.Copy(_latestDeaths, _deadBy, _vehicleCount);
+            _deathCursor = 0;
+            _deathTime = float.NegativeInfinity;
             _burningFirst = 0;
             _burningEnd = 0;
         }
@@ -144,21 +159,29 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int count = _deathCount;
             if (count == 0) return;
 
-            // Forward, only the deaths since the last time. Back, from the start again.
+            // Only the deaths since the last time, forward or back.
             float time = _time;
+            int cursor = _deathCursor;
             if (time < _deathTime)
             {
-                _deathCursor = 0;
-                for (int i = 0; i < _vehicleCount; i++) _deadBy[i] = -1;
+                while (cursor > 0 && _deathTimes[cursor - 1] > time)
+                {
+                    cursor--;
+                    _latestDeaths[_deathVehicles[cursor]] = _deathsBefore[cursor];
+                }
+                System.Array.Copy(_latestDeaths, _deadBy, _vehicleCount);
             }
             _deathTime = time;
-            int cursor = _deathCursor;
             while (cursor < count && _deathTimes[cursor] <= time)
             {
                 // One that dies again before it respawns has been gone since the first time.
                 int vehicle = _deathVehicles[cursor];
-                int held = _deadBy[vehicle];
-                if (held < 0 || _respawnTimes[held] <= _deathTimes[cursor]) _deadBy[vehicle] = cursor;
+                int held = _latestDeaths[vehicle];
+                if (held < 0 || _respawnTimes[held] <= _deathTimes[cursor])
+                {
+                    _latestDeaths[vehicle] = cursor;
+                    _deadBy[vehicle] = cursor;
+                }
                 cursor++;
             }
             _deathCursor = cursor;

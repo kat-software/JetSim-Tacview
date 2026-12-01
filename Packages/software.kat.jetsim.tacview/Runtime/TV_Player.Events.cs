@@ -7,7 +7,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// <remarks>
     /// The recording's events as the clock passes them: pilots change the labels, a vehicle whose object turned off is
     /// hidden until it turns back on, and kills show in a feed for a few seconds. Events are in time order, so playing
-    /// walks forward through them, and going back starts over from the beginning.
+    /// walks forward through the ones that change something, and going back undoes them.
     /// </remarks>
     public partial class TV_Player
     {
@@ -19,11 +19,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _EVENT_LEFT = 4;
         private const float _FEED_SECONDS = 6f; // How long a kill stays in the feed.
         private const int _FEED_LINES = 4;
+        private const int _FEED_STEPS = 8; // Events the feed steps past before it searches.
 
         private int[] _eventOthers;
         private string[] _eventTexts;
 
-        private int _eventCursor; // Events before it have been applied.
+        // The pilots, and the vehicles that left or returned, with what each was before.
+        private int _stateCount;
+        private int[] _stateEvents = new int[0];
+        private string[] _pilotsBefore = new string[0];
+        private bool[] _presentBefore = new bool[0];
+        private int _stateCursor; // Those before it have been applied.
+
+        private int _eventCursor; // The events before it are past, for the feed.
         private float _eventTime;
         private bool _eventsStale;
         private bool _pilotsStale; // Someone's pilot may not be the one on their label.
@@ -42,42 +50,109 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _currentPilots = new string[_vehicleCount];
                 _labelPilots = new string[_vehicleCount];
             }
+            ResetEventStates();
+            _stateCount = 0;
+            for (int e = 0; e < _eventCount; e++)
+            {
+                int kind = _eventKinds[e];
+                if (kind != _EVENT_PILOT && kind != _EVENT_LEFT && kind != _EVENT_RETURNED) continue;
+                int vehicle = _eventVehicles[e];
+                if (vehicle < 0 || vehicle >= _vehicleCount) continue;
+                if (_stateCount == _stateEvents.Length) GrowStates();
+                _stateEvents[_stateCount] = e;
+                _pilotsBefore[_stateCount] = _currentPilots[vehicle];
+                _presentBefore[_stateCount] = _present[vehicle];
+                _stateCount++;
+                ApplyEvent(e);
+            }
+            ResetEventStates();
+            _eventsStale = true;
+            _eventCursor = 0;
+            _feedFirst = -1;
+            _feedLast = -1;
+        }
+
+        private void ResetEventStates()
+        {
             for (int i = 0; i < _vehicleCount; i++)
             {
                 _present[i] = true;
                 _currentPilots[i] = _pilots[i];
             }
-            _eventsStale = true;
-            _feedFirst = -1;
-            _feedLast = -1;
+            _stateCursor = 0;
+            _pilotsStale = true;
+        }
+
+        private void GrowStates()
+        {
+            int capacity = Mathf.Max(16, _stateCount * 2);
+            var events = new int[capacity];
+            var pilots = new string[capacity];
+            var present = new bool[capacity];
+            _stateEvents.CopyTo(events, 0);
+            _pilotsBefore.CopyTo(pilots, 0);
+            _presentBefore.CopyTo(present, 0);
+            _stateEvents = events;
+            _pilotsBefore = pilots;
+            _presentBefore = present;
         }
 
         /// <summary>Brings pilots, presence and the kill feed up to the clock.</summary>
         private void ApplyEvents()
         {
-            if (_eventsStale || _time < _eventTime)
+            float time = _time;
+            if (_eventsStale)
             {
-                for (int i = 0; i < _vehicleCount; i++)
-                {
-                    _present[i] = true;
-                    _currentPilots[i] = _pilots[i];
-                }
-                _eventCursor = 0;
+                ResetEventStates();
                 _eventsStale = false;
-                _pilotsStale = true;
             }
-
-            while (_eventCursor < _eventCount && _eventTimes[_eventCursor] <= _time)
+            else if (time < _eventTime)
             {
-                ApplyEvent(_eventCursor);
-                _eventCursor++;
+                while (_stateCursor > 0 && _eventTimes[_stateEvents[_stateCursor - 1]] > time) UndoState(--_stateCursor);
             }
-            _eventTime = _time;
+            while (_stateCursor < _stateCount && _eventTimes[_stateEvents[_stateCursor]] <= time) ApplyEvent(_stateEvents[_stateCursor++]);
+            _eventTime = time;
 
             // A label whose pilot changed is written again when its turn comes.
             if (_pilotsStale) ApplyPilots();
 
-            if (killFeedText) UpdateKillFeed();
+            if (!killFeedText) return;
+            FindEvent(time);
+            UpdateKillFeed();
+        }
+
+        private void UndoState(int state)
+        {
+            int e = _stateEvents[state];
+            int vehicle = _eventVehicles[e];
+            _present[vehicle] = _presentBefore[state];
+            if (_eventKinds[e] != _EVENT_PILOT) return;
+            _currentPilots[vehicle] = _pilotsBefore[state];
+            _pilotsStale = true;
+        }
+
+        /// <summary>Moves the feed's cursor to the first event after a time. Further than a few events, or back, it searches.</summary>
+        private void FindEvent(float time)
+        {
+            int cursor = _eventCursor;
+            int far = cursor + _FEED_STEPS;
+            if ((cursor > 0 && (cursor > _eventCount || _eventTimes[cursor - 1] > time)) || (far < _eventCount && _eventTimes[far] <= time))
+            {
+                int low = 0;
+                int high = _eventCount;
+                while (low < high)
+                {
+                    int middle = (low + high) / 2;
+                    if (_eventTimes[middle] <= time) low = middle + 1;
+                    else high = middle;
+                }
+                cursor = low;
+            }
+            else
+            {
+                while (cursor < _eventCount && _eventTimes[cursor] <= time) cursor++;
+            }
+            _eventCursor = cursor;
         }
 
         private void ApplyPilots()
