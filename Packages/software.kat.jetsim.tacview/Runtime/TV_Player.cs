@@ -110,6 +110,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject labelPrefab;
         [Tooltip("The lines out of each aircraft. Needs a MeshFilter and a MeshRenderer with the Lines shader. Leave it empty for no lines.")]
         [SerializeField] private GameObject linesPrefab;
+        [Tooltip("The line from an aircraft to its nearest bandit, and the border of the distance on it.")]
+        [SerializeField] private Color linkColor = new Color(1f, 1f, 1f, 0.6f);
         [Tooltip("The line around each aircraft. Needs a MeshFilter and a MeshRenderer with the Outline shader, and the Outline Depth shader as its second material. Leave it empty for no outlines.")]
         [SerializeField] private GameObject outlinePrefab;
         [Tooltip("How far above its model a label sits, in map root units.")]
@@ -236,10 +238,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
                 ApplyTime();
             }
-            else if (_isLoaded && labelPrefab && ShowsLabels())
+            else if (_isLoaded && FacesViewer())
             {
                 FaceLabels();
-                UpdateNextLabel();
+                if (ShowsLabels()) UpdateNextLabel();
                 UpdateCut();
             }
             else if (!_preparing && _ribbonSlot < 0)
@@ -341,6 +343,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             PrepareSides();
             PrepareEvents();
             PrepareModels();
+            PrepareLinks();
             PrepareRibbons();
             PrepareDecoys();
             PrepareDeaths();
@@ -366,6 +369,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int explosionCount = _explosions.Length;
             for (int i = 0; i < explosionCount; i++)
                 SetExplosionActive(i, false);
+            HideLinks();
             HideRibbons();
             _ribbonSlot = -1;
             ClearTracers();
@@ -535,6 +539,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int explosionCount = _explosions.Length;
             for (int i = 0; i < explosionCount; i++)
                 SetExplosionActive(i, false);
+            HideLinks();
             HideRibbons();
             HideWeapons();
             ClearKillFeed();
@@ -554,7 +559,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Update runs while playing, while getting missiles and bullets ready, or while paused with labels to turn.</summary>
         private void UpdateEnabled()
         {
-            if (_awake && (_isPlaying || _preparing || _ribbonSlot >= 0 || (_isLoaded && labelPrefab && ShowsLabels()))) enabled = true;
+            if (_awake && (_isPlaying || _preparing || _ribbonSlot >= 0 || (_isLoaded && FacesViewer()))) enabled = true;
         }
 
         private void Play_Internal()
@@ -621,7 +626,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             ApplyWeapons();
 
             bool hasLabels = labelPrefab && ShowsLabels();
-            Quaternion labelRotation = hasLabels ? Quaternion.Inverse(_mapRoot.rotation) * LabelRotation() : Quaternion.identity;
+            bool hasLinks = ShowsLinks();
+            if (hasLinks)
+            {
+                // All of them when it's paused, since it's where it'll stay.
+                bool found = UpdateNextBandit();
+                while (found && !_isPlaying) found = UpdateNextBandit();
+            }
+            Quaternion labelRotation = hasLabels || hasLinks ? Quaternion.Inverse(_mapRoot.rotation) * LabelRotation() : Quaternion.identity;
             float labelRise = _inverseScale * _objectScale * _LABEL_RISE;
 
             for (int i = 0; i < _vehicleCount; i++)
@@ -637,9 +649,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Quaternion rotation = Quaternion.Slerp(_q0[i], _q1[i], s);
                 _models[i].SetLocalPositionAndRotation(position - rotation * _centreOffsets[i], rotation);
 
+                if (hasLinks) _places[i] = position;
                 if (!hasLabels) continue;
                 _labels[i].SetLocalPositionAndRotation(position + new Vector3(0f, Mathf.Max(labelHeight, _halfSpans[i] * labelRise), 0f), labelRotation);
             }
+            if (hasLinks) PlaceLinks(labelRotation);
             if (hasLabels && _isPlaying) UpdateNextLabel();
         }
 
@@ -753,8 +767,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             Quaternion rotation = LabelRotation();
             for (int i = 0; i < _vehicleCount; i++)
-                if (_visible[i])
-                    _labels[i].rotation = rotation;
+            {
+                if (_visible[i]) _labels[i].rotation = rotation;
+                if (_linkShown[i]) _linkLabels[i].rotation = rotation;
+            }
         }
 
         #endregion // LABELS

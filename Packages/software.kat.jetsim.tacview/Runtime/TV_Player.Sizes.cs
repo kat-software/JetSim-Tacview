@@ -44,6 +44,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _labelScale = labelScale;
                 foreach (Transform label in _labels)
                     if (label) ScaleLabel(label);
+                ScaleLinkLabels();
             }
             if (objectScale == _preferredScale && enlarges == _enlarges) return;
             _preferredScale = objectScale;

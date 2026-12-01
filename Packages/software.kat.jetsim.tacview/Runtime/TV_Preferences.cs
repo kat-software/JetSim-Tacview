@@ -44,11 +44,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public const int _LIFT_LINE = 1 << 15;
         public const int _WING_LINE = 1 << 16; // 3-9.
         public const int _WATERLINE = 1 << 17;
-        public const int _FUEL = 1 << 18;
+        public const int _FUEL_PERCENT = 1 << 18;
         public const int _HEALTH = 1 << 19;
-        private const int _ALL = (1 << 20) - 1;
+        public const int _FUEL_POUNDS = 1 << 20;
+        private const int _ALL = (1 << 21) - 1;
 
-        public const int _DEFAULT = _PILOT | _IAS | _ANGLE_OF_ATTACK | _G_FORCE | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _FUEL | _HEALTH | _LIFT_LINE | _WATERLINE;
+        public const int _DEFAULT = _PILOT | _CALLSIGN | _IAS | _ANGLE_OF_ATTACK | _G_FORCE | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _FUEL_PERCENT | _HEALTH | _BANDIT_DISTANCE | _LIFT_LINE | _WATERLINE;
 
         private const int _LEVEL_NONE = 0;
         private const int _LEVEL_NAMES = 1;
@@ -63,12 +64,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _SCALE_SHIFT = 8;
         private const int _THICKNESS_SHIFT = 12;
         private const int _OPACITY_SHIFT = 16;
-        private const int _USUAL_OPACITY = 11;
-        private const int _DISPLAY_DEFAULT = _OUTLINED | 4 << _TEXT_SHIFT | 4 << _SCALE_SHIFT | 3 << _THICKNESS_SHIFT | _USUAL_OPACITY << _OPACITY_SHIFT;
+        private const int _USUAL_OPACITY = 3;
+        private const int _DISPLAY_DEFAULT = _OUTLINED | 6 << _TEXT_SHIFT | 4 << _SCALE_SHIFT | 3 << _THICKNESS_SHIFT | _USUAL_OPACITY << _OPACITY_SHIFT;
         private readonly float[] _textSizes = { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f };
         private readonly float[] _scales = { 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f, 5f, 7.5f, 10f };
         private readonly float[] _thicknesses = { 0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 4f, 5f, 6f, 8f };
-        private readonly float[] _opacities = { 0.95f, 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 0.95f, 1f }; // The first is what's saved from before there was one.
+        private readonly float[] _opacities = { 0.2f, 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 0.95f, 1f }; // The first is what's saved from before there was one.
 
         #endregion // SETTINGS
 
@@ -88,7 +89,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("The chosen energies.")]
         [SerializeField] private TextMeshProUGUI energyText;
         [SerializeField] private GameObject[] energyOptions = new GameObject[0];
-        [Tooltip("The check mark of each setting, by its bit: pilot, callsign, IAS, CAS, TAS, Mach, VS, AoA, G, TRT, TRD, KE, PE, SE, distance, lift, 3-9, waterline, fuel, HP.")]
+        [Tooltip("The chosen fuel units.")]
+        [SerializeField] private TextMeshProUGUI fuelText;
+        [SerializeField] private GameObject[] fuelOptions = new GameObject[0];
+        [Tooltip("The check mark of each setting, by its bit: pilot, callsign, IAS, CAS, TAS, Mach, VS, AoA, G, TRT, TRD, KE, PE, SE, distance, lift, 3-9, waterline, fuel in percent, HP, fuel in pounds.")]
         [SerializeField] private GameObject[] checks = new GameObject[0];
         [Tooltip("The check mark of each declutter level.")]
         [SerializeField] private GameObject[] levelChecks = new GameObject[0];
@@ -124,7 +128,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _localPlayer = Networking.LocalPlayer;
             if (window) window.SetActive(false);
-            SetMenus(false, false, false);
+            SetMenus(false, false, false, false);
             Apply();
             ApplyDisplay();
         }
@@ -202,7 +206,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void SetLevel(int level)
         {
-            SetMenus(false, false, false);
+            SetMenus(false, false, false, false);
             if (level == _level) return;
             _level = level;
             if (level != _LEVEL_CUSTOM) _settings = Profile(level);
@@ -229,6 +233,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (levelText) levelText.text = _level == _LEVEL_NONE ? "No Labels" : _level == _LEVEL_NAMES ? "Names Only" : _level == _LEVEL_DEFAULT ? "Default" : "Custom";
             if (speedText) speedText.text = Chosen(_IAS, "IAS", _CAS, "CAS", _TAS, "TAS");
             if (energyText) energyText.text = Chosen(_KINETIC_ENERGY, "KE", _POTENTIAL_ENERGY, "PE", _SPECIFIC_ENERGY, "SE");
+            if (fuelText) fuelText.text = Chosen(_FUEL_PERCENT, "Percent", _FUEL_POUNDS, "Pounds", 0, "");
         }
 
         private void ToggleDisplay(int setting)
@@ -264,7 +269,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (outlineCheck) outlineCheck.SetActive(outlined);
             if (enlargeCheck) enlargeCheck.SetActive(enlarged);
             if (textSizeText) textSizeText.text = (textSize * 100f).ToString("0") + "%";
-            if (scaleText) scaleText.text = scale.ToString("0.##") + "x";
+            if (scaleText) scaleText.text = (scale * 100f).ToString("0") + "%";
             if (thicknessText) thicknessText.text = thickness.ToString("0.#");
             if (opacityText) opacityText.text = opacity > 0f ? (opacity * 100f).ToString("0") + "%" : "Off";
         }
@@ -277,11 +282,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return chosen != "" ? chosen : "None";
         }
 
-        private void SetMenus(bool levels, bool speeds, bool energies)
+        private void SetMenus(bool levels, bool speeds, bool energies, bool fuels)
         {
             foreach (GameObject option in levelOptions) option.SetActive(levels);
             foreach (GameObject option in speedOptions) option.SetActive(speeds);
             foreach (GameObject option in energyOptions) option.SetActive(energies);
+            foreach (GameObject option in fuelOptions) option.SetActive(fuels);
         }
 
         private bool IsOpen(GameObject[] options) => options.Length > 0 && options[0].activeSelf;
@@ -299,14 +305,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         public void _Close()
         {
-            SetMenus(false, false, false);
+            SetMenus(false, false, false, false);
             if (window) window.SetActive(false);
             _SaveNow();
         }
 
-        public void _LevelMenu() => SetMenus(!IsOpen(levelOptions), false, false);
-        public void _SpeedMenu() => SetMenus(false, !IsOpen(speedOptions), false);
-        public void _EnergyMenu() => SetMenus(false, false, !IsOpen(energyOptions));
+        public void _LevelMenu() => SetMenus(!IsOpen(levelOptions), false, false, false);
+        public void _SpeedMenu() => SetMenus(false, !IsOpen(speedOptions), false, false);
+        public void _EnergyMenu() => SetMenus(false, false, !IsOpen(energyOptions), false);
+        public void _FuelMenu() => SetMenus(false, false, false, !IsOpen(fuelOptions));
 
         public void _LevelNone() => SetLevel(_LEVEL_NONE);
         public void _LevelNames() => SetLevel(_LEVEL_NAMES);
@@ -327,7 +334,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _ToggleKineticEnergy() => Toggle(_KINETIC_ENERGY);
         public void _TogglePotentialEnergy() => Toggle(_POTENTIAL_ENERGY);
         public void _ToggleSpecificEnergy() => Toggle(_SPECIFIC_ENERGY);
-        public void _ToggleFuel() => Toggle(_FUEL);
+        public void _ToggleFuelPercent() => Toggle(_FUEL_PERCENT);
+        public void _ToggleFuelPounds() => Toggle(_FUEL_POUNDS);
         public void _ToggleHealth() => Toggle(_HEALTH);
         public void _ToggleBanditDistance() => Toggle(_BANDIT_DISTANCE);
         public void _ToggleLiftLine() => Toggle(_LIFT_LINE);

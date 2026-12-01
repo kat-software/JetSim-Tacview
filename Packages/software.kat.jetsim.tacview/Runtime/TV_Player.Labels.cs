@@ -31,7 +31,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _STRAIGHT = 0.5f; // Degrees a second. Below it, there's no turn to have a radius.
         private const float _MAX_ACCELERATION = 400f; // m/s². Beyond it, it's a teleport.
         private const float _POUNDS = 2.204623f; // From kg.
-        private const int _ANY_LABEL = (TV_Preferences._BANDIT_DISTANCE << 1) - 1 | TV_Preferences._FUEL | TV_Preferences._HEALTH;
+        private const int _ANY_LABEL = TV_Preferences._BANDIT_DISTANCE - 1 | TV_Preferences._FUEL_PERCENT | TV_Preferences._FUEL_POUNDS | TV_Preferences._HEALTH;
         private const int _ANY_DATA = _ANY_LABEL & ~(TV_Preferences._PILOT | TV_Preferences._CALLSIGN);
         private const int _ANY_MOTION = TV_Preferences._VERTICAL_SPEED | TV_Preferences._ANGLE_OF_ATTACK | TV_Preferences._G_FORCE | TV_Preferences._TURN_RATE | TV_Preferences._TURN_RADIUS;
 
@@ -59,6 +59,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (settings == _shown) return;
             bool hadLabels = ShowsLabels();
+            bool hadLinks = ShowsLinks();
             _shown = settings;
             ApplyLines();
             if (!_isLoaded) return;
@@ -70,11 +71,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     if (ShowsLabels()) SetLabelText(i);
                     if (hadLabels != ShowsLabels()) _labels[i].gameObject.SetActive(ShowsLabels());
                 }
-            if (ShowsLabels()) UpdateEnabled();
+            if (hadLinks && !ShowsLinks()) HideLinks();
+            if (FacesViewer()) UpdateEnabled();
             if (!_isPlaying) ApplyTime(); // Labels that were off are somewhere else.
         }
 
         private bool ShowsLabels() => (_shown & _ANY_LABEL) != 0;
+
+        private bool FacesViewer() => labelPrefab && (ShowsLabels() || ShowsLinks());
 
         private const int _UNWRITTEN = -2; // Not any pair.
 
@@ -117,11 +121,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector2 size = new Vector2(_labelWidest, _labelLines);
             if (!panel || _labelSizes[vehicle] == size) return;
             _labelSizes[vehicle] = size;
-            float height = _labelLines * _LINE_HEIGHT + _PANEL_PADDING;
+            SizePanel(panel, _labelTextPlaces[vehicle], _labelWidest, _labelLines);
+        }
+
+        private static void SizePanel(Transform panel, Transform text, int characters, int lines)
+        {
+            float height = lines * _LINE_HEIGHT + _PANEL_PADDING;
             Vector3 middle = new Vector3(0f, height * 0.5f, 0f);
-            panel.localScale = new Vector3(_labelWidest * _CHARACTER_WIDTH + _PANEL_PADDING, height, 1f);
+            if (text) text.localPosition = middle;
+            if (!panel) return;
+            panel.localScale = new Vector3(characters * _CHARACTER_WIDTH + _PANEL_PADDING, height, 1f);
             panel.localPosition = middle + new Vector3(0f, 0f, 0.0005f);
-            if (_labelTextPlaces[vehicle]) _labelTextPlaces[vehicle].localPosition = middle;
         }
 
         private void AddLabelLine(string line)
@@ -159,21 +169,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if ((shown & TV_Preferences._KINETIC_ENERGY) != 0) AddLabelLine("KE " + (kinetic * _FEET).ToString("0"));
             if ((shown & TV_Preferences._POTENTIAL_ENERGY) != 0) AddLabelLine("PE " + (altitude * _FEET).ToString("0"));
             if ((shown & TV_Preferences._SPECIFIC_ENERGY) != 0) AddLabelLine("SE " + ((altitude + kinetic) * _FEET).ToString("0"));
-            if ((shown & TV_Preferences._FUEL) != 0) AddFuel(vehicle, slot);
+            if ((shown & (TV_Preferences._FUEL_PERCENT | TV_Preferences._FUEL_POUNDS)) != 0) AddFuel(vehicle, slot);
             if ((shown & TV_Preferences._HEALTH) != 0) AddHealth(slot);
-            if ((shown & TV_Preferences._BANDIT_DISTANCE) == 0) return;
-            float distance = BanditDistance(vehicle, here);
-            AddLabelLine("DTB " + (distance >= 0f ? (distance / _NAUTICAL_MILE).ToString("0.0") : "–"));
         }
 
-        /// <summary>In pounds, as Tacview shows it, or percent where a full tank's weight isn't known. Nothing where the fuel isn't.</summary>
+        /// <summary>In pounds, as Tacview shows it, or in percent, or both. Pounds are percent where a full tank's weight isn't known. Nothing where the fuel isn't.</summary>
         private void AddFuel(int vehicle, int slot)
         {
             if (slot >= _fuels.Length) return;
             float fuel = _fuels[slot];
             if (float.IsNaN(fuel)) return;
             float full = _fullFuels[vehicle];
-            AddLabelLine(full > 0f ? "Fuel " + (fuel * full * _POUNDS).ToString("0") : "Fuel " + (fuel * 100f).ToString("0") + "%");
+            bool pounds = full > 0f && (_shown & TV_Preferences._FUEL_POUNDS) != 0;
+            if (pounds) AddLabelLine("Fuel " + (fuel * full * _POUNDS).ToString("0"));
+            if (!pounds || (_shown & TV_Preferences._FUEL_PERCENT) != 0) AddLabelLine("Fuel " + (fuel * 100f).ToString("0") + "%");
         }
 
         /// <summary>In percent, and only 0% when there's none left. Nothing where it isn't known.</summary>
@@ -242,21 +251,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float pressure = altitude < 11000f ? Mathf.Pow(1f - 2.25577e-5f * altitude, 5.25588f) : 0.223361f * Mathf.Exp((11000f - altitude) / 6341.62f); // Of sea level's.
             float added = pressure * (Mathf.Pow(1f + 0.2f * mach * mach, 3.5f) - 1f);
             return _SEA_LEVEL_SOUND * Mathf.Sqrt(5f * (Mathf.Pow(added + 1f, 2f / 7f) - 1f));
-        }
-
-        /// <summary>To the nearest aircraft of another side that's there and alive, or -1 if there's none.</summary>
-        private float BanditDistance(int vehicle, Vector3 here)
-        {
-            int n = _vehicleCount;
-            int row = _pair * n;
-            float nearest = float.PositiveInfinity;
-            string side = _colorNames[vehicle];
-            for (int i = 0; i < n; i++)
-            {
-                if (_colorNames[i] == side || !_present[i] || _planeAlpha[i] <= 0f) continue;
-                nearest = Mathf.Min(nearest, (_positions[row + i] - here).sqrMagnitude);
-            }
-            return float.IsInfinity(nearest) ? -1f : Mathf.Sqrt(nearest);
         }
 
         #endregion // LABEL TEXTS
