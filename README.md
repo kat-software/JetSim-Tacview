@@ -120,10 +120,10 @@ The rest has nothing to do with the declutter level:
 
 * **Text Size:** the labels', 50% to 400% of the prefab's, 150% at first.
 * **Trail Opacity:** next to the aircraft, from where trails fade with age. Off, or 10% to 100%, 95% at first.
-* **Scale:** how much bigger than real the aircraft and weapons are, 0.5x to 10x, with their explosions, trails and lines. It's on top of the player's **Model Scale**.
+* **Scale:** how much bigger than real the aircraft and weapons are, 0.5x to 10x, 2x at first, with their explosions, trails and lines. It's on top of the player's **Model Scale**.
 * **Enlarge When Zoomed Out:** keeps them at least 1:600, so a 15 m jet is at least 25 mm on the table. Zoomed in past that, they're at the scale above. Off at first.
 * **White Outline:** around each aircraft, as Tacview's selected objects.
-* **Outline Thickness:** in pixels of a picture 1,440 pixels high, 0.5 to 8, 1.5 at first. A thicker one shows on smaller aircraft too.
+* **Outline Thickness:** in pixels of a picture 1,440 pixels high, 0.5 to 8, 2 at first. A thicker one shows on smaller aircraft too.
 
 ---
 
