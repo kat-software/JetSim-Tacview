@@ -128,6 +128,7 @@ The rest has nothing to do with the declutter level:
 * **Health as a Bar** and **Fuel as a Bar:** a colored bar with white text in it, instead of the line in the label.
 * **Altitude (ALT):** above sea level, in feet. Off at first.
 * **Line Thickness:** the lift vector's, 3-9 line's and waterline's, from 25 to 800%.
+* **Playback Speed Step:** how much the speed buttons change the playback speed, 5, 10, 20, 25, 50 or 100%. 25% at first. The speed goes from -800%, backwards, through 0% to 800%. At 0% the replay stands still, and Play sets it to 100%.
 * **View Radius:** how far from its middle the table shows things, from 1.5 to 10 m, in a cylinder that fades out at its edge. A map that's bigger than that only shows whole with a bigger radius.
 * **Outline Thickness:** in pixels of a picture 1,440 pixels high, 0.5 to 8, 2 at first. A thicker one shows on smaller aircraft too.
 * **Icons:** which pack the buttons' icons are from: Lucide, Tabler, Phosphor, Material or Font Awesome.

@@ -139,8 +139,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("Lists the kills of the last few seconds as the replay plays, such as a TextMeshPro beside the table. Optional.")]
         [SerializeField] private TMP_Text killFeedText;
 
-        private const float _MIN_SPEED = 0.25f;
-        private const float _MAX_SPEED = 8f;
+        private const float _MAX_SPEED = 8f; // Either way.
+        private const float _LEAST_SPEED = 0.001f; // Anything slower is 0.
         private const float _MAP_HEIGHT = 1e9f; // Metres. The map is a column, so any altitude counts as on it.
 
         private VRCPlayerApi _localPlayer;
@@ -241,9 +241,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_isPlaying)
             {
                 _time += Time.deltaTime * _speed;
-                if (_time >= _trimEnd)
+                if (_speed > 0f && _time >= _trimEnd)
                 {
                     _time = _trimEnd;
+                    SetPlaying(false);
+                }
+                else if (_speed < 0f && _time <= _trimStart)
+                {
+                    _time = _trimStart;
                     SetPlaying(false);
                 }
 
@@ -580,7 +585,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void Play_Internal()
         {
             if (!_isLoaded) return;
-            if (_time >= _trimEnd) Seek_Internal(_trimStart);
+            if (_speed > 0f && _time >= _trimEnd) Seek_Internal(_trimStart);
+            else if (_speed < 0f && _time <= _trimStart) Seek_Internal(_trimEnd);
             SetPlaying(true);
         }
 
@@ -610,7 +616,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void SetSpeed_Internal(float speed)
         {
-            _speed = Mathf.Clamp(speed, _MIN_SPEED, _MAX_SPEED);
+            speed = Mathf.Abs(speed) < _LEAST_SPEED ? 0f : Mathf.Clamp(speed, -_MAX_SPEED, _MAX_SPEED);
+            bool turned = speed < 0f != _speed < 0f;
+            _speed = speed;
+            if (turned)
+            {
+                // The bullets in the air fly the other way.
+                _tracersStale = true;
+                _decoysStale = true;
+                if (_isLoaded && _awake)
+                {
+                    ApplyTracers();
+                    ApplyDecoys();
+                }
+            }
             UpdateTracerSpeed();
         }
 

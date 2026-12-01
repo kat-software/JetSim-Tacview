@@ -132,7 +132,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             var controls = Add<TV_PlaybackControls>(controlsObject);
 
             var preferences = Add<TV_Preferences>(Make("Preferences", root.transform));
-            Set(preferences, ("player", player));
+            Set(preferences, ("player", player), ("controls", controls));
 
             GameObject canvas = BuildUI(root.transform, controls, saved, loader, preferences);
 
@@ -701,7 +701,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
             HeadingRow(list, "Table");
             Set(preferences, ("radiusText", StepRow(list, "View Radius", Udon(preferences), "_RadiusSmaller", "_RadiusBigger")));
             BuildTabletSize(list, preferences);
+            BuildSpeedStep(list, preferences);
         }
+
+        public static void BuildSpeedStep(RectTransform list, TV_Preferences preferences) =>
+            Set(preferences, ("speedStepText", StepRow(list, "Playback Speed Step", Udon(preferences), "_SpeedStepSmaller", "_SpeedStepBigger")));
 
         public static void BuildTabletSize(RectTransform list, TV_Preferences preferences) =>
             Set(preferences, ("sizeText", StepRow(list, "Tablet Size", Udon(preferences), "_TabletSmaller", "_TabletBigger")));

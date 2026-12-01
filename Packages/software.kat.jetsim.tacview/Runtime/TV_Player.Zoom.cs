@@ -118,7 +118,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>
-        /// Where the middle is at the four frames of a pair's curve. Playing on from the last pair, only the newest is new,
+        /// Where the middle is at the four frames of a pair's curve. Playing on from the last pair, or back, only one is new,
         /// and it eases towards where it should be, so the view doesn't snap when someone dies. After a seek it starts there.
         /// </summary>
         private void SetFocus(int pair, int before, int next, int after)
@@ -129,6 +129,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _focus0 = _focus1;
                 _focus1 = _focusAfter;
                 _focusAfter = Vector3.Lerp(_focusAfter, FocusAt(after), _FOCUS_EASE);
+            }
+            else if (_focusPair >= 0 && pair == _focusPair - 1)
+            {
+                _focusAfter = _focus1;
+                _focus1 = _focus0;
+                _focus0 = _focusBefore;
+                _focusBefore = Vector3.Lerp(_focusBefore, FocusAt(before), _FOCUS_EASE);
             }
             else if (pair != _focusPair)
             {

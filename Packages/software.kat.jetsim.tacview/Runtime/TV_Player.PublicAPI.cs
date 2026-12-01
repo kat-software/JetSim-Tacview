@@ -92,7 +92,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void SetFollowHeight(bool follow) => SetFollowHeight_Internal(follow);
 
-        /// <param name="speed">How many recorded seconds play per second, from 0.25 to 8.</param>
+        /// <param name="speed">How many recorded seconds play per second, from -8, backwards, to 8. At 0 it stands still.</param>
         [PublicAPI]
         public void SetSpeed(float speed) => SetSpeed_Internal(speed);
     }

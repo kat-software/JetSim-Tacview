@@ -134,8 +134,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("What's in progress, such as \"Sending\".")]
         [SerializeField] private TextMeshProUGUI progressText;
 
-        private const float _MIN_SPEED = 0.25f;
-        private const float _MAX_SPEED = 8f;
+        private const float _MAX_SPEED = 8f; // Either way.
+        private const float _LEAST_SPEED = 0.001f; // Anything slower is 0.
+        private float _speedStep = 0.25f; // The viewer's preference.
         private const float _TICK_INTERVAL = 0.25f; // How often the time text and the drift check run while playing.
         private const float _MAX_DRIFT = 0.25f; // Seconds of recording time before a client seeks back into step.
         private const float _MIN_TRIM = 1f; // Seconds the trim keeps at least, so the handles can't cross.
@@ -276,7 +277,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_previewing)
             {
-                if (player.IsPlaying) player.Pause();
+                if (player.Speed == 0f)
+                {
+                    player.SetSpeed(1f);
+                    player.Play();
+                }
+                else if (player.IsPlaying) player.Pause();
                 else player.Play();
                 StartTimers();
                 return;
@@ -286,14 +292,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             SettleEnd();
 
             float time = ExpectedTime();
-            if (_syncedPlaying)
+            if (_syncedSpeed == 0f)
+            {
+                // It looks paused, so playing is what's wanted.
+                SetAnchor(time);
+                _syncedSpeed = 1f;
+                _syncedPlaying = true;
+            }
+            else if (_syncedPlaying)
             {
                 SetAnchor(time);
                 _syncedPlaying = false;
             }
             else
             {
-                SetAnchor(time >= player.Duration ? 0f : time);
+                SetAnchor(!Ended(time) ? time : _syncedSpeed > 0f ? 0f : player.Duration);
                 _syncedPlaying = true;
             }
             Commit();
@@ -318,7 +331,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_previewing)
             {
-                player.SetSpeed(Mathf.Clamp(speed, _MIN_SPEED, _MAX_SPEED));
+                player.SetSpeed(ClampSpeed(speed));
                 StartTimers();
                 return;
             }
@@ -326,8 +339,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!CanControl()) return;
             SettleEnd();
             SetAnchor(ExpectedTime());
-            _syncedSpeed = Mathf.Clamp(speed, _MIN_SPEED, _MAX_SPEED);
+            _syncedSpeed = ClampSpeed(speed);
             Commit();
+        }
+
+        private static float ClampSpeed(float speed) => Mathf.Abs(speed) < _LEAST_SPEED ? 0f : Mathf.Clamp(speed, -_MAX_SPEED, _MAX_SPEED);
+
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal void _SetSpeedStep(float step) => _speedStep = step;
+
+        /// <summary>The next multiple of the viewer's step, so the speed goes through 0 and the usual one.</summary>
+        private float SteppedSpeed(int by)
+        {
+            float steps = CurrentSpeed() / _speedStep;
+            return (by > 0 ? Mathf.Floor(steps + _LEAST_SPEED) + 1f : Mathf.Ceil(steps - _LEAST_SPEED) - 1f) * _speedStep;
         }
 
         private void SetLocked_Internal(bool locked)
@@ -338,15 +363,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>
-        /// A replay that ran to the end has stopped, though the synced state still says playing.
+        /// A replay that ran to the end, or back to the start, has stopped, though the synced state still says playing.
         /// Settle that first, so scrubbing back afterwards doesn't start it again.
         /// </summary>
         private void SettleEnd()
         {
-            if (!_syncedPlaying || !player.IsLoaded || ExpectedTime() < player.Duration) return;
-            SetAnchor(player.Duration);
+            if (!_syncedPlaying || !player.IsLoaded || !Ended(ExpectedTime())) return;
+            SetAnchor(_syncedSpeed > 0f ? player.Duration : 0f);
             _syncedPlaying = false;
         }
+
+        /// <summary>Whether there's nothing left to play at a time, the way it's playing.</summary>
+        private bool Ended(float time) => _syncedSpeed > 0f ? time >= player.Duration : _syncedSpeed < 0f && time <= 0f;
 
         /// <summary>Takes ownership if needed, sends the state, and applies it here.</summary>
         private void Commit()
@@ -880,7 +908,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 player.SetSpeed(_syncedSpeed);
                 float time = ExpectedTime();
                 player.Seek(time);
-                if (_syncedPlaying && time < player.Duration) player.Play();
+                if (_syncedPlaying && !Ended(time)) player.Play();
                 else player.Pause();
             }
 
@@ -907,16 +935,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             StartTimelineTween();
         }
 
-        /// <summary>Slides the timeline from the player's time to the end. Restarted every tick, so it catches up after a hitch.</summary>
+        /// <summary>Slides the timeline from the player's time to the end, or back to the start. Restarted every tick, so it catches up after a hitch.</summary>
         private void StartTimelineTween()
         {
             _timelineTween.Kill();
             if (!timeline) return;
 
+            float speed = player.Speed;
+            float end = speed < 0f ? player.TrimStart : player.TrimEnd;
             _timelineFrom = player.CurrentTime / player.Duration;
-            _timelineTo = player.TrimEnd / player.Duration;
+            _timelineTo = end / player.Duration;
             timeline.SetValueWithoutNotify(_timelineFrom);
-            _timelineTween = VRCTween.TweenValue(timeline, _timelineTo, (player.TrimEnd - player.CurrentTime) / player.Speed, VRCTweenEase.Linear);
+            if (speed == 0f) return;
+            _timelineTween = VRCTween.TweenValue(timeline, _timelineTo, (end - player.CurrentTime) / speed, VRCTweenEase.Linear);
         }
 
         /// <summary>Whether the timeline is where the tween put it, rather than where someone dragged it.</summary>
@@ -974,7 +1005,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float duration = player.IsLoaded ? player.Duration : 0f;
             float time = player.IsLoaded ? player.CurrentTime : 0f;
             if (timeline) timeline.SetValueWithoutNotify(duration > 0f ? time / duration : 0f);
-            if (playIcon) playIcon.uvRect = TV_Utils.IconRect(player.IsPlaying ? TV_UIIcons._PAUSE : TV_UIIcons._PLAY);
+            if (playIcon) playIcon.uvRect = TV_Utils.IconRect(player.IsPlaying && player.Speed != 0f ? TV_UIIcons._PAUSE : TV_UIIcons._PLAY);
             UpdateTimeText();
         }
 
@@ -1093,10 +1124,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _Restart() => Seek_Internal(0f);
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
-        public void _Faster() => SetSpeed_Internal(CurrentSpeed() * 2f);
+        public void _Faster() => SetSpeed_Internal(SteppedSpeed(1));
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
-        public void _Slower() => SetSpeed_Internal(CurrentSpeed() / 2f);
+        public void _Slower() => SetSpeed_Internal(SteppedSpeed(-1));
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _ToggleShown()

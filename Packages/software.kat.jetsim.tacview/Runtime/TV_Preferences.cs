@@ -80,10 +80,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _FUEL_BAR = 1 << 18;
         private const int _SIZE_SHIFT = 20;
         private const int _USUAL_SIZE = 4;
+        private const int _SPEED_SHIFT = 24;
+        private const int _USUAL_SPEED = 4;
         private readonly float[] _labelOpacities = { 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.65f, 0.7f, 0.8f, 0.9f, 1f };
         private readonly float[] _textOpacities = { 0.01f, 0.05f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1f };
         private readonly float[] _lineThicknesses = { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f, 6f, 8f };
         private readonly float[] _sizes = { 1f, 0.5f, 0.6f, 0.8f, 1f, 1.25f, 1.5f, 1.75f, 2f }; // The first is what's saved from before there was one.
+        private readonly float[] _speedSteps = { 0.25f, 0.05f, 0.1f, 0.2f, 0.25f, 0.5f, 1f }; // Likewise.
         private readonly float[] _radii = { 1.5f, 2f, 2.5f, 3f, 3.5f, 4f, 5f, 6f, 8f, 10f }; // At least enough to stand at the table's UI.
 
         private readonly float[] _textSizes = { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f };
@@ -100,6 +103,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TV_TableZone zone;
         [Tooltip("The UI these are on, if it's a tablet.")]
         [SerializeField] private TV_Tablet tablet;
+        [SerializeField] private TV_PlaybackControls controls;
 
         [Header("World Defaults")]
         [Tooltip("What players have until they change it, and what Reset goes back to.")]
@@ -128,6 +132,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private float defaultViewRadius = 2f;
         [Tooltip("In percent: 50, 60, 80, 100, 125, 150, 175 or 200.")]
         [SerializeField] private float defaultTabletSize = 100f;
+        [Tooltip("How much the speed buttons change the playback speed, in percent: 5, 10, 20, 25, 50 or 100.")]
+        [SerializeField] private float defaultSpeedStep = 25f;
         [SerializeField] private TV_IconPack defaultIcons;
         [Tooltip("In percent, 0 to 200 in steps of 25.")]
         [SerializeField] private float defaultSounds = 100f;
@@ -168,6 +174,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TextMeshProUGUI lineText;
         [SerializeField] private TextMeshProUGUI radiusText;
         [SerializeField] private TextMeshProUGUI sizeText;
+        [SerializeField] private TextMeshProUGUI speedStepText;
         [SerializeField] private GameObject textMatchesCheck;
         [SerializeField] private GameObject healthBarCheck;
         [SerializeField] private GameObject fuelBarCheck;
@@ -271,6 +278,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (looks >> _VERSION_SHIFT != _VERSION) return;
             looks &= (1 << _VERSION_SHIFT) - 1;
             if (((looks >> _SIZE_SHIFT) & _STEP_MASK) == 0) looks |= _USUAL_SIZE << _SIZE_SHIFT;
+            if (((looks >> _SPEED_SHIFT) & _STEP_MASK) == 0) looks |= _USUAL_SPEED << _SPEED_SHIFT;
             if (looks == _looks) return;
             _looks = looks;
             ApplyLooks();
@@ -338,6 +346,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 | Nearest(_lineThicknesses, 0, defaultLineThickness / 100f) << _LINE_SHIFT
                 | Nearest(_radii, 0, defaultViewRadius) << _RADIUS_SHIFT
                 | Nearest(_sizes, 1, defaultTabletSize / 100f) << _SIZE_SHIFT
+                | Nearest(_speedSteps, 1, defaultSpeedStep / 100f) << _SPEED_SHIFT
                 | (defaultTextMatchesOutline ? _TEXT_MATCHES : 0) | (defaultHealthBar ? _HEALTH_BAR : 0) | (defaultFuelBar ? _FUEL_BAR : 0);
             _icons = (int)defaultIcons;
             Apply();
@@ -497,6 +506,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (labelOpacityText) labelOpacityText.text = labelOpacity > 0f ? (labelOpacity * 100f).ToString("0") + "%" : "Off";
             if (textOpacityText) textOpacityText.text = (textOpacity * 100f).ToString("0") + "%";
             if (lineText) lineText.text = (line * 100f).ToString("0") + "%";
+            float speedStep = _speedSteps[LookStep(_SPEED_SHIFT, _speedSteps)];
+            if (controls) controls._SetSpeedStep(speedStep);
+            if (speedStepText) speedStepText.text = (speedStep * 100f).ToString("0") + "%";
             if (sizeText) sizeText.text = (size * 100f).ToString("0") + "%";
             if (radiusText) radiusText.text = radius.ToString("0.#") + " m";
             if (textMatchesCheck) textMatchesCheck.SetActive(textMatches);
@@ -657,6 +669,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _LinesThicker() => StepLook(_LINE_SHIFT, _lineThicknesses, 0, 1);
         public void _RadiusSmaller() => StepLook(_RADIUS_SHIFT, _radii, 0, -1);
         public void _RadiusBigger() => StepLook(_RADIUS_SHIFT, _radii, 0, 1);
+        public void _SpeedStepSmaller() => StepLook(_SPEED_SHIFT, _speedSteps, 1, -1);
+        public void _SpeedStepBigger() => StepLook(_SPEED_SHIFT, _speedSteps, 1, 1);
         public void _TabletSmaller() => StepLook(_SIZE_SHIFT, _sizes, 1, -1);
         public void _TabletBigger() => StepLook(_SIZE_SHIFT, _sizes, 1, 1);
         public void _SoundsQuieter() => StepFeedback(_SOUNDS_SHIFT, -1);

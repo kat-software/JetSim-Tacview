@@ -92,7 +92,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void Hide() => Hide_Internal();
 
-        /// <summary>Plays or pauses. Playing from the end starts over.</summary>
+        /// <summary>Plays or pauses. Playing from the end starts over, and at a speed of 0 it plays at the usual one.</summary>
         [PublicAPI]
         public void TogglePlay() => TogglePlay_Internal();
 
@@ -100,7 +100,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void Seek(float time) => Seek_Internal(time);
 
-        /// <param name="speed">From 0.25 to 8.</param>
+        /// <param name="speed">From -8, backwards, to 8. At 0 it stands still.</param>
         [PublicAPI]
         public void SetSpeed(float speed) => SetSpeed_Internal(speed);
 

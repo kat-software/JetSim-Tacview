@@ -8,6 +8,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// system on the table as the clock passes its spawn time, at its position and velocity for that moment, and lives
     /// until its death time. A particle system has one gravity modifier, so there's one copy of the tracer prefab per
     /// gravity scale. The systems simulate at the replay's speed, and a seek clears them and emits the bullets alive then.
+    /// Backwards, a bullet is emitted as the clock passes its death, and flies back the way it came: turning its velocity
+    /// around is all that takes, since gravity bends the same path either way.
     /// After a load, missiles are grouped and bullets sorted over the next frames, about 1 ms a frame. They show once that's done.
     /// </remarks>
     public partial class TV_Player
@@ -344,7 +346,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_bulletCount == 0 || _preparing) return;
 
             float time = _time;
-            if (_tracersStale || time < _tracerTime || time - _tracerTime > _CATCH_UP)
+            bool back = _speed < 0f;
+            float passed = back ? _tracerTime - time : time - _tracerTime;
+            if (_tracersStale || passed < 0f || passed > _CATCH_UP)
             {
                 int systemCount = _tracerSystems.Length;
                 for (int s = 0; s < systemCount; s++) _tracerSystems[s].Clear();
@@ -359,6 +363,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 }
                 _nextBullet = next;
                 _tracersStale = false;
+            }
+            else if (back)
+            {
+                // The ones that died since, in the world's time, are alive again.
+                if (passed > 0f)
+                {
+                    for (int k = FirstBulletAfter(time) - 1; k >= 0; k--)
+                    {
+                        int b = _bulletOrder[k];
+                        if (_bulletSpawnTimes[b] < time - _longestBullet) break;
+                        if (_bulletDeathTimes[b] > time && _bulletDeathTimes[b] <= _tracerTime) Emit(b, time);
+                    }
+                }
             }
             else
             {
@@ -385,7 +402,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return low;
         }
 
-        /// <summary>Emits a bullet where it is at a time, flying on from there until its death time.</summary>
+        /// <summary>Emits a bullet where it is at a time, flying on from there until its death time, or back until its spawn.</summary>
         private void Emit(int bullet, float time)
         {
             float since = time - _bulletSampleTimes[bullet];
@@ -394,6 +411,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector3 velocity = _bulletVelocities[bullet] + gravity * since;
 
             float life = _bulletDeathTimes[bullet] - time;
+            if (_speed < 0f)
+            {
+                velocity = -velocity;
+                life = time - _bulletSpawnTimes[bullet];
+            }
             Vector3 place = (position - _worldCentre) * _inverseScale;
             // Only if it could come into view, and no longer than it takes to cross it. Its shader fades it.
             Vector3 local = place - _shift;
@@ -413,14 +435,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>The tracers fly at the replay's speed, and stop while it's paused.</summary>
         private void UpdateTracerSpeed()
         {
-            float speed = _isPlaying ? _speed : 0f;
+            float speed = _isPlaying ? Mathf.Abs(_speed) : 0f;
             int systemCount = _tracerSystems.Length;
             for (int s = 0; s < systemCount; s++)
             {
                 ParticleSystem.MainModule main = _tracerSystems[s].main;
                 main.simulationSpeed = speed;
             }
-            SetDecoySpeed(speed);
+            SetDecoySpeed(_speed > 0f ? speed : 0f); // Backwards, they're placed each frame instead.
         }
 
         private void SetTracersAwake(bool awake)

@@ -18,6 +18,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _DECOY_SPREAD = 0.3f; // How far the outermost go to the side, as a share of how far they go down.
         private const float _DECOY_DRAG = 1.5f; // Per second.
         private const float _DECOY_LIFE = 5f; // Seconds.
+        private const float _DECOY_FADES = 0.6f; // Of its life, from which one fades, as the prefabs do.
+        private Color _flareColor = Color.white;
+        private Color _chaffColor = Color.white;
         private const int _MAX_DECOYS = 8; // At once.
 
         private ParticleSystem _flareSystem;
@@ -44,10 +47,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 int vehicle = _eventVehicles[e];
                 if (vehicle < 0 || vehicle >= _vehicleCount) continue;
                 _decoyEvents[_decoyCount++] = e;
-                if (kind == _EVENT_FLARES && flarePrefab && !_flareSystem) _flareSystem = DecoySystem(flarePrefab, "Replay Flares");
-                if (kind == _EVENT_CHAFF && chaffPrefab && !_chaffSystem) _chaffSystem = DecoySystem(chaffPrefab, "Replay Chaff");
+                if (kind == _EVENT_FLARES && flarePrefab && !_flareSystem)
+                {
+                    _flareColor = StartColor(flarePrefab);
+                    _flareSystem = DecoySystem(flarePrefab, "Replay Flares");
+                }
+                if (kind == _EVENT_CHAFF && chaffPrefab && !_chaffSystem)
+                {
+                    _chaffColor = StartColor(chaffPrefab);
+                    _chaffSystem = DecoySystem(chaffPrefab, "Replay Chaff");
+                }
             }
             SetDecoyGravity();
+        }
+
+        private static Color StartColor(ParticleSystem prefab)
+        {
+            ParticleSystem.MainModule main = prefab.main;
+            return main.startColor.color;
         }
 
         private ParticleSystem DecoySystem(ParticleSystem prefab, string systemName)
@@ -91,6 +108,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int count = _decoyCount;
             if (count == 0) return;
             float time = _time;
+            // Drag doesn't go backwards, so they're all placed again. There are only ever a few.
             if (_decoysStale || time < _decoyTime || time - _decoyTime > _CATCH_UP)
             {
                 if (_flareSystem) _flareSystem.Clear();
@@ -151,6 +169,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 emit.position = place;
                 emit.velocity = (terminal + left * slowed) * _inverseScale;
                 emit.startLifetime = _DECOY_LIFE - since;
+                if (_speed < 0f)
+                {
+                    // Each is new, so its fade over its life is this one's to do.
+                    Color color = _eventKinds[e] == _EVENT_CHAFF ? _chaffColor : _flareColor;
+                    color.a *= Mathf.Clamp01((1f - since / _DECOY_LIFE) / (1f - _DECOY_FADES));
+                    emit.startColor = color;
+                }
                 system.Emit(emit, 1);
             }
         }
