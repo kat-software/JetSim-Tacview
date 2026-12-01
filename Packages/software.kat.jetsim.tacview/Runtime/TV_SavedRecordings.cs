@@ -56,6 +56,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private RectTransform listContent;
         [Tooltip("Copied for each recording. An inactive object with a TV_SavedRecordingRow whose button calls its _Select.")]
         [SerializeField] private TV_SavedRecordingRow rowTemplate;
+        [Tooltip("The sounds and haptics of the UI the list is in. Optional.")]
+        [SerializeField] private TV_UIFeedback feedback;
         [Tooltip("About the selected recording: its name, who recorded it, when, how long, its size, and its pilots.")]
         [SerializeField] private TextMeshProUGUI detailsText;
 
@@ -940,6 +942,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     rows[i] = row.GetComponent<TV_SavedRecordingRow>();
                 }
                 _rows = rows;
+                if (feedback) feedback._Changed();
             }
             int rowCount = _rows.Length;
             for (int i = 0; i < rowCount; i++)

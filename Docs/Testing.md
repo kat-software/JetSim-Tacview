@@ -36,6 +36,8 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 
 - Open **Preferences** with a VR laser and a mouse. A click on the UI around the window closes it; one on the window, or dragging its list and letting go outside it, doesn't. Scroll it, and pick each **Declutter Level**. The labels and lines change straight away, only for whoever picked it. Changing one setting makes the level Custom.
 - **Text Size**, **Scale**, **Enlarge When Zoomed Out**, **Outline Thickness** and **Trail Opacity** change straight away, only for whoever set them, paused and playing, and leave the declutter level alone. Enlarged, zoom in slowly: aircraft keep their size, then grow with the map.
+- Pointing at a button plays a sound, in VR with a pulse in the hand that points at it, and not in the other, with either hand and with both on the UI. A click plays another: closing and cancelling, opening, on and off, and steps differ. Greyed-out buttons do neither, and nor does the dark part around the window. Lists still scroll by dragging a row. On the recording panel by the runway too.
+- **UI Sounds** and **Haptics Strength** go from Off to 200%, straight away.
 - Rejoin: they're as they were, on every table in the world, and your saved recordings are still there.
 - In VR, in both eyes, from across the room: lines and trails stay whole and steady as you move your head, and get fainter with distance rather than broken. A trail seen edge on fades away.
 - In VR, in both eyes: the lift vector is solid red, the waterline dashed, and the lines stay on the aircraft while zooming and end at the table's edges.

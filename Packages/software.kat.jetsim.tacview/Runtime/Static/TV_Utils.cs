@@ -16,6 +16,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return (whole / 60) + ":" + (whole % 60).ToString("00");
         }
 
+        /// <summary>How strong sounds or haptics are, from 0 to 2, from the display preferences. Step 0 is what's saved from before there were any.</summary>
+        public static float FeedbackStrength(int display, int shift)
+        {
+            int step = (display >> shift) & 15;
+            return step == 0 ? 1f : UnityEngine.Mathf.Min((step - 1) * 0.25f, 2f);
+        }
+
         /// <summary>Makes a text value safe to put in the space separated export. The converter undoes it.</summary>
         /// <remarks>An empty value becomes %00 so it still takes up a token.</remarks>
         public static string EscapeToken(string text)

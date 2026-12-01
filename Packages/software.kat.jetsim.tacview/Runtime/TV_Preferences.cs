@@ -64,8 +64,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _SCALE_SHIFT = 8;
         private const int _THICKNESS_SHIFT = 12;
         private const int _OPACITY_SHIFT = 16;
+        public const int _SOUNDS_SHIFT = 20;
+        public const int _HAPTICS_SHIFT = 24;
         private const int _USUAL_OPACITY = 3;
-        private const int _DISPLAY_DEFAULT = _OUTLINED | 6 << _TEXT_SHIFT | 4 << _SCALE_SHIFT | 3 << _THICKNESS_SHIFT | _USUAL_OPACITY << _OPACITY_SHIFT;
+        private const int _USUAL_FEEDBACK = 5; // 100%.
+        private const int _MOST_FEEDBACK = 9; // 200%. 1 is off.
+        private const int _DISPLAY_DEFAULT = _OUTLINED | 6 << _TEXT_SHIFT | 4 << _SCALE_SHIFT | 3 << _THICKNESS_SHIFT | _USUAL_OPACITY << _OPACITY_SHIFT
+            | _USUAL_FEEDBACK << _SOUNDS_SHIFT | _USUAL_FEEDBACK << _HAPTICS_SHIFT;
         private readonly float[] _textSizes = { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f };
         private readonly float[] _scales = { 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f, 5f, 7.5f, 10f };
         private readonly float[] _thicknesses = { 0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 4f, 5f, 6f, 8f };
@@ -102,9 +107,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject outlineCheck;
         [SerializeField] private TextMeshProUGUI thicknessText;
         [SerializeField] private TextMeshProUGUI opacityText;
+        [SerializeField] private TextMeshProUGUI soundsText;
+        [SerializeField] private TextMeshProUGUI hapticsText;
+
+        [Tooltip("The table's, which hears about changes straight away. Other ones hear once they're saved.")]
+        [SerializeField] private TV_UIFeedback feedback;
 
         private const string _KEY = "JetSimTacview-Preferences";
-        private const string _DISPLAY_KEY = "JetSimTacview-Display";
+        public const string _DISPLAY_KEY = "JetSimTacview-Display";
         private const int _VERSION_SHIFT = 28;
         private const int _VERSION = 1;
         private const int _LEVEL_SHIFT = 24;
@@ -162,6 +172,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (display >> _VERSION_SHIFT != _VERSION) return;
             display &= (1 << _VERSION_SHIFT) - 1;
             if (((display >> _OPACITY_SHIFT) & _STEP_MASK) == 0) display |= _USUAL_OPACITY << _OPACITY_SHIFT;
+            if (((display >> _SOUNDS_SHIFT) & _STEP_MASK) == 0) display |= _USUAL_FEEDBACK << _SOUNDS_SHIFT;
+            if (((display >> _HAPTICS_SHIFT) & _STEP_MASK) == 0) display |= _USUAL_FEEDBACK << _HAPTICS_SHIFT;
             if (display == _display) return;
             _display = display;
             ApplyDisplay();
@@ -218,6 +230,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _settings ^= setting;
             _level = _LEVEL_CUSTOM;
+            if (feedback) feedback._Toggled((_settings & setting) != 0);
             Apply();
             SaveSoon();
         }
@@ -239,6 +252,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void ToggleDisplay(int setting)
         {
             _display ^= setting;
+            if (feedback) feedback._Toggled((_display & setting) != 0);
             ApplyDisplay();
             SaveSoon();
         }
@@ -246,7 +260,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Moves one of the steps up or down.</summary>
         private void Step(int shift, float[] values, int lowest, int by)
         {
-            int step = Mathf.Clamp(StepOf(shift, values) + by, lowest, values.Length - 1);
+            SetStep(shift, Mathf.Clamp(StepOf(shift, values) + by, lowest, values.Length - 1));
+            if (feedback) feedback._Stepped();
+        }
+
+        private void StepFeedback(int shift, int by)
+        {
+            SetStep(shift, Mathf.Clamp(((_display >> shift) & _STEP_MASK) + by, 1, _MOST_FEEDBACK));
+            if (!feedback) return;
+            feedback._Stepped();
+            if (shift == _HAPTICS_SHIFT) feedback._Try();
+        }
+
+        private void SetStep(int shift, int step)
+        {
             int display = _display & ~(_STEP_MASK << shift) | step << shift;
             if (display == _display) return;
             _display = display;
@@ -265,6 +292,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool enlarged = (_display & _ENLARGED) != 0;
             float opacity = _opacities[StepOf(_OPACITY_SHIFT, _opacities)];
             player._SetDisplay(outlined, thickness, scale, enlarged, textSize, opacity);
+            float sounds = TV_Utils.FeedbackStrength(_display, _SOUNDS_SHIFT);
+            float haptics = TV_Utils.FeedbackStrength(_display, _HAPTICS_SHIFT);
+            if (feedback) feedback._SetStrengths(sounds, haptics);
 
             if (outlineCheck) outlineCheck.SetActive(outlined);
             if (enlargeCheck) enlargeCheck.SetActive(enlarged);
@@ -272,6 +302,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (scaleText) scaleText.text = (scale * 100f).ToString("0") + "%";
             if (thicknessText) thicknessText.text = thickness.ToString("0.#");
             if (opacityText) opacityText.text = opacity > 0f ? (opacity * 100f).ToString("0") + "%" : "Off";
+            if (soundsText) soundsText.text = sounds > 0f ? (sounds * 100f).ToString("0") + "%" : "Off";
+            if (hapticsText) hapticsText.text = haptics > 0f ? (haptics * 100f).ToString("0") + "%" : "Off";
         }
 
         private string Chosen(int a, string nameA, int b, string nameB, int c, string nameC)
@@ -352,6 +384,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _OutlineThicker() => Step(_THICKNESS_SHIFT, _thicknesses, 0, 1);
         public void _TrailsFainter() => Step(_OPACITY_SHIFT, _opacities, 1, -1);
         public void _TrailsStronger() => Step(_OPACITY_SHIFT, _opacities, 1, 1);
+        public void _SoundsQuieter() => StepFeedback(_SOUNDS_SHIFT, -1);
+        public void _SoundsLouder() => StepFeedback(_SOUNDS_SHIFT, 1);
+        public void _HapticsWeaker() => StepFeedback(_HAPTICS_SHIFT, -1);
+        public void _HapticsStronger() => StepFeedback(_HAPTICS_SHIFT, 1);
 
         #endregion // UI EVENTS
     }

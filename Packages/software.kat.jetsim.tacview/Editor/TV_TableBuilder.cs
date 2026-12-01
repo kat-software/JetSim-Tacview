@@ -274,6 +274,9 @@ namespace KatSoftware.JetSim.Tacview.Editor
             MakeSaveAs(c, saved, saving, 1500f, 700f);
             MakeModal(c, saved, saving, 1500f, 700f);
             BuildPreferences(c, preferences, 1500f, 700f);
+            TV_UIFeedback feedback = AddFeedback(canvasObject);
+            Set(preferences, ("feedback", feedback));
+            Set(saved, ("feedback", feedback));
 
             foreach (Transform t in canvasObject.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = _UI_LAYER;
             return canvasObject;
@@ -351,6 +354,12 @@ namespace KatSoftware.JetSim.Tacview.Editor
             CheckRow(list, "Outline", "White Outline", 0f, udon, "_ToggleOutline", displayChecks);
             TextMeshProUGUI thickness = StepRow(list, "Outline Thickness", udon, "_OutlineThinner", "_OutlineThicker");
 
+            // For the recording panels too.
+            HeadingRow(list, "Sounds and Haptics");
+            TextMeshProUGUI sounds = StepRow(list, "UI Sounds", udon, "_SoundsQuieter", "_SoundsLouder");
+            TextMeshProUGUI haptics = StepRow(list, "Haptics Strength", udon, "_HapticsWeaker", "_HapticsStronger");
+
+            Set(preferences, ("soundsText", sounds), ("hapticsText", haptics));
             Set(preferences, ("window", window), ("levelText", level), ("speedText", speed), ("energyText", energy), ("fuelText", fuel), ("textSizeText", textSize),
                 ("scaleText", scale), ("enlargeCheck", displayChecks[0]), ("outlineCheck", displayChecks[1]), ("thicknessText", thickness), ("opacityText", opacity));
             SetArray(preferences, "levelOptions", levels);
@@ -374,6 +383,76 @@ namespace KatSoftware.JetSim.Tacview.Editor
             var button = shade.gameObject.AddComponent<Button>();
             button.transition = Selectable.Transition.None;
             UnityEventTools.AddStringPersistentListener(button.onClick, target.SendCustomEvent, eventName);
+        }
+
+        private const string _SOUNDS = "Packages/software.kat.jetsim.tacview/Runtime/Sounds/TV_UI_";
+
+        /// <summary>
+        /// Gives a canvas's buttons sounds and haptics. Those that only block clicks, with no transition, get none, and the
+        /// preferences' settings make their sounds from TV_Preferences, which knows whether they went on or off.
+        /// </summary>
+        public static TV_UIFeedback AddFeedback(GameObject canvas)
+        {
+            var feedback = canvas.GetComponent<TV_UIFeedback>();
+            if (!feedback) feedback = Add<TV_UIFeedback>(canvas);
+            Set(feedback, ("hoverSource", FeedbackSource(canvas.transform, "Hover Sound")), ("clickSource", FeedbackSource(canvas.transform, "Click Sound")),
+                ("hoverClip", Sound("Hover")), ("clickClip", Sound("Click")), ("backClip", Sound("Back")), ("openClip", Sound("Open")),
+                ("onClip", Sound("On")), ("offClip", Sound("Off")), ("stepClip", Sound("Step")));
+
+            UdonBehaviour udon = Udon(feedback);
+            foreach (Button button in canvas.GetComponentsInChildren<Button>(true))
+            {
+                if (button.transition == Selectable.Transition.None || button.onClick.GetPersistentEventCount() != 1) continue;
+                var target = button.onClick.GetPersistentTarget(0);
+                string eventName = new SerializedObject(button).FindProperty("m_OnClick.m_PersistentCalls.m_Calls.Array.data[0].m_Arguments.m_StringArgument").stringValue;
+                bool isPreference = target is UdonBehaviour behaviour && behaviour.GetComponent<TV_Preferences>();
+                string sound = ClickSound(eventName, isPreference);
+                if (sound != null) UnityEventTools.AddStringPersistentListener(button.onClick, udon.SendCustomEvent, sound);
+            }
+            return feedback;
+        }
+
+        private static string ClickSound(string eventName, bool isPreference)
+        {
+            switch (eventName)
+            {
+                case "_Close":
+                case "_SaveAsCancel":
+                case "_ModalCancel":
+                case "_CancelRecord":
+                    return "_Back";
+                case "_Open":
+                case "_SaveAs":
+                case "_LevelMenu":
+                case "_SpeedMenu":
+                case "_EnergyMenu":
+                case "_FuelMenu":
+                    return "_Open";
+                case "_Record":
+                case "_ConfirmRecord":
+                    return "_On";
+                case "_Stop":
+                    return "_Off";
+            }
+            return isPreference && !eventName.StartsWith("_Level") ? null : "_Click";
+        }
+
+        private static AudioClip Sound(string name) => AssetDatabase.LoadAssetAtPath<AudioClip>(_SOUNDS + name + ".wav");
+
+        /// <summary>Only its own player hears it, as loud wherever they stand.</summary>
+        private static AudioSource FeedbackSource(Transform canvas, string name)
+        {
+            Transform old = canvas.Find(name);
+            GameObject go = old ? old.gameObject : Make(name, canvas, typeof(AudioSource), typeof(VRCSpatialAudioSource));
+            go.layer = _UI_LAYER;
+            var source = go.GetComponent<AudioSource>();
+            source.playOnAwake = false;
+            source.spatialBlend = 0f;
+            source.dopplerLevel = 0f;
+            var spatial = go.GetComponent<VRCSpatialAudioSource>();
+            spatial.EnableSpatialization = false;
+            spatial.Gain = 0f;
+            return source;
         }
 
         private static GameObject Row(RectTransform list, string name, Color color, UdonBehaviour target, string eventName)
