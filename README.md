@@ -139,6 +139,7 @@ A UI of your own gets sounds and haptics from a `TV_UIFeedback` on its canvas. I
 
 A `TV_SavedRecordings` keeps a named list of each player's saved recordings, so they keep them between sessions. Saving works like an image editor's. Point its **Controls** at the table's `TV_PlaybackControls`, and the controls' **Saved Recordings** back at it. It needs a `TV_CompactReader` on the same object. The `Tacview Table` prefab has it set up.
 
+* **Sorting:** by date recorded, name, size or the author who recorded it, each either way round. The viewer's choice is saved in their player data.
 * The storage text is white, yellow from 60% full, orange from 80% and red from 95%. Its colours are on the `TV_SavedRecordings`.
 * **Save** writes what's on the table over your recording it was loaded from, such as a trimmed version of it. For anything else, it's Save As.
 * **Save As** asks for a name, up to 32 characters, and saves what's in the preview, trimmed. Without a preview, it's your new recording, whole, as soon as you've stopped it, or else the recording shared with everyone. The window says which, and has a button for the other. If you already have a recording with that name, it asks before replacing it. Recordings are saved in the compact format, about 27 KB per 10 minutes of 4 jets.

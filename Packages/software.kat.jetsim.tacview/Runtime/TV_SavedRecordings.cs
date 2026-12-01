@@ -4,6 +4,7 @@ using TMPro;
 using UdonSharp;
 using UnityEngine;
 using UnityEngine.UI;
+using VRC.SDK3.Persistence;
 using VRC.SDKBase;
 using VRRefAssist;
 
@@ -60,6 +61,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TV_UIFeedback feedback;
         [Tooltip("About the selected recording: its name, who recorded it, when, how long, its size, and its pilots.")]
         [SerializeField] private TextMeshProUGUI detailsText;
+
+        [Header("Sorting (optional)")]
+        [Tooltip("What the list is sorted by. Point its button's On Click at _SortMenu.")]
+        [SerializeField] private TextMeshProUGUI sortText;
+        [Tooltip("Which way. Point its button's On Click at _SortReverse.")]
+        [SerializeField] private TextMeshProUGUI directionText;
+        [Tooltip("What to sort by. Point its buttons at _SortByDate, _SortByName, _SortBySize and _SortByAuthor, and what's around it at _SortMenuClose.")]
+        [SerializeField] private GameObject sortMenu;
+        [Tooltip("The check mark of each, in that order.")]
+        [SerializeField] private GameObject[] sortChecks = new GameObject[0];
 
         [Header("UI (all optional)")]
         [Tooltip("Whose recordings are shown: yours or another player's.")]
@@ -124,7 +135,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _stale; // Something changed while the local player was away from the table.
         private bool _restored; // The local player's data has loaded, so it's safe to write.
         private int _browsedId = -1; // The player whose recordings are shown, by player ID, or -1 for the local player.
-        private int _selected = -1; // In the shown list, newest first.
+        private int _selected = -1; // An entry, however the rows are sorted.
         private int _encodingAction; // What the table's recording is being encoded for.
         private int _modalAction;
         private string _pendingName = "";
@@ -159,6 +170,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private TV_SavedRecordingRow[] _rows = new TV_SavedRecordingRow[0];
 
+        // The rows' order. The entries themselves stay newest first.
+        private const string _SORT_KEY = "JetSimTacview-Sort";
+        private const int _SORT_SAVED = 16; // Always set in what's saved, so it's never 0.
+        private const int _SORT_ASCENDING = 8;
+        private const int _SORT_MASK = 7;
+        private const int _SORT_DATE = 0;
+        private const int _SORT_NAME = 1;
+        private const int _SORT_SIZE = 2;
+        private const int _SORT_AUTHOR = 3;
+        private int _sort = _SORT_DATE;
+        private bool _ascending;
+        private int[] _order = new int[0]; // The entry each row shows.
+
         // Every player's TV_RecordingStore, as they register once their owner's data has loaded.
         private TV_RecordingStore[] _stores = new TV_RecordingStore[0];
         private int[] _storeOwners = new int[0];
@@ -186,6 +210,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _localPlayer = Networking.LocalPlayer;
             if (modalRoot) modalRoot.SetActive(false);
             if (saveAsRoot) saveAsRoot.SetActive(false);
+            if (sortMenu) sortMenu.SetActive(false);
+            ShowSort();
             OnListChanged();
         }
 
@@ -195,7 +221,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         public override void OnPlayerRestored(VRCPlayerApi player)
         {
-            if (player.isLocal) _restored = true;
+            if (player.isLocal)
+            {
+                _restored = true;
+                LoadSort();
+            }
             OnListChanged();
         }
 
@@ -740,6 +770,27 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public due to UI events. Don't call this.</remarks>
         public void _NextOwner() => BrowseNext(1);
 
+        /// <remarks>Public due to UI events. Don't call this.</remarks>
+        public void _SortMenu()
+        {
+            if (sortMenu) sortMenu.SetActive(!sortMenu.activeSelf);
+        }
+        /// <remarks>Public due to UI events. Don't call this.</remarks>
+        public void _SortMenuClose()
+        {
+            if (sortMenu) sortMenu.SetActive(false);
+        }
+        /// <remarks>Public due to UI events. Don't call this.</remarks>
+        public void _SortByDate() => SortBy(_SORT_DATE);
+        /// <remarks>Public due to UI events. Don't call this.</remarks>
+        public void _SortByName() => SortBy(_SORT_NAME);
+        /// <remarks>Public due to UI events. Don't call this.</remarks>
+        public void _SortBySize() => SortBy(_SORT_SIZE);
+        /// <remarks>Public due to UI events. Don't call this.</remarks>
+        public void _SortByAuthor() => SortBy(_SORT_AUTHOR);
+        /// <remarks>Public due to UI events. Don't call this.</remarks>
+        public void _SortReverse() => SetSort(_sort, !_ascending);
+
         /// <summary>Saves over the loaded recording of yours, like an editor's Save, or else asks for a name.</summary>
         /// <remarks>Public due to UI events. Don't call this.</remarks>
         public void _Save()
@@ -973,13 +1024,90 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _rows = rows;
                 if (feedback) feedback._Changed();
             }
+            SortRows();
             int rowCount = _rows.Length;
             for (int i = 0; i < rowCount; i++)
             {
                 bool shown = i < _entryCount;
                 _rows[i].gameObject.SetActive(shown);
-                if (shown) _rows[i]._Show(i, RowText(i), Kilobytes(_entryLengths[i]), i == _selected);
+                if (!shown) continue;
+                int entry = _order[i];
+                _rows[i]._Show(entry, RowText(entry), Kilobytes(_entryLengths[entry]), entry == _selected);
             }
+        }
+
+        /// <summary>Puts the rows in order. Ones that are the same stay newest first, and ones whose header can't be read go last.</summary>
+        private void SortRows()
+        {
+            if (_order.Length < _entryCount) _order = new int[_entryCount];
+            for (int i = 0; i < _entryCount; i++)
+            {
+                // Where it goes among the ones so far, after its equals.
+                int low = 0;
+                int high = i;
+                while (low < high)
+                {
+                    int middle = (low + high) / 2;
+                    if (Comparison(i, _order[middle]) < 0) high = middle;
+                    else low = middle + 1;
+                }
+                Array.Copy(_order, low, _order, low + 1, i - low);
+                _order[low] = i;
+            }
+        }
+
+        private int Comparison(int a, int b)
+        {
+            if (_sort == _SORT_DATE || _sort == _SORT_AUTHOR)
+            {
+                bool knownA = _entryTicks[a] > 0L;
+                bool knownB = _entryTicks[b] > 0L;
+                if (knownA != knownB) return knownA ? -1 : 1;
+            }
+            int comparison;
+            if (_sort == _SORT_NAME) comparison = string.Compare(_entryNames[a], _entryNames[b], StringComparison.CurrentCultureIgnoreCase);
+            else if (_sort == _SORT_AUTHOR) comparison = string.Compare(_entryRecordedBy[a], _entryRecordedBy[b], StringComparison.CurrentCultureIgnoreCase);
+            else if (_sort == _SORT_SIZE) comparison = _entryLengths[a] - _entryLengths[b];
+            else comparison = _entryTicks[a] < _entryTicks[b] ? -1 : _entryTicks[a] > _entryTicks[b] ? 1 : 0;
+            return _ascending ? comparison : -comparison;
+        }
+
+        private void SortBy(int sort)
+        {
+            if (sortMenu) sortMenu.SetActive(false);
+            if (sort == _sort) return;
+            SetSort(sort, sort == _SORT_NAME || sort == _SORT_AUTHOR); // Newest and largest first, but A to Z.
+        }
+
+        private void SetSort(int sort, bool ascending)
+        {
+            _sort = sort;
+            _ascending = ascending;
+            if (_restored) PlayerData.SetInt(_SORT_KEY, _SORT_SAVED | (ascending ? _SORT_ASCENDING : 0) | sort);
+            ShowSort();
+            ShowRows();
+        }
+
+        private void LoadSort()
+        {
+            if (!PlayerData.TryGetInt(_localPlayer, _SORT_KEY, out int saved)) return;
+            if ((saved & _SORT_SAVED) == 0 || (saved & _SORT_MASK) > _SORT_AUTHOR) return;
+            _sort = saved & _SORT_MASK;
+            _ascending = (saved & _SORT_ASCENDING) != 0;
+            ShowSort();
+        }
+
+        private void ShowSort()
+        {
+            if (sortText) sortText.text = _sort == _SORT_NAME ? "Name" : _sort == _SORT_SIZE ? "Size" : _sort == _SORT_AUTHOR ? "Author" : "Date";
+            if (directionText)
+            {
+                directionText.text = _sort == _SORT_DATE ? (_ascending ? "Oldest" : "Newest")
+                    : _sort == _SORT_SIZE ? (_ascending ? "Smallest" : "Largest")
+                    : _ascending ? "A to Z" : "Z to A";
+            }
+            int count = sortChecks.Length;
+            for (int i = 0; i < count; i++) sortChecks[i].SetActive(i == _sort);
         }
 
         /// <summary>The name, then when and how long, and who recorded it if it was someone else.</summary>

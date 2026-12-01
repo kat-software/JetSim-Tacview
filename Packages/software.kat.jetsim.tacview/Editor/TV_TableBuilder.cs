@@ -270,6 +270,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI urlStatus = MakeText(c, "URL Status", "", 790f, 648f, 690f, 40f, 20f);
             Set(loader, ("urlField", url), ("statusText", urlStatus));
 
+            BuildSorting(c, saved, 1500f, 700f);
+
             // Last, so it covers everything else while it asks.
             MakeSaveAs(c, saved, saving, 1500f, 700f);
             MakeModal(c, saved, saving, 1500f, 700f);
@@ -491,6 +493,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 case "_FuelMenu":
                 case "_IconsMenu":
                 case "_Credits":
+                case "_SortMenu":
                     return "_Open";
                 case "_Record":
                 case "_ConfirmRecord":
@@ -903,6 +906,42 @@ namespace KatSoftware.JetSim.Tacview.Editor
             UnityEventTools.AddStringPersistentListener(go.GetComponent<Button>().onClick, Udon(row).SendCustomEvent, "_Select");
             go.SetActive(false);
             return row;
+        }
+
+        /// <summary>What the list of recordings is sorted by and which way, over its details, with a menu that a click beside it closes.</summary>
+        public static void BuildSorting(Transform parent, TV_SavedRecordings saved, float width, float height)
+        {
+            UdonBehaviour saving = Udon(saved);
+            Button sort = MakeButton(parent, "Sort", 1200f, 64f, 136f, 44f, saving, "_SortMenu");
+            Button direction = MakeButton(parent, "Sort Direction", 1344f, 64f, 136f, 44f, saving, "_SortReverse");
+            IconBeside(sort, TV_UIIcons._DOWN, "Date", right: true, widest: "Author");
+            IconBeside(direction, TV_UIIcons._HEIGHT, "Newest", widest: "Smallest");
+
+            GameObject menu = Make("Sort Menu", parent, typeof(RectTransform));
+            Place((RectTransform)menu.transform, 0f, 0f, width, height);
+            MakeOutside(menu.transform, width, height, saving, "_SortMenuClose");
+            Color clear = new Color(0f, 0f, 0f, 0.01f); // A menu doesn't need the rest darkened.
+            menu.transform.Find("Outside").GetComponent<Image>().color = clear;
+            Image panel = MakeImage(menu.transform, "Sort Panel", 1196f, 112f, 288f, 4f * 48f + 8f, new Color(0.2f, 0.22f, 0.25f, 1f));
+            string[] names = { "Date Recorded", "Name", "Size", "Author" };
+            string[] events = { "_SortByDate", "_SortByName", "_SortBySize", "_SortByAuthor" };
+            var checks = new List<GameObject>();
+            for (int i = 0; i < names.Length; i++)
+            {
+                Button option = MakeButton(panel.transform, names[i], 6f, 6f + i * 48f, 276f, 44f, saving, events[i]);
+                option.name = "Sort by " + names[i];
+                option.GetComponent<Image>().color = new Color(0.13f, 0.14f, 0.16f, 1f);
+                RectTransform text = option.GetComponentInChildren<TextMeshProUGUI>().rectTransform;
+                Place(text, 50f, 0f, 220f, 44f);
+                text.GetComponent<TextMeshProUGUI>().alignment = TextAlignmentOptions.MidlineLeft;
+                RawImage check = MakeIcon(option.transform, 8f, 5f, 34f, TV_UIIcons._CONFIRM);
+                check.name = "Check";
+                checks.Add(check.gameObject);
+            }
+            menu.SetActive(false);
+            Set(saved, ("sortText", sort.transform.Find("Text").GetComponent<TextMeshProUGUI>()), ("directionText", direction.transform.Find("Text").GetComponent<TextMeshProUGUI>()),
+                ("sortMenu", menu));
+            SetArray(saved, "sortChecks", checks);
         }
 
         /// <summary>A window over the whole UI that asks for a recording's name.</summary>
