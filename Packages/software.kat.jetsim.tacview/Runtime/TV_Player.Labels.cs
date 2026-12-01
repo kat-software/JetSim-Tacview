@@ -16,6 +16,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region LABEL TEXTS
 
         private const string _UNOCCUPIED = "Unoccupied";
+        private const float _LABEL_INTERVAL = 1f / 30f; // Seconds between texts while playing, since TextMeshPro takes long to lay one out.
         private const float _DATA_WINDOW = 1f; // Seconds to either side, as Tacview.
         private const float _KNOTS = 1.943844f; // From m/s.
         private const float _FEET = 3.28084f; // From metres.
@@ -48,6 +49,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Renderer[] _labelPanelRenderers = new Renderer[0];
         private Vector2[] _labelSizes = new Vector2[0]; // Characters and lines each panel is sized for.
         private int _labelCursor;
+        private float _labelWait; // Seconds until the next text, while playing.
 
         // The text being put together.
         private string _labelText = "";
@@ -93,6 +95,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 int i = _labelCursor;
                 if (!_visible[i] || _labelPairs[i] == stamp) continue;
                 SetLabelText(i);
+                _labelWait = _LABEL_INTERVAL;
                 return;
             }
         }

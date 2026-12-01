@@ -230,7 +230,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return;
             }
             if (_preparing) Prepare();
-            if (_ribbonSlot >= 0) MakeRibbon();
+            if (_ribbonWait > 0f) _ribbonWait -= Time.deltaTime;
+            else
+            {
+                if (_ribbonSlot >= 0) MakeRibbon();
+                if (_weaponTrailWanted >= 0) MakeNextWeaponTrail();
+            }
             if (_isPlaying)
             {
                 _time += Time.deltaTime * _speed;
@@ -248,7 +253,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (ShowsLabels()) UpdateNextLabel();
                 UpdateCut();
             }
-            else if (!_preparing && _ribbonSlot < 0)
+            else if (!_preparing && _ribbonSlot < 0 && _weaponTrailWanted < 0)
             {
                 enabled = false;
             }
@@ -564,7 +569,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Update runs while playing, while getting missiles and bullets ready, or while paused with labels to turn.</summary>
         private void UpdateEnabled()
         {
-            if (_awake && (_isPlaying || _preparing || _ribbonSlot >= 0 || (_isLoaded && FacesViewer()))) enabled = true;
+            if (_awake && (_isPlaying || _preparing || _ribbonSlot >= 0 || _weaponTrailWanted >= 0 || (_isLoaded && FacesViewer()))) enabled = true;
         }
 
         private void Play_Internal()
@@ -582,7 +587,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _focusPair = -1; // The view starts again where it should be.
                 _pair = -1;
             }
-            _time = Mathf.Clamp(time, _trimStart, _trimEnd);
+            time = Mathf.Clamp(time, _trimStart, _trimEnd);
+            if (Mathf.Abs(time - _time) > _LONG_SEEK) _ribbonWait = _RIBBON_WAIT;
+            _time = time;
             _tracersStale = true;
             _decoysStale = true;
             ApplyTime();
@@ -659,7 +666,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _labels[i].SetLocalPositionAndRotation(position + new Vector3(0f, Mathf.Max(labelHeight, _halfSpans[i] * labelRise), 0f), labelRotation);
             }
             if (hasLinks) PlaceLinks(labelRotation);
-            if (hasLabels && _isPlaying) UpdateNextLabel();
+            if (!hasLabels || !_isPlaying) return;
+            _labelWait -= Time.deltaTime;
+            if (_labelWait <= 0f) UpdateNextLabel();
         }
 
         /// <summary>The last frame at or before the clock, as the first frame of a pair.</summary>

@@ -5,7 +5,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <remarks>
     /// A line behind each missile and bomb, in its launcher's light colour, for as long as the aircraft's trails. Its whole
-    /// flight is one mesh, made when it's first shown and then left alone: like the aircraft's trails, the shader shows the
+    /// flight is one mesh, made one a frame when they're first shown and then left alone: like the aircraft's trails, the shader shows the
     /// part of it that's recent.
     /// </remarks>
     public partial class TV_Player
@@ -20,6 +20,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private MeshRenderer[] _weaponTrails = new MeshRenderer[0];
         private Mesh[] _weaponTrailMeshes = new Mesh[0];
         private int[] _weaponTrailTracks = new int[0]; // The track each one shows, or -1.
+        private int _weaponTrailWanted = -1; // The track whose trail is made next, or -1.
         private Material _weaponTrailMaterial;
         private int[] _weaponTrailTriangles = new int[0]; // For the most rows.
 
@@ -35,6 +36,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void HideWeaponTrails()
         {
+            _weaponTrailWanted = -1;
             int trails = _weaponTrails.Length;
             for (int i = 0; i < trails; i++)
             {
@@ -61,6 +63,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _trackTrails[track] = -1;
             _weaponTrailTracks[trail] = -1;
             _weaponTrails[trail].enabled = false;
+        }
+
+        /// <summary>Makes the one that's wanted, and finds the next.</summary>
+        private void MakeNextWeaponTrail()
+        {
+            ShowWeaponTrail(_weaponTrailWanted);
+            _weaponTrailWanted = -1;
+            for (int i = _activeCount - 1; i >= 0; i--)
+            {
+                int track = _activeTracks[i];
+                if (_trackTrails[track] >= 0) continue;
+                _weaponTrailWanted = track;
+                return;
+            }
         }
 
         private void ShowWeaponTrail(int track)

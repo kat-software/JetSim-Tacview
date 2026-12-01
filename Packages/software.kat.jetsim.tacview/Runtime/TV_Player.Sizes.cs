@@ -28,6 +28,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 bool hadTrails = _trailOpacity > 0f;
                 _trailOpacity = trailOpacity;
+                if (hadTrails != trailOpacity > 0f) ApplyTrailsShown();
                 if (hadTrails != trailOpacity > 0f && _isLoaded && _awake)
                 {
                     HideWeaponTrails();

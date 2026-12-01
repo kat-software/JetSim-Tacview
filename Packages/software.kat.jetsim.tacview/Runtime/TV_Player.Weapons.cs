@@ -35,6 +35,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         // Where the clock has got to among the tracks by launch, and the ones in the air or exploding then.
         private int[] _trackOrder = new int[0];
+        private float _longestTrack;
         private int _trackCursor;
         private float _trackTime;
         private int[] _activeTracks = new int[0];
@@ -207,6 +208,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 }
                 _trackOrder[j] = t;
             }
+            _longestTrack = 0f;
+            for (int t = 0; t < _trackCount; t++) _longestTrack = Mathf.Max(_longestTrack, _trackEnds[t] - _trackStarts[t]);
             PrepareWeaponTrails();
             _trackTime = float.PositiveInfinity; // So the first time starts from the beginning.
         }
@@ -229,10 +232,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int bursts = 0;
             float time = _time;
 
-            // Forward, only the launches since the last time join the ones in the air. Back, from the start again.
+            // Forward, only the launches since the last time join the ones in the air. Back, all the ones that may still show.
             if (time < _trackTime)
             {
-                _trackCursor = 0;
+                float from = time - _longestTrack - Mathf.Max(_WEAPON_EXPLOSION_SECONDS, ribbonSeconds);
+                int low = 0;
+                int high = _trackCount;
+                while (low < high)
+                {
+                    int middle = (low + high) / 2;
+                    if (_trackStarts[_trackOrder[middle]] < from) low = middle + 1;
+                    else high = middle;
+                }
+                _trackCursor = low;
                 _activeCount = 0;
                 HideLaterWeaponTrails(time);
             }
@@ -243,6 +255,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             int active = _activeCount;
             int kept = 0;
+            int wanted = -1;
             for (int i = 0; i < active; i++)
             {
                 int t = _activeTracks[i];
@@ -254,7 +267,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     continue;
                 }
                 _activeTracks[kept++] = t;
-                if (trails) ShowWeaponTrail(t);
+                if (trails && _trackTrails[t] < 0) wanted = t; // The newest one first.
 
                 if (time < end)
                 {
@@ -300,6 +313,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             _activeCount = kept;
+            _weaponTrailWanted = wanted;
+            if (wanted >= 0) enabled = true;
             if (missiles < _missilesShown) HidePooled(_missiles, missiles, _missilesShown);
             if (groundMissiles < _groundMissilesShown) HidePooled(_groundMissiles, groundMissiles, _groundMissilesShown);
             if (bombs < _bombsShown) HidePooled(_bombs, bombs, _bombsShown);

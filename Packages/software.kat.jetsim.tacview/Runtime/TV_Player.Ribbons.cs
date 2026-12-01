@@ -22,6 +22,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _RIBBON_CHUNK = 4; // Frame gaps of an aircraft between clock checks.
         private const int _RIBBON_TRIANGLE_CHUNK = 32;
         private const float _RIBBON_MILLISECONDS = 1f;
+        private const float _LONG_SEEK = 1f; // Seconds. Dragging the timeline further than this a frame, pieces would never get done,
+        private const float _RIBBON_WAIT = 0.15f; // so they wait until this long after it.
 
         private Transform _ribbonRoot; // Null without trails.
         private Material _ribbonMaterial;
@@ -42,6 +44,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private System.Diagnostics.Stopwatch _ribbonWatch;
         private int _ribbonSlot = -1; // Or -1 when there's none.
         private int _ribbonCursor;
+        private float _ribbonWait;
         private Vector3[] _ribbonVertices;
         private Vector3[] _ribbonNormals;
         private Vector4[] _ribbonTangents; // The way it was flown, for the shader to know how wide it is on the screen, and how far turning moved a wing tip.
@@ -124,7 +127,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Shows the pieces the trails reach into, and starts making the next one that's missing. Once per frame pair.</summary>
         private void ChooseRibbons()
         {
-            if (!_ribbonRoot || _pair < 0) return;
+            if (!_ribbonRoot || _pair < 0 || _trailOpacity <= 0f) return;
             int last = _pair / _RIBBON_SEGMENTS;
             int first = last;
             float from = _time - ribbonSeconds;
@@ -316,6 +319,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 new Vector4(2f * a, b - 3f, 3f - 2f * a, -b),
                 new Vector4(-a, 2f - b, a - 2f, b),
                 new Vector4(0f, 1f, 0f, 0f));
+        }
+
+        /// <summary>The trails were turned on or off.</summary>
+        private void ApplyTrailsShown()
+        {
+            if (!_ribbonRoot) return;
+            if (_trailOpacity > 0f)
+            {
+                if (_isLoaded && _awake) ChooseRibbons();
+                return;
+            }
+            HideRibbons();
+            if (_ribbonSlot >= 0) _ribbonPieces[_ribbonSlot] = -1; // It isn't done.
+            _ribbonSlot = -1;
         }
 
         private void HideRibbons()
