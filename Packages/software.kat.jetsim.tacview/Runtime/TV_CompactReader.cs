@@ -23,8 +23,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private const int _OLDEST_VERSION = 3;
         // 4 added bursts, 5 health and fuel, 6 the checksum, 7 the drift, texts by number and trained statistics, 8 keeps
-        // rotations and positions on frames of their own.
-        private const int _VERSION = 8;
+        // rotations and positions on frames of their own, 9 where the recorded point is in each model.
+        private const int _VERSION = 9;
         private const int _STEPS = 512; // Rotation steps per turn.
         private const float _DEGREES_PER_STEP = 360f / _STEPS;
         private const float _SPEED_UNIT = 2f;
@@ -300,6 +300,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private string[] _vehicleCallsigns = new string[0];
         private string[] _vehiclePilots = new string[0];
         private float[] _vehicleFullFuels = new float[0];
+        private Vector3[] _vehicleCentres = new Vector3[0];
 
         private int _frameCount;
         private float[] _frameTimes = new float[0];
@@ -477,6 +478,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _vehicleCallsigns = new string[n];
             _vehiclePilots = new string[n];
             _vehicleFullFuels = new float[n];
+            _vehicleCentres = new Vector3[n];
             for (int v = 0; v < n && !_failed; v++)
             {
                 _vehicleNames[v] = Text();
@@ -485,6 +487,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _vehicleCallsigns[v] = Text();
                 _vehiclePilots[v] = Text();
                 if (_version >= 5) _vehicleFullFuels[v] = UInt();
+                if (_version >= 9) _vehicleCentres[v] = new Vector3(Int() / 100f, Int() / 100f, Int() / 100f);
             }
             if (_failed) return false;
 
@@ -2239,6 +2242,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public float[] Fuels => _fuels;
         /// <summary>What each vehicle's full tank weighs in kg, or 0.</summary>
         public float[] VehicleFullFuels => _vehicleFullFuels;
+        /// <summary>Each vehicle's recorded point from its model's pivot, in metres along its own axes. Zero before version 9.</summary>
+        public Vector3[] VehicleCentres => _vehicleCentres;
         public int BulletCount => _bulletCount;
         public float[] BulletSampleTimes => _bulletSampleTimes;
         public float[] BulletSpawnTimes => _bulletSpawnTimes;

@@ -27,14 +27,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField, HideInInspector, FindObjectsOfType] private TV_RecordingPanel[] recordingPanels;
         [SerializeField, HideInInspector] private TV_CompactWriter compactWriter_Singleton; // Only in worlds that share recordings.
         [SerializeField, HideInInspector] private Transform[] vehicleTransforms;
+        [SerializeField, HideInInspector] private Transform[] vehicleCentres;
+        [SerializeField, HideInInspector] private Vector3[] vehicleCentreOffsets;
 
         [RunOnBuild(1001)] // After field automation
         private void RunOnBuild()
         {
-            vehicleTransforms = new Transform[vehicleDescriptors.Length];
             int descriptorCount = vehicleDescriptors.Length;
+            vehicleTransforms = new Transform[descriptorCount];
+            vehicleCentres = new Transform[descriptorCount];
+            vehicleCentreOffsets = new Vector3[descriptorCount];
             for (int i = 0; i < descriptorCount; i++)
+            {
                 vehicleTransforms[i] = vehicleDescriptors[i].TrackedTransform;
+                vehicleCentres[i] = vehicleDescriptors[i].Centre;
+                vehicleCentreOffsets[i] = CentreOffset(vehicleTransforms[i], vehicleCentres[i]);
+            }
         }
 
         #endregion // VRRefAssist
@@ -92,6 +100,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float[] _healths = new float[0]; // 0 to 1, like the fuel. In the compact format too.
         private float[] _fuels = new float[0];
         private float[] _vehicleFullFuels = new float[0]; // In kg.
+        private Vector3[] _vehicleCentres = new Vector3[0]; // From the tracked transform's pivot, along its axes, in metres.
 
         // What changes now and then, as changes.
         private const int _INITIAL_CHANGE_CAPACITY = 256;
@@ -241,6 +250,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _vehicleCoalitions[i] = descriptor.Coalition;
                 _vehicleCountries[i] = descriptor.Country;
                 _vehicleFullFuels[i] = descriptor.FullFuelKilograms;
+                _vehicleCentres[i] = vehicleCentreOffsets[i];
                 descriptor._SetRecordingIndex(i);
 
                 // A vehicle that's turned off at the start isn't in the recording until it turns on.
@@ -312,9 +322,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             for (int i = 0; i < _vehicleCount; i++)
             {
-                Transform tracked = vehicleTransforms[i];
-                _positions[slot] = tracked.position - originOffset;
-                _rotations[slot] = tracked.rotation;
+                _positions[slot] = vehicleCentres[i].position - originOffset;
+                _rotations[slot] = vehicleTransforms[i].rotation;
                 // Others' vehicles can have physics on too, but their position is synced and set by scripts.
                 Rigidbody body = _vehicleBodies[i];
                 _vehiclePhysics[i] = body && !body.isKinematic && Networking.IsOwner(body.gameObject);
@@ -347,7 +356,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (!_vehiclePhysics[i])
                 {
                     // Not across a respawn or a teleport, which would put it somewhere it never was.
-                    Vector3 here = tracked.position - originOffset;
+                    Vector3 here = vehicleCentres[i].position - originOffset;
                     bool jumped = (here - _positions[slot]).sqrMagnitude > _JUMP * _JUMP;
                     _positions[slot] = jumped ? here : Vector3.Lerp(_positions[slot], here, blend);
                     _rotations[slot] = jumped ? tracked.rotation : Quaternion.Slerp(_rotations[slot], tracked.rotation, blend);
@@ -452,6 +461,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _vehicleCoalitions = new string[_vehicleCount];
             _vehicleCountries = new string[_vehicleCount];
             _vehicleFullFuels = new float[_vehicleCount];
+            _vehicleCentres = new Vector3[_vehicleCount];
             _vehicleActive = new bool[_vehicleCount];
             _vehiclePhysics = new bool[_vehicleCount];
             _vehicleBodies = new Rigidbody[_vehicleCount];
@@ -472,14 +482,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int count = vehicleDescriptors.Length;
             var descriptors = new TV_VehicleRecorder[count + 1];
             var transforms = new Transform[count + 1];
+            var centres = new Transform[count + 1];
+            var offsets = new Vector3[count + 1];
             vehicleDescriptors.CopyTo(descriptors, 0);
             vehicleTransforms.CopyTo(transforms, 0);
+            vehicleCentres.CopyTo(centres, 0);
+            vehicleCentreOffsets.CopyTo(offsets, 0);
             descriptors[count] = vehicle;
             transforms[count] = vehicle.TrackedTransform;
+            centres[count] = vehicle.Centre;
+            offsets[count] = CentreOffset(transforms[count], centres[count]);
 
             // A recording in progress keeps using its first _vehicleCount slots, so the new one waits for the next recording.
             vehicleDescriptors = descriptors;
             vehicleTransforms = transforms;
+            vehicleCentres = centres;
+            vehicleCentreOffsets = offsets;
         }
 
         private void UnregisterVehicle_Internal(TV_VehicleRecorder vehicle)
@@ -495,17 +513,29 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int count = vehicleDescriptors.Length - 1;
             var descriptors = new TV_VehicleRecorder[count];
             var transforms = new Transform[count];
+            var centres = new Transform[count];
+            var offsets = new Vector3[count];
             for (int i = 0, j = 0; i <= count; i++)
             {
                 if (i == index) continue;
                 descriptors[j] = vehicleDescriptors[i];
                 transforms[j] = vehicleTransforms[i];
+                centres[j] = vehicleCentres[i];
+                offsets[j] = vehicleCentreOffsets[i];
                 j++;
             }
 
             vehicleDescriptors = descriptors;
             vehicleTransforms = transforms;
+            vehicleCentres = centres;
+            vehicleCentreOffsets = offsets;
         }
+
+        /// <summary>
+        /// On build for the ones in the scene, because SaccFlight moves a vehicle's root to its centre of mass once it starts,
+        /// and then a root that's tracked has no offset left.
+        /// </summary>
+        private Vector3 CentreOffset(Transform tracked, Transform centre) => Quaternion.Inverse(tracked.rotation) * (centre.position - tracked.position);
 
         private void AddVehicleEvent(int kind, TV_VehicleRecorder vehicle, TV_VehicleRecorder other, string text)
         {
@@ -567,9 +597,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // [JetSimTacview] <recordingId> <chunk>/<total> <tokens...>
         // Text tokens are escaped with TV_Utils.EscapeToken so they never contain spaces.
         //
-        // JSTV 8
+        // JSTV 9
         // REF <referenceLatitude> <referenceLongitude> <seaLevel> <startUtc> <gravityX> <gravityY> <gravityZ> <recordedBy> <title> <comments>
         // OBJ <vehicleCount>, then per vehicle: <name> <objectType> <color> <callsign> <pilot> <registration> <group> <coalition> <country> <fullFuelKilograms>
+        //   <centreX> <centreY> <centreZ>, which is the recorded point from the model's pivot, along the vehicle's axes
         // FRAMES <frameCount>, then per frame: <time>, then per vehicle: <x> <y> <z> <qx> <qy> <qz> <qw> <tas> <verticalG> <throttle>
         //   the last two are - where they aren't known
         // CHANGES <changeCount>, then per change of other telemetry: <frame> <vehicle> <index> <value>, which holds from that frame on
@@ -597,7 +628,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // works out each bullet's path from its sampled position and velocity, and ends a bullet at the closest hit.
 
         private const string _LOG_TAG = "[JetSimTacview] ";
-        private const int _FORMAT_VERSION = 8;
+        private const int _FORMAT_VERSION = 9;
         private const int _TOKENS_PER_CHUNK = 512; // About 5 KB per log line.
         // About one chunk per Update. Udon spends 3 to 5 us per token, so that's 1.5 to 2.5 ms a frame,
         // and a 30 minute recording of 8 aircraft exports in about 15 seconds at 90 fps.
@@ -752,6 +783,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 AddToken(TV_Utils.EscapeToken(_vehicleCoalitions[i]));
                 AddToken(TV_Utils.EscapeToken(_vehicleCountries[i]));
                 AddToken(TV_Utils.Format(_vehicleFullFuels[i], "0.###"));
+                Vector3 centre = _vehicleCentres[i];
+                AddToken(TV_Utils.Format(centre.x, "0.###"));
+                AddToken(TV_Utils.Format(centre.y, "0.###"));
+                AddToken(TV_Utils.Format(centre.z, "0.###"));
             }
 
             AddToken("FRAMES");

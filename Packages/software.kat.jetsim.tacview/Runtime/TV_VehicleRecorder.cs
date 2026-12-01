@@ -40,8 +40,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private float fullFuelKilograms;
 
         [Header("Objects")]
-        [Tooltip("What the recorder follows. Leave it empty to use the Rigidbody under this object, or this object if there's none.")]
+        [Tooltip("What the recorder follows. Leave it empty to use the Rigidbody under this object, or this object if there's none. The table model's pivot goes where its pivot is.")]
         [SerializeField] private Transform trackedTransform;
+        [Tooltip("The point that's recorded, which the aircraft turns around. It has to move with the tracked transform. Leave it empty to use the flight system's centre of mass, or the tracked transform if there's none.")]
+        [SerializeField] private Transform centre;
 
         [Tooltip("The model TV_Player shows for this vehicle type on the table, at its real size in metres. The table scales it with the map. Leave it empty to use the player's fallback model.")]
         [SerializeField] private GameObject tableModel;
@@ -65,7 +67,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public float FullFuelKilograms => fullFuelKilograms;
         public GameObject TableModel => tableModel;
 
-        /// <summary>The transform whose position and rotation get recorded.</summary>
+        /// <summary>The transform whose rotation gets recorded.</summary>
         public Transform TrackedTransform
         {
             get
@@ -75,6 +77,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return body ? body.transform : transform;
             }
         }
+
+        /// <summary>The transform whose position gets recorded.</summary>
+        public Transform Centre
+        {
+            get
+            {
+                if (centre) return centre;
+                Transform found = FindCentre();
+                return found ? found : TrackedTransform;
+            }
+        }
+
+        /// <summary>The flight system's centre of mass, or null.</summary>
+        protected virtual Transform FindCentre() => null;
 
         /// <summary>Who's flying it right now, or an empty string. Defaults to the owner.</summary>
         public virtual string PilotName

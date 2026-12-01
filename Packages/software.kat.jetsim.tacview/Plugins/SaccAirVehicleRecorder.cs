@@ -59,6 +59,8 @@ namespace KatSoftware.JetSim.Tacview.Plugins
 
         #region RECORDER
 
+        protected override Transform FindCentre() => entity.CenterOfMass;
+
         public override float GetTrueAirSpeed() => airVehicle.AirSpeed;
 
         /// <remarks>

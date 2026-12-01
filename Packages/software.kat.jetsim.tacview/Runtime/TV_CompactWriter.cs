@@ -25,7 +25,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     }
 
     /// <summary>
-    /// Writes the recorder's last recording in the compact format, version 8, for sharing, saving and exporting.
+    /// Writes the recorder's last recording in the compact format, version 9, for sharing, saving and exporting.
     /// </summary>
     /// <remarks>
     /// Follows the converter's Compact and CompactCoding classes, the reference implementation, value for value. See
@@ -54,7 +54,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region PRIVATE FIELDS
 
-        private const int _VERSION = 8;
+        private const int _VERSION = 9;
         private const float _POSITION_TOLERANCE = 2f; // Metres.
         private const float _ROTATION_TOLERANCE = 2f; // Degrees.
         private const int _MAX_GAP = 32;
@@ -438,6 +438,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float[] _srcHealths = new float[0];
         private float[] _srcFuels = new float[0];
         private float[] _srcFullFuels = new float[0];
+        private Vector3[] _srcCentres = new Vector3[0];
 
         // Health or fuel: which, its changes so far, and its last percent.
         private int _level;
@@ -599,6 +600,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _srcHealths = reader.Healths;
                 _srcFuels = reader.Fuels;
                 _srcFullFuels = reader.VehicleFullFuels;
+                _srcCentres = reader.VehicleCentres;
                 _srcEventCount = reader.EventCount;
                 _srcEventTimes = reader.EventTimes;
                 _srcEventKinds = reader.EventKinds;
@@ -649,6 +651,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _srcHealths = r.Healths;
             _srcFuels = r.Fuels;
             _srcFullFuels = r.VehicleFullFuels;
+            _srcCentres = r.VehicleCentres;
             _srcEventCount = r.EventCount;
             _srcEventTimes = r.EventTimes;
             _srcEventKinds = r.EventKinds;
@@ -787,6 +790,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Text(callsigns[v]);
                 Text(pilots[v]);
                 UInt(Mathf.RoundToInt(_srcFullFuels[v]));
+                Vector3 centre = _srcCentres[v] * 100f;
+                Int(Mathf.RoundToInt(centre.x));
+                Int(Mathf.RoundToInt(centre.y));
+                Int(Mathf.RoundToInt(centre.z));
             }
             // The coded values start on a whole byte.
             if (_bitCount > 0) Push((byte)(_bits & 0xFF));

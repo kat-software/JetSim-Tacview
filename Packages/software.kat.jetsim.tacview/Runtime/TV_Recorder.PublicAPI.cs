@@ -153,6 +153,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public float[] VehicleFullFuels => _vehicleFullFuels;
 
+        /// <summary>Each vehicle's recorded point from its model's pivot, in metres along its own axes.</summary>
+        [PublicAPI]
+        public Vector3[] VehicleCentres => _vehicleCentres;
+
         [PublicAPI]
         public string[] VehicleNames => _vehicleNames;
 
