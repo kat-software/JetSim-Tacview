@@ -55,8 +55,9 @@ public sealed class Recording
 
     public sealed record WeaponSample(float Time, int Track, Vector3 Position, Quaternion Rotation);
 
+    /// <param name="Centre">The recorded point from the model's pivot, in metres along the vehicle's axes. Zero before it was recorded.</param>
     public sealed record Vehicle(string Name, string ObjectType, string Color, string Callsign, string Pilot,
-        string Registration = "", string Group = "", string Coalition = "", string Country = "", float FullFuelKilograms = 0f);
+        string Registration = "", string Group = "", string Coalition = "", string Country = "", float FullFuelKilograms = 0f, Vector3 Centre = default);
 
     /// <summary>Unity world space, with the floating origin offset already removed by the recorder.</summary>
     /// <param name="Telemetry">By TelemetryIndex, or null when the recording has none.</param>
@@ -127,7 +128,7 @@ public sealed class Recording
 
         tokens.Expect("JSTV");
         int version = tokens.Int();
-        if (version is < 2 or > 8) throw new FormatException($"Unsupported export version {version}. This converter reads versions 2 to 8.");
+        if (version is < 2 or > 9) throw new FormatException($"Unsupported export version {version}. This converter reads versions 2 to 9.");
 
         tokens.Expect("REF");
         double latitude = tokens.Double();
@@ -147,6 +148,7 @@ public sealed class Recording
                 vehicles[i] = vehicles[i] with { Registration = tokens.Text(), Group = tokens.Text(), Coalition = tokens.Text(), Country = tokens.Text() };
             // Version 7 has fuel as a fraction, so it says what a full tank weighs.
             if (version >= 7) vehicles[i] = vehicles[i] with { FullFuelKilograms = tokens.Float() };
+            if (version >= 9) vehicles[i] = vehicles[i] with { Centre = new Vector3(tokens.Float(), tokens.Float(), tokens.Float()) };
         }
 
         tokens.Expect("FRAMES");

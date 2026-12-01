@@ -156,12 +156,14 @@ public class BurstTests(ITestOutputHelper output)
     [Theory]
     [InlineData("CompactV6.txt")]
     [InlineData("CompactV7.txt")]
-    public void Versions6And7_StillDecode(string file)
+    [InlineData("CompactV8.txt")]
+    public void Versions6To8_StillDecode(string file)
     {
         Recording[] read = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, file)).Select(f => Compact.Decode(Convert.FromBase64String(f))).ToArray();
         foreach (Recording r in read)
         {
             Assert.Equal((4, 2400, 3249f), (r.Vehicles.Length, r.Frames.Length, r.Vehicles[1].FullFuelKilograms));
+            Assert.All(r.Vehicles, v => Assert.Equal(System.Numerics.Vector3.Zero, v.Centre));
             Assert.Equal(read[0].Frames[^1].States[2], r.Frames[^1].States[2] with { Telemetry = read[0].Frames[^1].States[2].Telemetry });
         }
     }
@@ -239,6 +241,29 @@ public class BurstTests(ITestOutputHelper output)
         // A decoded recording isn't looked at that rarely again: cut 2.5 s before its next look, the fuel still changes there.
         Recording late = Compact.Decode(Compact.Encode(decoded, 7.5f, 15f, coder));
         for (int f = 0; f < late.Frames.Length; f++) Assert.Equal(decoded.Frames[30 + f].States[0].Telemetry![fuel], late.Frames[f].States[0].Telemetry![fuel]);
+    }
+
+    [Theory]
+    [InlineData(Compact.Coder.Range)]
+    [InlineData(Compact.Coder.Huffman)]
+    public void Centres_SurviveCompact(Compact.Coder coder)
+    {
+        Recording recording = Shooting();
+        recording.Vehicles[0] = recording.Vehicles[0] with { Centre = new(0f, 1.5f, -0.88f) };
+        recording.Vehicles[1] = recording.Vehicles[1] with { Centre = new(-12.346f, 0f, 250.004f) };
+        Recording decoded = Compact.Decode(Compact.Encode(recording, coder: coder));
+        Assert.Equal(new System.Numerics.Vector3(0f, 1.5f, -0.88f), decoded.Vehicles[0].Centre);
+        Assert.Equal(new System.Numerics.Vector3(-12.35f, 0f, 250f), decoded.Vehicles[1].Centre);
+        Assert.Equal(recording.Vehicles[0].Centre, Compact.Decode(Compact.Encode(decoded, 10f, 12f, coder)).Vehicles[0].Centre);
+    }
+
+    [Fact]
+    public void Version9_HasCentres()
+    {
+        Recording recording = Recording.Parse(_VERSION6.Replace("JSTV 6", "JSTV 9").Replace("Allies no ", "Allies no 3000 0 1.5 -0.88 ").Replace("10 2800", "10 0.75")
+            .Replace("0.5 990.5", "0.5").Replace("3.5 - -", "3.5 -"));
+        Assert.Equal((3000f, new System.Numerics.Vector3(0f, 1.5f, -0.88f)), (recording.Vehicles[0].FullFuelKilograms, recording.Vehicles[0].Centre));
+        Assert.Equal(0.5f, recording.Frames[0].States[0].Telemetry![Recording.TelemetryIndex.Throttle]);
     }
 
     [Fact]

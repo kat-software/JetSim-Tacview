@@ -5,17 +5,18 @@ using static KatSoftware.JetSim.Tacview.Converter.CompactCoding;
 namespace KatSoftware.JetSim.Tacview.Converter;
 
 /// <summary>
-/// The compact format, version 8: what the world shares, saves and exports. A plain header, then every value predicted
+/// The compact format, version 9: what the world shares, saves and exports. A plain header, then every value predicted
 /// from the ones before it and coded with a range coder or Huffman-coded bit lengths. See Docs/Compression.md for why, and
-/// Docs/Playback.md for the layout. Versions 3 to 7 are read here too, and versions 1 and 2
+/// Docs/Playback.md for the layout. Versions 3 to 8 are read here too, and versions 1 and 2
 /// by CompactV2.
 /// </summary>
 /// <remarks>The reference implementation. TV_CompactWriter and TV_CompactReader follow it in Udon, value for value.</remarks>
 public static class Compact
 {
     // 4 added bursts and said how bullets are stored; 5 health and fuel; 6 a checksum; 7 the drift, texts by number and
-    // trained statistics; 8 keeps rotations and positions on frames of their own.
-    public const int Version = 8;
+    // trained statistics; 8 keeps rotations and positions on frames of their own; 9 has where
+    // the recorded point is in each model.
+    public const int Version = 9;
     public const float PositionTolerance = 2f; // Metres.
     public const float RotationTolerance = 2f; // Degrees.
     public const int MaxGap = 32; // Frames between kept frames, at most, unless the vehicle sits still.
@@ -117,6 +118,9 @@ public static class Compact
             Text(vehicle.Callsign);
             Text(Trimming.PilotAt(recording, v, shift));
             header.UInt((int)MathF.Round(vehicle.FullFuelKilograms));
+            header.Int((int)MathF.Round(vehicle.Centre.X * 100));
+            header.Int((int)MathF.Round(vehicle.Centre.Y * 100));
+            header.Int((int)MathF.Round(vehicle.Centre.Z * 100));
         }
 
         var w = new ValueWriter();
@@ -749,6 +753,7 @@ public static class Compact
         {
             vehicles[v] = new Recording.Vehicle(HeaderText(r, texts), HeaderText(r, texts), HeaderText(r, texts), HeaderText(r, texts), HeaderText(r, texts));
             if (version >= 5) vehicles[v] = vehicles[v] with { FullFuelKilograms = r.UInt() };
+            if (version >= 9) vehicles[v] = vehicles[v] with { Centre = new Vector3(r.Int() / 100f, r.Int() / 100f, r.Int() / 100f) };
         }
 
         int payload = (r.BitPosition + 7) / 8;

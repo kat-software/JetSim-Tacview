@@ -25,6 +25,7 @@
     <None Include="CompactV5.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="CompactV6.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="CompactV7.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="CompactV8.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
