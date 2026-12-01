@@ -119,7 +119,7 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 The rest has nothing to do with the declutter level:
 
 * **Text Size:** the labels', 50% to 400% of the prefab's, 200% at first.
-* **Trail Opacity:** next to the aircraft, from where trails fade with age. Off, or 10% to 100%, 20% at first.
+* **Trail Opacity:** next to the aircraft, from where trails fade with age. Off, or 10% to 100%, 20% at first. Missiles and bombs have a thin line behind them, as in Tacview, which is always as strong. Off turns it off too.
 * **Scale:** how much bigger than real the aircraft and weapons are, 50% to 1,000%, 200% at first, with their explosions, trails and lines. It's on top of the player's **Model Scale**.
 * **Enlarge When Zoomed Out:** keeps them at least 1:600, so a 15 m jet is at least 25 mm on the table. Zoomed in past that, they're at the scale above. Off at first.
 * **White Outline:** around each aircraft, as Tacview's selected objects, and around missiles and bombs, where it's always as thick, so they show however small they are.
