@@ -89,7 +89,7 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 
 ### Preferences
 
-**Preferences** opens a list of what the labels and lines show, and how big things are. Each player has their own, saved in their player data and the same on every table in the world. **Declutter Level** sets what the labels and lines show, and changing any of that makes it Custom:
+**Preferences** opens a list of what the labels and lines show, and how big things are. **Close**, or a click on the UI around it, closes it. Each player has their own, saved in their player data and the same on every table in the world. **Declutter Level** sets what the labels and lines show, and changing any of that makes it Custom:
 
 * **No Labels:** no labels and no lines.
 * **Names Only:** the pilot's name, and no lines.

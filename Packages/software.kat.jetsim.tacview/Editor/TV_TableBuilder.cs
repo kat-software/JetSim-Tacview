@@ -285,8 +285,10 @@ namespace KatSoftware.JetSim.Tacview.Editor
         public static void BuildPreferences(Transform parent, TV_Preferences preferences, float width, float height)
         {
             UdonBehaviour udon = Udon(preferences);
-            Image shade = MakeImage(parent, "Preferences Window", 0f, 0f, width, height, new Color(0f, 0f, 0f, 0.7f)); // Blocks clicks behind it.
-            Image panel = MakeImage(shade.transform, "Preferences Panel", (width - 760f) / 2f, 20f, 760f, height - 40f, new Color(0.14f, 0.15f, 0.17f, 1f));
+            GameObject window = Make("Preferences Window", parent, typeof(RectTransform));
+            Place((RectTransform)window.transform, 0f, 0f, width, height);
+            MakeOutside(window.transform, width, height, udon, "_Close");
+            Image panel = MakeImage(window.transform, "Preferences Panel", (width - 760f) / 2f, 20f, 760f, height - 40f, new Color(0.14f, 0.15f, 0.17f, 1f));
             MakeText(panel.transform, "Title", "Preferences", 30f, 14f, 500f, 44f, 30f);
             MakeButton(panel.transform, "Close", 600f, 14f, 130f, 44f, udon, "_Close");
             RectTransform list = MakeList(panel.transform, "Preferences List", 20f, 72f, 720f, height - 132f);
@@ -349,7 +351,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             CheckRow(list, "Outline", "White Outline", 0f, udon, "_ToggleOutline", displayChecks);
             TextMeshProUGUI thickness = StepRow(list, "Outline Thickness", udon, "_OutlineThinner", "_OutlineThicker");
 
-            Set(preferences, ("window", shade.gameObject), ("levelText", level), ("speedText", speed), ("energyText", energy), ("fuelText", fuel), ("textSizeText", textSize),
+            Set(preferences, ("window", window), ("levelText", level), ("speedText", speed), ("energyText", energy), ("fuelText", fuel), ("textSizeText", textSize),
                 ("scaleText", scale), ("enlargeCheck", displayChecks[0]), ("outlineCheck", displayChecks[1]), ("thicknessText", thickness), ("opacityText", opacity));
             SetArray(preferences, "levelOptions", levels);
             SetArray(preferences, "speedOptions", speeds);
@@ -361,7 +363,17 @@ namespace KatSoftware.JetSim.Tacview.Editor
             foreach (GameObject option in speeds) option.SetActive(false);
             foreach (GameObject option in energies) option.SetActive(false);
             foreach (GameObject option in fuels) option.SetActive(false);
-            shade.gameObject.SetActive(false);
+            window.SetActive(false);
+        }
+
+        /// <summary>The shade around a window's panel, which blocks clicks behind it and closes the window.</summary>
+        /// <remarks>Beside the panel rather than over it, since a click nothing in the panel takes goes to its parents.</remarks>
+        private static void MakeOutside(Transform window, float width, float height, UdonBehaviour target, string eventName)
+        {
+            Image shade = MakeImage(window, "Outside", 0f, 0f, width, height, new Color(0f, 0f, 0f, 0.7f));
+            var button = shade.gameObject.AddComponent<Button>();
+            button.transition = Selectable.Transition.None;
+            UnityEventTools.AddStringPersistentListener(button.onClick, target.SendCustomEvent, eventName);
         }
 
         private static GameObject Row(RectTransform list, string name, Color color, UdonBehaviour target, string eventName)

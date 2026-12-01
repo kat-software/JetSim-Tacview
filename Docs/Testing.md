@@ -34,7 +34,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 
 ## Preferences
 
-- Open **Preferences** with a VR laser and a mouse, scroll it, and pick each **Declutter Level**. The labels and lines change straight away, only for whoever picked it. Changing one setting makes the level Custom.
+- Open **Preferences** with a VR laser and a mouse. A click on the UI around the window closes it; one on the window, or dragging its list and letting go outside it, doesn't. Scroll it, and pick each **Declutter Level**. The labels and lines change straight away, only for whoever picked it. Changing one setting makes the level Custom.
 - **Text Size**, **Scale**, **Enlarge When Zoomed Out**, **Outline Thickness** and **Trail Opacity** change straight away, only for whoever set them, paused and playing, and leave the declutter level alone. Enlarged, zoom in slowly: aircraft keep their size, then grow with the map.
 - Rejoin: they're as they were, on every table in the world, and your saved recordings are still there.
 - In VR, in both eyes, from across the room: lines and trails stay whole and steady as you move your head, and get fainter with distance rather than broken. A trail seen edge on fades away.
