@@ -373,7 +373,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     GameObject model = Instantiate(bomb ? bombModel : missileModel);
                     model.name = bomb ? "Replay Bomb " + i : "Replay Missile " + i;
                     model.transform.SetParent(_mapRoot, false);
-                    model.transform.localScale = (bomb ? bombModel : missileModel).transform.localScale * (_inverseScale * _objectScale);
+                    model.transform.localScale = (bomb ? bombModel : missileModel).transform.localScale * WeaponScale();
                     model.SetActive(false);
                     grown[i] = model.transform;
                 }

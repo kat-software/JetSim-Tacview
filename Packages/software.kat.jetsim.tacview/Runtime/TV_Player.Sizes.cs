@@ -8,7 +8,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     {
         #region SIZES
 
-        private const float _LEAST_SCALE = 1f / 600f; // Of real size, that enlarged objects keep. A 15 m jet is 25 mm on the table.
+        private const float _LEAST_SCALE = 1f / 600f; // Of real size, that enlarged objects and all weapons keep. A 15 m jet is 25 mm on the table.
         private const float _LABEL_RISE = 0.35f; // Of half the span, that a label is above its aircraft at least.
         private const float _OUTLINE_MOST = 0.12f; // Of half the length, at the usual thickness. See TV_Outline.cginc.
         private const float _USUAL_OUTLINE = 1.5f; // Pixels.
@@ -62,6 +62,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_enlarges) scale = Mathf.Max(scale, _LEAST_SCALE / _inverseScale);
             _objectScale = scale * _preferredScale;
         }
+
+        /// <summary>Weapons always keep the least size, enlarged or not. They're too thin to see otherwise, and have no outline.</summary>
+        private float WeaponScale() => Mathf.Max(_inverseScale * _objectScale, _LEAST_SCALE * _preferredScale);
 
         private void ScaleLabel(Transform label) => label.localScale = labelPrefab.transform.localScale * _labelScale;
 
