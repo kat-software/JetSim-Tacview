@@ -103,8 +103,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             GameObject ribbon = MakeRibbon(templates.transform);
             GameObject lines = MakeLines(templates.transform);
             GameObject outline = MakeOutline(templates.transform);
-            ParticleSystem flares = MakeDecoys("Flares", templates.transform, 0.006f, new Color(1f, 0.7f, 0.25f, 1f));
-            ParticleSystem chaff = MakeDecoys("Chaff", templates.transform, 0.004f, new Color(0.85f, 0.9f, 1f, 0.8f));
+            ParticleSystem flares = MakeDecoys("Flares", templates.transform, 0.014f, new Color(1f, 0.7f, 0.25f, 1f));
+            ParticleSystem chaff = MakeDecoys("Chaff", templates.transform, 0.01f, new Color(0.85f, 0.9f, 1f, 0.8f));
             ParticleSystem tracers = Tracers(templates.transform);
             GameObject feed = Make("Kill Feed", root.transform);
             feed.transform.localPosition = new Vector3(0f, 1.35f, 0.85f);
@@ -955,11 +955,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             shape.enabled = false;
             ParticleSystem.LimitVelocityOverLifetimeModule air = system.limitVelocityOverLifetime;
             air.enabled = true;
-            air.limit = 1e6f;
-            air.dampen = 0f;
-            air.drag = 1.5f;
-            air.multiplyDragByParticleSize = false;
-            air.multiplyDragByParticleVelocity = false;
+            air.limit = 0f;
+            air.dampen = 0.0488f; // The player sets it.
             ParticleSystem.ColorOverLifetimeModule fade = system.colorOverLifetime;
             fade.enabled = true;
             var gradient = new Gradient();
