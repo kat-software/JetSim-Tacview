@@ -175,7 +175,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             UdonBehaviour playback = Udon(controls);
 
             TextMeshProUGUI time = MakeText(c, "Time", "0:00 / 0:00", 20f, 20f, 220f, 40f, 30f);
-            TextMeshProUGUI speed = MakeText(c, "Speed", "1×", 250f, 20f, 100f, 40f, 30f);
+            TextMeshProUGUI speed = MakeText(c, "Speed", "100%", 250f, 20f, 100f, 40f, 30f);
             GameObject lockedText = MakeText(c, "Locked Indicator", "Locked", 370f, 20f, 140f, 40f, 26f).gameObject;
             GameObject unlockedText = MakeText(c, "Unlocked Indicator", "Unlocked", 370f, 20f, 140f, 40f, 26f).gameObject;
             GameObject previewText = MakeText(c, "Preview Indicator", "Preview: only you see this", 510f, 20f, 250f, 40f, 22f).gameObject;
@@ -224,7 +224,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
 
             MakeText(c, "Zoom Label", "Zoom", 20f, 480f, 90f, 40f, 26f);
             Slider zoom = MakeSlider(c, "Zoom", 110f, 485f, 370f, 30f, playback, "_OnZoomChanged", true);
-            TextMeshProUGUI zoomText = MakeText(c, "Zoom Text", "1×", 495f, 480f, 80f, 40f, 26f);
+            TextMeshProUGUI zoomText = MakeText(c, "Zoom Text", "100%", 495f, 480f, 80f, 40f, 20f);
             Button followHeight = MakeButton(c, "Follow Height", 570f, 476f, 190f, 48f, playback, "_ToggleFollowHeight");
 
             Set(controls, ("timeline", timeline), ("timeText", time), ("speedText", speed), ("zoomSlider", zoom), ("zoomText", zoomText), ("followHeightText", followHeight.GetComponentInChildren<TextMeshProUGUI>()), ("lockedIndicator", lockedText), ("unlockedIndicator", unlockedText),
@@ -320,17 +320,22 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 CheckRow(list, "PE", "Potential Energy (PE)", 40f, udon, "_TogglePotentialEnergy", checks),
                 CheckRow(list, "SE", "Specific Energy (SE)", 40f, udon, "_ToggleSpecificEnergy", checks),
             };
-            var fuelCheck = new List<GameObject>();
-            CheckRow(list, "Fuel", "Fuel (lb, or percent)", 0f, udon, "_ToggleFuel", fuelCheck);
-            var healthCheck = new List<GameObject>();
-            CheckRow(list, "HP", "Health (HP, percent)", 0f, udon, "_ToggleHealth", healthCheck);
-            CheckRow(list, "DTB", "Distance to Bandit (DTB, nm)", 0f, udon, "_ToggleBanditDistance", checks);
+            TextMeshProUGUI fuel = MenuRow(list, "Fuel", "Fuel", udon, "_FuelMenu");
+            var laterChecks = new List<GameObject>(); // Their bits are the last: fuel in percent, HP, fuel in pounds.
+            var poundsCheck = new List<GameObject>();
+            var fuels = new List<GameObject>
+            {
+                CheckRow(list, "Fuel Percent", "Percent", 40f, udon, "_ToggleFuelPercent", laterChecks),
+                CheckRow(list, "Fuel Pounds", "Pounds (lb)", 40f, udon, "_ToggleFuelPounds", poundsCheck),
+            };
+            CheckRow(list, "HP", "Health (HP, percent)", 0f, udon, "_ToggleHealth", laterChecks);
+            CheckRow(list, "DTB", "Distance to Bandit (nm)", 0f, udon, "_ToggleBanditDistance", checks);
             HeadingRow(list, "Lines");
             CheckRow(list, "Lift Line", "Lift Vector Line", 0f, udon, "_ToggleLiftLine", checks);
             CheckRow(list, "3-9 Line", "3-9 Line", 0f, udon, "_ToggleWingLine", checks);
             CheckRow(list, "Waterline", "Waterline", 0f, udon, "_ToggleWaterline", checks);
-            checks.Add(fuelCheck[0]); // Their bits are the last.
-            checks.Add(healthCheck[0]);
+            checks.AddRange(laterChecks);
+            checks.AddRange(poundsCheck);
             TextMeshProUGUI opacity = StepRow(list, "Trail Opacity", udon, "_TrailsFainter", "_TrailsStronger"); // Nothing to do with the declutter level either.
 
             // Not labels', and nothing to do with the declutter level.
@@ -341,16 +346,18 @@ namespace KatSoftware.JetSim.Tacview.Editor
             CheckRow(list, "Outline", "White Outline", 0f, udon, "_ToggleOutline", displayChecks);
             TextMeshProUGUI thickness = StepRow(list, "Outline Thickness", udon, "_OutlineThinner", "_OutlineThicker");
 
-            Set(preferences, ("window", shade.gameObject), ("levelText", level), ("speedText", speed), ("energyText", energy), ("textSizeText", textSize),
+            Set(preferences, ("window", shade.gameObject), ("levelText", level), ("speedText", speed), ("energyText", energy), ("fuelText", fuel), ("textSizeText", textSize),
                 ("scaleText", scale), ("enlargeCheck", displayChecks[0]), ("outlineCheck", displayChecks[1]), ("thicknessText", thickness), ("opacityText", opacity));
             SetArray(preferences, "levelOptions", levels);
             SetArray(preferences, "speedOptions", speeds);
             SetArray(preferences, "energyOptions", energies);
+            SetArray(preferences, "fuelOptions", fuels);
             SetArray(preferences, "checks", checks);
             SetArray(preferences, "levelChecks", levelChecks);
             foreach (GameObject option in levels) option.SetActive(false);
             foreach (GameObject option in speeds) option.SetActive(false);
             foreach (GameObject option in energies) option.SetActive(false);
+            foreach (GameObject option in fuels) option.SetActive(false);
             shade.gameObject.SetActive(false);
         }
 
