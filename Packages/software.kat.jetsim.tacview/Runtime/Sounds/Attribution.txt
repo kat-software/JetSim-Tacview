@@ -1,0 +1,7 @@
+TV_UI_Hover.wav: rollover2 from UI Audio by Kenney, https://kenney.nl. CC0.
+TV_UI_Click.wav, TV_UI_Back.wav, TV_UI_Open.wav, TV_UI_On.wav, TV_UI_Off.wav: press, cancel, forward, check and uncheck from UI SFX 0.4.0's mechanical pack, https://uisfx.com. CC0.
+TV_UI_Step.wav: snap from UI SFX 0.4.0's studio pack, https://uisfx.com. CC0.
+
+CC0 is at https://creativecommons.org/publicdomain/zero/1.0/.
+
+Changes: made mono, with silence before and after them cut off, and brought to the same peak.
