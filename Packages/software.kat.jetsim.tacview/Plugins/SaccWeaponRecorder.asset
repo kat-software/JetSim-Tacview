@@ -170,8 +170,9 @@ MonoBehaviour:
       Data: 12|UnityEngine.TooltipAttribute, UnityEngine.CoreModule
     - Name: tooltip
       Entry: 1
-      Data: Guided weapons are sampled as they fly. Bombs fall with gravity and drag,
-        so only where they start and end is recorded.
+      Data: Guided weapons are sampled as they fly, ground attack missiles too, which
+        have their own model on the table. Bombs fall with gravity and drag, so only
+        where they start and end is recorded.
     - Name: 
       Entry: 8
       Data: 
