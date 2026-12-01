@@ -37,6 +37,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
         private const string _UI_MATERIAL = "Packages/com.vrchat.worlds/Editor/VRCSDK/SDK3/VRCSuperSampledUIMaterial.mat";
         private const int _UI_LAYER = 17; // As the Tacview prefab's menu, so players' hands reach it.
         private const float _UI_SCALE = 0.001f; // A millimetre a pixel.
+        private const int _EFFECT_QUEUE = 2998; // As the labels' panels: over the trails and lines, and before any UI, which covers what's behind it.
+        private const int _TEXT_QUEUE = 2999;
         private const int _ZONE_LAYER = 2; // Ignore Raycast, so it isn't in the way of hands and lasers.
         private const float _ZONE_SIZE = 10f;
 
@@ -90,7 +92,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             modelMaterial.enableInstancing = true;
             Material explosionMaterial = MakeMaterial("TV_Explosion", "KatSoftware/JetSim/Tacview/Fade", new Color(1f, 0.55f, 0.1f, 1f));
             explosionMaterial.enableInstancing = true;
-            explosionMaterial.renderQueue = 3000; // Over the trails and lines.
+            explosionMaterial.renderQueue = _EFFECT_QUEUE; // Over the trails and lines.
             explosionMaterial.SetFloat("_ZWrite", 0f); // It would hide what's in it.
             GameObject fallback = Template(Primitive("Fallback Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(12f, 2f, 15f));
             GameObject missile = Template(Primitive("Missile Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.5f, 0.5f, 3.7f));
@@ -108,6 +110,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             feed.transform.localPosition = new Vector3(0f, 1.35f, 0.85f);
             var feedText = feed.AddComponent<TextMeshPro>();
             feedText.fontSize = 0.6f;
+            feedText.fontSharedMaterial = TextMaterial(feedText);
             feedText.alignment = TextAlignmentOptions.Bottom;
             feedText.rectTransform.sizeDelta = new Vector2(1.6f, 0.4f);
             Set(player, ("table", table), ("fallbackModel", fallback), ("labelPrefab", label), ("labelHeight", 0.015f), ("explosionPrefab", explosion),
@@ -551,7 +554,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.verticalScrollbar = bars;
             scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
-            scroll.scrollSensitivity = 20f;
+            scroll.scrollSensitivity = 0f;
             return contentRect;
         }
 
@@ -748,7 +751,10 @@ namespace KatSoftware.JetSim.Tacview.Editor
             return image.gameObject;
         }
 
-        /// <summary>Takes graphics off Unity's UI shader, which the SDK's Build Panel warns about.</summary>
+        /// <summary>
+        /// Takes graphics off Unity's UI shader, which the SDK's Build Panel warns about, and keeps the UI from reacting to
+        /// walking around, which VRWorldToolkit's World Debugger warns about.
+        /// </summary>
         /// <remarks>Text in the world is drawn with its font's material whatever this is, but the warning is about it too.</remarks>
         private static void AvoidAlerts(GameObject root)
         {
@@ -758,6 +764,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 if (graphic is TextMeshProUGUI) continue;
                 graphic.material = graphic is TextMeshPro text ? text.fontSharedMaterial : superSampled;
             }
+            foreach (Selectable selectable in root.GetComponentsInChildren<Selectable>(true))
+                selectable.navigation = new Navigation { mode = Navigation.Mode.None };
         }
 
         /// <summary>Places a rect by its top-left corner, in pixels from the parent's top-left.</summary>
@@ -834,8 +842,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
         /// <summary>Ten times as long as they're wide, like SaccFlight's tracers.</summary>
         public static void Stretched(ParticleSystemRenderer renderer)
         {
-            renderer.sharedMaterial = MakeMaterial("TV_Tracer", "Sprites/Default", Color.white);
+            Material material = MakeMaterial("TV_Tracer", "Sprites/Default", Color.white);
+            material.renderQueue = _EFFECT_QUEUE;
+            renderer.sharedMaterial = material;
             renderer.renderMode = ParticleSystemRenderMode.Stretch;
+            renderer.allowRoll = false;
             renderer.lengthScale = 10f;
             renderer.velocityScale = 0f;
             renderer.cameraVelocityScale = 0f;
@@ -860,7 +871,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             text.overflowMode = TextOverflowModes.Overflow;
             text.rectTransform.sizeDelta = new Vector2(width, height);
             text.transform.localPosition = new Vector3(0f, height / 2f, 0f);
-            textObject.GetComponent<MeshRenderer>().sortingOrder = 1; // After every panel.
+            text.fontSharedMaterial = TextMaterial(text);
             label.SetActive(false);
             return label;
         }
@@ -943,12 +954,24 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.6f), new GradientAlphaKey(0f, 1f) });
             fade.color = gradient;
             Material material = MakeMaterial("TV_Decoy", "Sprites/Default", Color.white);
+            material.renderQueue = _EFFECT_QUEUE;
             if (!material.mainTexture) material.mainTexture = AssetDatabase.GetBuiltinExtraResource<Texture2D>("Default-Particle.psd");
             var renderer = go.GetComponent<ParticleSystemRenderer>();
             renderer.sharedMaterial = material;
-            renderer.allowRoll = false; // The SDK's Build Panel warns about it, since it looks odd in VR.
+            renderer.allowRoll = false; // It looks odd in VR.
             go.SetActive(false);
             return system;
+        }
+
+        /// <summary>The font's material, drawn after the labels' panels and before any UI. A sorting order would put it over the UI.</summary>
+        private static Material TextMaterial(TMP_Text text)
+        {
+            const string path = _FOLDER + "Materials/TV_Text.mat";
+            var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing) return existing;
+            var material = new Material(text.fontSharedMaterial) { renderQueue = _TEXT_QUEUE };
+            AssetDatabase.CreateAsset(material, path);
+            return material;
         }
 
         /// <summary>A material asset next to the prefab, made once and kept, so a world creator's edits to it stay.</summary>
