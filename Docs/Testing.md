@@ -40,13 +40,19 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - **Reset to the World's Defaults** asks first, then puts every setting back, also after rejoining. A fresh player starts with the world's defaults.
 - **Credits** opens over the preferences and scrolls, **Back** goes back to them, and a click beside the window closes both.
 - Sort the recordings by date, name, size, author, duration and last saved, both ways round. The selected one stays selected, Load, Delete and Copy to Mine act on it, and the sorting is the same after rejoining. By last saved, one saved over or copied goes first. A click beside the menu closes it.
+- **View Radius** changes how far the replay reaches and how close you have to be. Terrain, aircraft, labels and trails fade out at its edge, against the ground and against the sky.
+- Label opacity off leaves only text, also in the outline's color. The health and fuel bars are behind their lines at every text size, and their colors change as they go down.
+- Trails of a jet that rolls hard are smooth, and labels' outlines don't flicker from a few metres away.
+- Loading a recording and selecting one to see its pilots each show a progress bar.
+- A button that's pointed at is clearly brighter, and the runway panel's text stays on one line while it saves.
+- The kill messages have both players' names in their sides' colors. Missiles, bombs and shooting have marks on the timeline.
 - Disabled buttons' text and icons are dim, and bright again when they're enabled: lock and unlock, select and deselect a recording, start and stop recording.
 - **Icons** changes every icon to another pack, on the runway panel a second later. They're crisp from close and from across the table, also in VR. Play, Show and Lock show what a click does.
 - A step up sounds higher than a step down, and higher values higher.
 - **UI Sounds** and **Haptics Strength** go from Off to 200%, straight away.
 - Rejoin: they're as they were, on every table in the world, and your saved recordings are still there.
 - In VR, in both eyes, from across the room: lines and trails stay whole and steady as you move your head, and get fainter with distance rather than broken. A trail seen edge on fades away.
-- In VR, in both eyes: the lift vector is solid red, the waterline dashed, and the lines stay on the aircraft while zooming and end at the table's edges.
+- In VR, in both eyes: the lift vector is solid red, the waterline dashed, and the lines stay on the aircraft while zooming and fade out at the edge of the view.
 - The white outline in VR, in both eyes, moving your head and zooming: it doesn't shimmer, and it's the same width on every side. Turn it off and on in the preferences. A plane that's destroyed fades without turning white. A near plane keeps its line in front of a far one, and labels behind a plane are hidden by it. Lines and trails show over planes behind them, and a plane, also a taxiing one, isn't covered by its own trail.
 - Judge the defaults: 200% text, 200% scale, not enlarged, a 2 px outline, 20% trails, callsign and type, fuel in percent, and the distance lines.
 - **Fuel** on the label matches the cockpit gauge, in percent, in pounds with **Full Fuel Kilograms** set, or both. In a shared and a saved recording it changes in steps of about 10 seconds.
@@ -66,7 +72,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - An AGM has its own model on the table.
 - Missiles and bombs have a thin line behind them, in their launcher's light colour, that stays a while after they hit. Turning **Trail Opacity** off hides it.
 - Missiles and bombs are at the same scale as the aircraft, with a white outline that shows them at every zoom. The outline setting turns theirs off too. Flares and chaff show at every zoom.
-- A second realtime light doesn't change the models, the terrain or the table top.
+- A second realtime light doesn't change the models or the terrain.
 - Press **Bake Terrain**. At 96 × 96 the ground looks fine zoomed out and in.
 - Change a table model and build. Its outline follows the new shape.
 - On Quest, everything on the table shows in both eyes, the controls work, and a recording shared from PC loads and stays in step. Write down the frame rate at the table during a replay, in VR on PC too.
@@ -95,7 +101,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 
 ## Zoom
 
-- Drag **Zoom** in the preview and in a shared replay, paused and playing. The view follows the fight smoothly, tracers and missiles stay with the aircraft, nothing shows past the table's edge, and the other client's table doesn't zoom. The terrain moves and grows with the aircraft, and is cut off at the table's edges. Labels, trails and the trim handles look right in VR, in both eyes. Drag it with a VR laser too.
+- Drag **Zoom** in the preview and in a shared replay, paused and playing. The view follows the fight smoothly, tracers and missiles stay with the aircraft, nothing shows past the View Radius, and the other client's table doesn't zoom. The terrain moves and grows with the aircraft, and is cut off at the table's edges. Labels, trails and the trim handles look right in VR, in both eyes. Drag it with a VR laser too.
 
 ## Walking away
 

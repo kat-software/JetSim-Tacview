@@ -82,7 +82,7 @@ Drop the `Tacview Table` prefab into the world, next to the `Tacview` prefab. It
 * **The zoom:** the **Zoom** slider goes from the whole map, 100%, to 10,000%, only for whoever moves it. The map, the aircraft and everything else get bigger together, and the view follows the middle of the moving aircraft sideways. **Follow Height** keeps the lowest aircraft just over the table too, so the ground sinks under it.
 * **Models:** give each vehicle recorder a **Table Model** at its real size in metres; the table scales it with the map. The missile, AGM and bomb models are from SaccFlightAndVehicles (MIT). Its pivot goes where the tracked transform's is. Vehicles without one use the fallback model under **Player/Templates**, where the label, line, outline, trail, explosion, tracer, flare, missile and bomb templates are too. At 1× a 15 m aircraft is 1.2 mm on the table, so **Model Scale** on the player can make them bigger than real. The main directional light, vertex lights and light probes light the models and terrain; other realtime lights don't. Models, trails and label borders have the vehicle recorder's colour. Building makes a mesh for each model's outline, in `Assets/KatSoftware/JetSim/Tacview/Outlines`; it's drawn along the model's edges. Models' materials are drawn at a render queue of 2995 at least, so opaque ones don't receive shadows on the table.
 * **Preferences:** a window with what each player's own labels and lines show. See below.
-* **The zone:** the table only does anything for players inside its **Zone** trigger, so resize it to where people watch from. Outside it, the UI and replay are off, and a shared recording isn't decoded until they come.
+* **The zone:** the table only does anything for players inside its **Zone** trigger, a sphere as big as the **View Radius** in each player's preferences, 2 m at first. Outside it, the UI and replay are off, and a shared recording isn't decoded until they come. A trigger of any other shape stays the size you make it.
 * **The lock:** add display names to the controls' **Allow List** to let them use the controls while they're locked, besides the instance owner. The master can too, while the instance owner isn't there.
 
 The UI is a plain starting point; restyle or replace it, keeping the buttons' events. **KatSoftware/JetSim/Tacview/Rebuild Table Prefab** rebuilds the prefab from code.
@@ -122,6 +122,11 @@ The rest has nothing to do with the declutter level:
 * **Scale:** how much bigger than real the aircraft and weapons are, 50% to 1,000%, 200% at first, with their explosions, trails and lines. It's on top of the player's **Model Scale**.
 * **Enlarge When Zoomed Out:** keeps them at least 1:600, so a 15 m jet is at least 25 mm on the table. Zoomed in past that, they're at the scale above. Off at first.
 * **White Outline:** around each aircraft, as Tacview's selected objects, and around missiles and bombs, where it's always as thick, so they show however small they are.
+* **Label Opacity** and **Label Text Opacity:** how see-through labels' backgrounds and outlines are, from off to 100%, and their text, from 1 to 100%. **Text in the Outline's Color** gives the text its side's color.
+* **Health as a Bar** and **Fuel as a Bar:** a colored bar with white text in it, instead of the line in the label.
+* **Altitude (ALT):** above sea level, in feet. Off at first.
+* **Line Thickness:** the lift vector's, 3-9 line's and waterline's, from 25 to 800%.
+* **View Radius:** how far from its middle the table shows things, from 1.5 to 10 m, in a cylinder that fades out at its edge. Tracers, flares and missiles stop at it without fading. A map that's bigger than that only shows whole with a bigger radius.
 * **Outline Thickness:** in pixels of a picture 1,440 pixels high, 0.5 to 8, 2 at first. A thicker one shows on smaller aircraft too.
 * **Icons:** which pack the buttons' icons are from: Lucide, Tabler, Phosphor, Material or Font Awesome.
 * **UI Sounds:** how loud the buttons' sounds are, from off to 200%.
