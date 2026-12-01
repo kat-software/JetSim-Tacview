@@ -12,7 +12,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
 
     SubShader
     {
-        Tags { "Queue" = "Transparent-6" "IgnoreProjector" = "True" "RenderType" = "Transparent" "DisableBatching" = "True" }
+        Tags { "Queue" = "Transparent-7" "IgnoreProjector" = "True" "RenderType" = "Transparent" "DisableBatching" = "True" }
         Cull Off
         ZWrite Off
         Blend SrcAlpha OneMinusSrcAlpha

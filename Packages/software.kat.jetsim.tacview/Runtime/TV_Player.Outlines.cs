@@ -16,7 +16,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField, HideInInspector] private GameObject[] outlineModels = new GameObject[0];
         [SerializeField, HideInInspector] private Mesh[] outlineMeshes = new Mesh[0];
 
-        private const int _MODEL_QUEUE = 2996; // After the outlines, which models cover the inside of, and their depth.
+        private const int _MODEL_QUEUE = 2995; // After the outlines, which models cover the inside of, and their depth.
         private const float _OUTLINE_FADE = 5f; // Times as fast as its model, which it would show through.
 
         private Renderer[] _outlines = new Renderer[0]; // One per vehicle slot, under its model. Null if that has no mesh for it.

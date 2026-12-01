@@ -13,7 +13,7 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
 
     SubShader
     {
-        Tags { "Queue" = "Transparent-4" "IgnoreProjector" = "True" "RenderType" = "Transparent" }
+        Tags { "Queue" = "Transparent-5" "IgnoreProjector" = "True" "RenderType" = "Transparent" }
         LOD 200
         ColorMask RGB
 
