@@ -61,7 +61,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField, Range(0.005f, 0.2f)] private float hapticDuration = 0.02f;
         [SerializeField] private float hapticFrequency = 100f;
 
-        private const int _SLICE = 16; // Buttons a frame.
+        private const int _SLICE = 16; // Buttons a frame, at least.
+        private const int _SWEEP_FRAMES = 10; // Frames to look at every button, at most, so pointing at one sounds as soon with more of them.
         private const float _RANGE = 12f;
         private const float _CHECK_INTERVAL = 1f;
         private const float _SAME_MISS = 20f; // In UI units. Both hands point at it about as well.
@@ -84,6 +85,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Color[] _normals = new Color[0];
         private bool[] _tinted = new bool[0]; // Which are pointed at, pressed or disabled.
         private int _count;
+        private int _slice = _SLICE;
         private int _next;
         private bool _listed;
         [SerializeField, HideInInspector] private float defaultSounds = 1f; // Set on build, as the table's preferences have them.
@@ -115,7 +117,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return;
             }
 
-            int end = _next + _SLICE;
+            int end = _next + _slice;
             if (end > _count) end = _count;
             for (int i = _next; i < end; i++)
             {
@@ -178,6 +180,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _listed = true;
             _next = 0;
             _count = 0;
+            _slice = _SLICE;
             Button[] found = GetComponentsInChildren<Button>(true);
             int count = found.Length;
             if (_buttons.Length < count)
@@ -200,6 +203,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _tinted[_count] = canvasRenderer.GetColor() != normal;
                 _count++;
             }
+            _slice = Mathf.Max(_SLICE, (_count + _SWEEP_FRAMES - 1) / _SWEEP_FRAMES);
         }
 
         private void Tinted(Button button)
