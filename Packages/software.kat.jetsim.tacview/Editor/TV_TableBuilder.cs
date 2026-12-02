@@ -249,7 +249,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
 
             // Saved recordings: whose, a scrolling list of them beside the selected one's details, and what to do with it.
             UdonBehaviour saving = Udon(saved);
-            TextMeshProUGUI owner = MakeText(c, "Owner", "Your recordings", 790f, 20f, 500f, 40f, 28f);
+            TextMeshProUGUI owner = MakeText(c, "Owner", "Your recordings", 790f, 20f, 310f, 40f, 28f);
             MakeButton(c, "Preferences", 1300f, 16f, 180f, 44f, Udon(preferences), "_Open");
             MakeButton(c, "< Player", 790f, 64f, 190f, 44f, saving, "_PreviousOwner");
             MakeButton(c, "Player >", 990f, 64f, 190f, 44f, saving, "_NextOwner");
@@ -284,6 +284,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             MakeSaveAs(c, saved, saving, 1500f, 700f);
             MakeModal(c, saved, saving, 1500f, 700f);
             BuildFocusPicker(c, controls, 1500f, 700f);
+            BuildGraph(c, root.GetComponentInChildren<TV_Player>(true), controls, 1500f, 700f);
             BuildPreferences(c, preferences, 1500f, 700f);
             TV_UIFeedback feedback = AddFeedback(canvasObject);
             Set(preferences, ("feedback", feedback));
@@ -593,9 +594,12 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI level = MenuRow(list, "Declutter", "Declutter Level", udon, "_LevelMenu");
             var levelChecks = new List<GameObject>();
             var levels = new List<GameObject>();
-            string[] levelNames = { "No Labels", "Names Only", "Default", "Custom" };
-            string[] levelEvents = { "_LevelNone", "_LevelNames", "_LevelDefault", "_LevelCustom" };
-            for (int i = 0; i < 4; i++) levels.Add(CheckRow(list, levelNames[i], levelNames[i], 40f, udon, levelEvents[i], levelChecks));
+            // Shown in this order, and their checks in the order of the levels' numbers, which has Debrief last.
+            string[] levelNames = { "No Labels", "Names Only", "Default", "Debrief", "Custom" };
+            string[] levelEvents = { "_LevelNone", "_LevelNames", "_LevelDefault", "_LevelDebrief", "_LevelCustom" };
+            var debriefCheck = new List<GameObject>();
+            for (int i = 0; i < 5; i++) levels.Add(CheckRow(list, levelNames[i], levelNames[i], 40f, udon, levelEvents[i], i == 3 ? debriefCheck : levelChecks));
+            levelChecks.Add(debriefCheck[0]);
             CheckRow(list, "Pilot Name", "Pilot Name", 0f, udon, "_TogglePilot", checks);
             CheckRow(list, "Callsign", "Callsign and Type", 0f, udon, "_ToggleCallsign", checks);
             TextMeshProUGUI speed = MenuRow(list, "Speed", "Speed (knots)", udon, "_SpeedMenu");
@@ -744,6 +748,133 @@ namespace KatSoftware.JetSim.Tacview.Editor
         }
 
         private const int _PICKER_ROWS = 40; // As many as TV_PlaybackControls has _Pick events.
+        private const int _GRAPH_PLANES = 16; // As many as TV_Graph has _Plane events.
+        private static readonly string[] _graphValues = { "(KE + PE) / Mass", "IAS", "TAS", "Mach", "Altitude", "Vertical Speed", "AoA", "G", "Turn Rate", "Turn Radius", "KE", "PE", "SE", "Fuel", "HP", "Distance to Bandit" };
+
+        /// <summary>
+        /// A Graph button by the recordings' owner, and the window it opens over the whole UI: the chart on the left, with a
+        /// line per aircraft, and on the right what it plots and which aircraft.
+        /// </summary>
+        public static TV_Graph BuildGraph(Transform canvas, TV_Player player, TV_PlaybackControls controls, float width, float height)
+        {
+            var graph = Add<TV_Graph>(Make("Graph", canvas, typeof(RectTransform)));
+            Stretch((RectTransform)graph.transform);
+            UdonBehaviour udon = Udon(graph);
+            Button open = MakeButton(canvas, "Graph", 1110f, 16f, 180f, 44f, udon, "_OpenGraph");
+            open.transform.SetSiblingIndex(graph.transform.GetSiblingIndex()); // Under the window.
+
+            GameObject window = Make("Graph Window", graph.transform, typeof(RectTransform));
+            Place((RectTransform)window.transform, 0f, 0f, width, height);
+            MakeOutside(window.transform, width, height, udon, "_Close");
+            Image panel = MakeImage(window.transform, "Graph Panel", 20f, 20f, width - 40f, height - 40f, new Color(0.14f, 0.15f, 0.17f, 1f)); // Blocks clicks behind it.
+            TextMeshProUGUI title = MakeText(panel.transform, "Title", "(KE + PE) / Mass (kJ/kg)", 30f, 14f, 900f, 44f, 30f);
+            OneLine(title);
+            MakeButton(panel.transform, "Close", width - 40f - 150f, 14f, 130f, 44f, udon, "_Close").name = "Close Graph"; // The preferences have a Close.
+
+            // The chart, with the highest value at its top left, the lowest at its bottom left, and the times under it.
+            Image chartBack = MakeImage(panel.transform, "Chart", 80f, 80f, 660f, 500f, new Color(0.09f, 0.1f, 0.11f, 1f));
+            chartBack.raycastTarget = false;
+            RectTransform chart = chartBack.rectTransform;
+            TextMeshProUGUI top = MakeText(panel.transform, "Top", "", 0f, 70f, 74f, 30f, 18f);
+            top.alignment = TextAlignmentOptions.Right;
+            TextMeshProUGUI bottom = MakeText(panel.transform, "Bottom", "", 0f, 560f, 74f, 30f, 18f);
+            bottom.alignment = TextAlignmentOptions.Right;
+            TextMeshProUGUI start = MakeText(panel.transform, "Start", "", 80f, 584f, 200f, 30f, 18f);
+            TextMeshProUGUI end = MakeText(panel.transform, "End", "", 540f, 584f, 200f, 30f, 18f);
+            end.alignment = TextAlignmentOptions.Right;
+            Image cursor = MakeImage(chart, "Cursor", 0f, 0f, 2f, 500f, new Color(1f, 1f, 1f, 0.5f));
+            cursor.raycastTarget = false;
+            cursor.rectTransform.anchorMin = new Vector2(0.5f, 0f);
+            cursor.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+            cursor.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            cursor.rectTransform.sizeDelta = new Vector2(2f, 0f);
+            cursor.rectTransform.anchoredPosition = Vector2.zero;
+            Slider seek = MakeSlider(chart, "Seek", 0f, 0f, 660f, 500f, udon, "_OnSeek", true);
+            foreach (Graphic g in seek.GetComponentsInChildren<Graphic>(true)) g.color = Color.clear; // Only there to be clicked and dragged.
+            seek.transition = Selectable.Transition.None;
+
+            GameObject lineObject = Make("Line", chart);
+            var line = lineObject.AddComponent<LineRenderer>();
+            line.useWorldSpace = false;
+            line.alignment = LineAlignment.TransformZ;
+            line.widthMultiplier = 3f; // UI units, which the canvas scales.
+            line.numCapVertices = 2;
+            line.numCornerVertices = 2;
+            line.positionCount = 0;
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            line.receiveShadows = false;
+            Material lines = MakeMaterial("TV_Graph", "Sprites/Default", Color.white);
+            lines.renderQueue = 3100; // After the UI, which it's on.
+            line.sharedMaterial = lines;
+            lineObject.SetActive(false);
+
+            // What it plots, and which aircraft.
+            RectTransform list = MakeList(panel.transform, "Graph List", 760f, 80f, 700f, 540f); // As wide as a preferences row, for the checks.
+            var valueChecks = new List<GameObject>();
+            HeadingRow(list, "Value");
+            for (int i = 0; i < _graphValues.Length; i++) CheckRow(list, "Value " + i, _graphValues[i], 0f, udon, "_Value" + i, valueChecks);
+            HeadingRow(list, "Aircraft");
+            var planeChecks = new List<GameObject>();
+            var planeRows = new List<GameObject>();
+            var planeTexts = new List<TextMeshProUGUI>();
+            var swatches = new List<Image>();
+            for (int i = 0; i < _GRAPH_PLANES; i++)
+            {
+                GameObject row = CheckRow(list, "Aircraft " + i, "", 14f, udon, "_Plane" + i, planeChecks);
+                Image swatch = MakeImage(row.transform, "Side", 0f, 0f, 10f, _ROW_HEIGHT, Color.white);
+                swatch.raycastTarget = false;
+                TextMeshProUGUI label = row.transform.Find("Label").GetComponent<TextMeshProUGUI>();
+                OneLine(label);
+                planeRows.Add(row);
+                planeTexts.Add(label);
+                swatches.Add(swatch);
+            }
+            window.SetActive(false);
+            Set(graph, ("player", player), ("controls", controls), ("window", window), ("chart", chart), ("lineTemplate", line), ("cursor", cursor.rectTransform), ("seekSlider", seek),
+                ("titleText", title), ("topText", top), ("bottomText", bottom), ("startText", start), ("endText", end));
+            SetArray(graph, "valueChecks", valueChecks);
+            SetArray(graph, "planeRows", planeRows);
+            SetArray(graph, "planeTexts", planeTexts);
+            SetArray(graph, "planeChecks", planeChecks);
+            SetArray(graph, "planeSwatches", swatches);
+            udon.enabled = false; // Until it's opened.
+            return graph;
+        }
+
+        /// <summary>
+        /// A live label on a world-space canvas of its own, a tenth of a metre wide, with nothing else: the world creator gives
+        /// it a vehicle recorder. Saved as its own prefab.
+        /// </summary>
+        public static GameObject BuildLiveLabel()
+        {
+            GameObject root = new GameObject("Tacview Live Label", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
+            root.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+            var rect = (RectTransform)root.transform;
+            rect.sizeDelta = new Vector2(320f, 400f);
+            rect.localScale = Vector3.one * 0.0005f;
+            root.layer = _UI_LAYER;
+            Image panel = MakeImage(root.transform, "Panel", 0f, 0f, 320f, 0f, new Color(1f, 1f, 1f, 0.1f));
+            panel.raycastTarget = false;
+            panel.rectTransform.anchorMin = new Vector2(0f, 1f);
+            panel.rectTransform.anchorMax = new Vector2(0f, 1f);
+            panel.rectTransform.pivot = new Vector2(0f, 1f);
+            var layout = panel.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(14, 14, 10, 10);
+            layout.childControlHeight = true;
+            layout.childControlWidth = true;
+            var fit = panel.gameObject.AddComponent<ContentSizeFitter>();
+            fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            fit.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            TextMeshProUGUI text = MakeText(panel.transform, "Text", "Unoccupied\nAlpha 1-1  F-18C\nIAS 0", 0f, 0f, 0f, 0f, 32f);
+            text.alignment = TextAlignmentOptions.TopLeft;
+            text.enableWordWrapping = false;
+            text.color = new Color(0.4f, 0.85f, 1f, 1f);
+            text.raycastTarget = false;
+            var label = Add<TV_LiveLabel>(root);
+            Set(label, ("text", text));
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = _UI_LAYER;
+            return root;
+        }
 
         /// <summary>A focus slot's button, which says what's in it on a second line.</summary>
         private static Button SlotButton(Transform parent, string label, string empty, float x, UdonBehaviour target, string eventName)
@@ -918,6 +1049,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 case "_RebindCancel":
                     return "_Back";
                 case "_Open":
+                case "_OpenGraph":
                 case "_OpenSlot0":
                 case "_OpenSlot1":
                 case "_SaveAs":
