@@ -8,7 +8,7 @@ Material:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_Name: TV_Tracer
-  m_Shader: {fileID: 4800000, guid: 593640266512497899443d8d12ad95c6, type: 3}
+  m_Shader: {fileID: 4800000, guid: 726dee7c49da46679ff0195c76cb5be5, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
   m_ValidKeywords: []
