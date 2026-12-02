@@ -14,7 +14,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// Goes on a trigger collider. Coming close is only ever heard from the trigger, so it costs nothing while the player is
     /// away. Leaving isn't left to the trigger, which can miss it: getting into a station inside it, or the collider turning
     /// off, sends no exit. So while the table is on, it also checks the player's distance every second. A sphere is as big as
-    /// what the player has the table show.
+    /// what the player has the table show, and half as much again, so the table is on before they reach what it shows.
     /// </remarks>
     [AddComponentMenu("KatSoftware/JetSim/Tacview/Table Zone")]
     [DisallowMultipleComponent]
@@ -34,6 +34,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TV_PlaybackControls controls;
 
         private const float _CHECK_INTERVAL = 1f;
+        private const float _REACH = 1.5f; // Times the radius of what the table shows.
         private const float _MARGIN = 1f; // Metres past the zone's furthest corner that still count as in it, for the check.
 
         private bool _near;
@@ -92,7 +93,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         internal void _SetRadius(float radius)
         {
             if (!IsSphere()) return;
-            zone.GetComponent<SphereCollider>().radius = radius / Mathf.Max(transform.lossyScale.x, 1e-4f);
+            zone.GetComponent<SphereCollider>().radius = radius * _REACH / Mathf.Max(transform.lossyScale.x, 1e-4f);
             if (!_near) return;
             Physics.SyncTransforms();
             Measure();
