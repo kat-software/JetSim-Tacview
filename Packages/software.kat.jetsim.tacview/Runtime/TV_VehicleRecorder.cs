@@ -133,29 +133,55 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region SUBCLASSES
 
+        // Without a TV_Recorder in the world, as with only a live label, these do nothing.
+
         /// <summary>Tell the recorder someone else is flying now, or with an empty name, that the pilot left.</summary>
-        protected void RecordPilot(string pilot) => recorder_Singleton.RecordPilot(this, pilot);
+        protected void RecordPilot(string pilot)
+        {
+            if (recorder_Singleton) recorder_Singleton.RecordPilot(this, pilot);
+        }
 
         /// <param name="killer">The vehicle that shot this one down, or null.</param>
         /// <param name="killerPilot">Who flew it, or an empty string.</param>
-        protected void RecordDestroyed(TV_VehicleRecorder killer, string killerPilot) => recorder_Singleton.RecordDestroyed(this, killer, killerPilot);
+        protected void RecordDestroyed(TV_VehicleRecorder killer, string killerPilot)
+        {
+            if (recorder_Singleton) recorder_Singleton.RecordDestroyed(this, killer, killerPilot);
+        }
 
         /// <summary>Tell the recorder this vehicle is back after being destroyed.</summary>
-        protected void RecordRespawned() => recorder_Singleton.RecordRespawned(this);
+        protected void RecordRespawned()
+        {
+            if (recorder_Singleton) recorder_Singleton.RecordRespawned(this);
+        }
 
-        protected void RecordTakeOff() => recorder_Singleton.RecordTakeOff(this);
+        protected void RecordTakeOff()
+        {
+            if (recorder_Singleton) recorder_Singleton.RecordTakeOff(this);
+        }
 
-        protected void RecordLanding() => recorder_Singleton.RecordLanding(this);
+        protected void RecordLanding()
+        {
+            if (recorder_Singleton) recorder_Singleton.RecordLanding(this);
+        }
 
         /// <param name="count">How many at once.</param>
-        protected void RecordFlares(int count) => recorder_Singleton.RecordFlares(this, count);
+        protected void RecordFlares(int count)
+        {
+            if (recorder_Singleton) recorder_Singleton.RecordFlares(this, count);
+        }
 
         /// <param name="count">How many bundles at once.</param>
-        protected void RecordChaff(int count) => recorder_Singleton.RecordChaff(this, count);
+        protected void RecordChaff(int count)
+        {
+            if (recorder_Singleton) recorder_Singleton.RecordChaff(this, count);
+        }
 
         /// <summary>Tell the recorder a weapon hit this vehicle and did damage.</summary>
         /// <param name="attacker">The vehicle that fired it, or null.</param>
-        protected void RecordHit(TV_VehicleRecorder attacker) => recorder_Singleton.RecordHit(this, attacker);
+        protected void RecordHit(TV_VehicleRecorder attacker)
+        {
+            if (recorder_Singleton) recorder_Singleton.RecordHit(this, attacker);
+        }
 
         #endregion // SUBCLASSES
     }
