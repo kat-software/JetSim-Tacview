@@ -18,9 +18,17 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 7. B tries to play a recording for everyone anyway, through the API if it's handy. Nothing changes on anyone's table.
 8. A unlocks. B's buttons work again. The Lock button is grey for B either way, and for A in the preview. Then A, the instance owner, locks and leaves. B, the new master, can use the controls and unlock them, but C can't. When A comes back, only A can.
 
+## Same view for everyone
+
+- A zooms, turns Follow Height on and changes the labels in the preferences. B's table changes the same way at once, and so does C's when C joins. B points at an aircraft in VR, and A sees the same one there.
+- A locks the controls. B's zoom slider is grey, B's preferences say it's locked, and B can't change the table's view. B turns **Same View for Everyone** off, and then zooms and changes labels just for B. Turning it on again brings back the table's.
+- In the preview and live, A's own view shows, and A's changes there don't change B's table.
+
 ## Live
 
 - A clicks **Live** while B flies and shoots. A's table shows B's aircraft, trails, tracers, missiles, flares and a kill, a little behind, and smoothly. B's table doesn't change. The lock is grey for A.
+- A records while watching live, stops, and goes back across the moment it stopped with **-10**. It goes on without a gap.
+- A binds keys to **Back 10 Seconds**, **Forward 10 Seconds** and **Live**, and uses them in live.
 - A goes back with **-10** and the timeline to watch the kill again, then clicks **Live**. Then A goes back and plays at 200% until it catches up. A clips the kill, saves it with **Save As**, exports it, and plays it for everyone. An earlier recording of A's that wasn't saved is still there and unsaved.
 - A starts recording while watching live, then stops. It goes on without a jump you'd notice, and the recording plays the same in the preview. A recording A hadn't saved before is still there after closing live, and saves.
 - Two tables, or A and B both watching: each sees it.
