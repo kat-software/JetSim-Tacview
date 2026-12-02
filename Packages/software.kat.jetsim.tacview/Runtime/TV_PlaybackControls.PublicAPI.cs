@@ -60,8 +60,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public bool IsSharing => _sharing;
 
         /// <summary>
-        /// Exports the preview's trimmed recording at full rate, or else the shared recording, to this client's log for the
-        /// converter. Works for anyone, locked or not, since it only writes the local log.
+        /// Exports the preview's trimmed recording at full rate, or else a new recording that isn't saved yet, or else the
+        /// shared recording, to this client's log for the converter. Works for anyone, locked or not, since it only writes
+        /// the local log.
         /// </summary>
         [PublicAPI]
         public void ExportToLog() => ExportToLog_Internal();

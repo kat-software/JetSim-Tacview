@@ -352,6 +352,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _unsaved = false;
             UpdatePanels();
+            // The tables' Save and Export follow it too.
+            foreach (TV_PlaybackControls controls in playbackControls)
+                controls._OnRecordingSaved();
         }
 
         /// <summary>

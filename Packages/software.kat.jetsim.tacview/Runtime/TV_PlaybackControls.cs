@@ -549,8 +549,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>
-        /// Exports the preview's trimmed recording at full rate, or else the shared recording as it was sent, to the log
-        /// for the converter. It only writes this client's log, so it works for anyone, locked or not.
+        /// Exports the preview's trimmed recording at full rate, or else the local player's new recording that isn't saved yet,
+        /// whole, or else the shared recording as it was sent, to the log for the converter. It only writes this client's log, so it works for anyone, locked or not.
         /// </summary>
         private void ExportToLog_Internal()
         {
@@ -559,6 +559,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_live) started = _StartTableEncode(this, nameof(_OnClipEncoded));
             else if (_previewing && !_previewSaved) started = recorder_Singleton.ExportLastRecording(player.TrimStart, player.TrimEnd);
             else if (_previewing) started = _StartTableEncode(this, nameof(_OnExportEncoded)); // A saved recording, trimmed.
+            else if (HasNew()) started = recorder_Singleton.ExportLastRecording(0f, float.PositiveInfinity); // Before the shared one, as Save does.
             else if (HasShared())
             {
                 string id = share._GetReader().StartUtc.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture) + "-shared";
@@ -594,7 +595,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (recorder_Singleton.ExportLastRecording(_encodedStart, _encodedEnd)) StartProgress();
         }
 
-        private bool CanExport() => !recorder_Singleton.IsExporting && !_tableEncoding && HasTable();
+        private bool CanExport() => !recorder_Singleton.IsExporting && !_tableEncoding && (HasTable() || HasNew());
 
         /// <summary>Puts a decoded saved recording on the table, just for the local player, paused at the start.</summary>
         private void OpenDecodedPreview(TV_CompactReader reader, byte[] data)
@@ -1049,6 +1050,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <remarks>Called by TV_Recorder.</remarks>
         internal void _OnRecordingStopped() => UpdatePermissionUI();
+
+        /// <remarks>Called by TV_Recorder once the last recording is saved or exported.</remarks>
+        internal void _OnRecordingSaved() => UpdatePermissionUI();
 
         #endregion // CALLBACKS
 
