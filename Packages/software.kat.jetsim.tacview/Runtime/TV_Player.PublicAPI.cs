@@ -18,6 +18,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public float Duration => _duration;
 
+        /// <summary>When the first frame is. 0 but for a live capture that has dropped its oldest part.</summary>
+        [PublicAPI]
+        public float FirstTime => _isLoaded && _frameCount > 0 ? _frameTimes[0] : 0f;
+
         [PublicAPI]
         public float Speed => _speed;
 
@@ -50,7 +54,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void Pause()
         {
-            if (!_live) SetPlaying(false);
+            _liveFollowing = false;
+            SetPlaying(false);
         }
 
         /// <param name="time">Seconds since the recording started. Clamped to the recording.</param>

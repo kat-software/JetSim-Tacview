@@ -240,16 +240,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (_weaponTrailWanted >= 0) MakeNextWeaponTrail();
                 else if (_live) RefreshLiveTrail();
             }
-            if (_live)
+            if (_live && _liveFollowing)
             {
-                if (!_isPlaying) return;
+                if (!_isLoaded) return;
                 _time = LiveTime();
                 ApplyTime();
             }
             else if (_isPlaying)
             {
                 _time += Time.deltaTime * _speed;
-                if (_speed > 0f && _time >= _trimEnd)
+                if (_live && _speed > 0f && _time >= LiveTime()) GoLive_Internal(); // Caught up.
+                else if (_speed > 0f && _time >= _trimEnd)
                 {
                     _time = _trimEnd;
                     SetPlaying(false);
@@ -366,7 +367,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!_live) FitRecording();
 
             _duration = _frameTimes[_frameCount - 1];
-            _trimStart = 0f;
+            _trimStart = _frameTimes[0]; // A live capture that dropped its oldest frames starts later.
             _trimEnd = _duration;
             _curves = new Matrix4x4[_vehicleCount];
             _q0 = new Quaternion[_vehicleCount];
@@ -386,7 +387,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             _isLoaded = true;
             _pair = -1;
-            _time = 0f;
+            _time = _trimStart;
             SetPlaying(false);
             ApplyTime();
         }
@@ -603,7 +604,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void Play_Internal()
         {
-            if (!_isLoaded || _live) return;
+            if (!_isLoaded || (_live && _liveFollowing)) return;
             if (_speed > 0f && _time >= _trimEnd) Seek_Internal(_trimStart);
             else if (_speed < 0f && _time <= _trimStart) Seek_Internal(_trimEnd);
             SetPlaying(true);
@@ -611,7 +612,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void Seek_Internal(float time)
         {
-            if (!_isLoaded || _live) return;
+            if (!_isLoaded) return;
+            if (_live)
+            {
+                if (time >= LiveTime() - _LIVE_SNAP)
+                {
+                    GoLive_Internal();
+                    return;
+                }
+                _liveFollowing = false;
+            }
             if (_zoomed)
             {
                 _focusPair = -1; // The view starts again where it should be.
@@ -635,7 +645,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void SetSpeed_Internal(float speed)
         {
-            if (_live) return;
+            if (_live && _liveFollowing && speed != 1f) _liveFollowing = false; // Faster catches up again at once.
             speed = Mathf.Abs(speed) < _LEAST_SPEED ? 0f : Mathf.Clamp(speed, -_MAX_SPEED, _MAX_SPEED);
             bool turned = speed < 0f != _speed < 0f;
             _speed = speed;

@@ -4,7 +4,8 @@ using UnityEngine;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <remarks>
-    /// Live plays the recorder's capture while it grows, a few frames behind, so there's always a frame after the pair it's
+    /// Like a live stream: it follows the capture as it grows, or the viewer goes back in it and plays it like a
+    /// recording until they catch up, or go live again. Following, it's a few frames behind, so there's always a frame after the pair it's
     /// in and the curves are the replay's. Frames are the recorder's own arrays. What else comes in is added to what a load
     /// gets ready: bullets go in their place in the spawn order, and a weapon's samples in a block of its own that moves to
     /// a bigger one when it's full. New kills, pilots and the like get their parts ready again, which is rare.
@@ -15,11 +16,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private const float _LIVE_FRAMES = 2.5f; // How far behind, in the recorder's frames.
         private const float _LIVE_AHEAD = 0.5f; // Seconds a bomb's trail goes on past the last frame.
-        private const float _LIVE_PAST = 5f; // Seconds back to look for bullets still in the air, starting in the middle of a recording.
+        private const float _LIVE_SNAP = 0.5f; // Seconds. Seeking this close to live goes live.
         private const float _LIVE_TRAIL_DONE = 1f; // Seconds after its end that a trail is whole.
         private const int _LIVE_ROOM = 32; // Samples a weapon has room for at first.
 
         private bool _live;
+        private bool _liveFollowing; // At the live edge, rather than back in the capture.
         private int _liveCapture; // The recorder's capture that's loaded, or 0.
         private double _liveStart;
         private float _liveDelay;
@@ -32,6 +34,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _liveDone; // The tracks before it have ended.
         private int _liveTrailCursor;
 
+        /// <summary>Whether it's at the live edge.</summary>
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal bool _IsFollowingLive() => _live && _liveFollowing;
+
+        /// <summary>Where live is now, the end of what can be watched.</summary>
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal float _GetLiveTime() => _live && _isLoaded ? LiveTime() : _duration;
+
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal void _GoLive() => GoLive_Internal();
+
         /// <summary>Shows what the recorder captures now, until it's turned off, which leaves nothing loaded.</summary>
         /// <remarks>Called by TV_PlaybackControls.</remarks>
         internal void _SetLive(bool live)
@@ -42,6 +55,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Unload_Internal();
                 SetSpeed_Internal(1f);
                 _live = true;
+                _liveFollowing = true;
                 WatchLive(_awake);
                 UpdateEnabled();
                 return;
@@ -58,7 +72,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _liveCapture = 0; // Whatever there is then is loaded again.
         }
 
-        private float LiveTime() => Mathf.Clamp((float)(Time.timeAsDouble - _liveStart) - _liveDelay, 0f, _duration);
+        private float LiveTime() => _frameCount == 0 ? 0f : Mathf.Clamp((float)(Time.timeAsDouble - _liveStart) - _liveDelay, _frameTimes[0], _duration);
+
+        /// <summary>Back to where it's happening now.</summary>
+        private void GoLive_Internal()
+        {
+            if (!_live) return;
+            _liveFollowing = true;
+            SetSpeed_Internal(1f);
+            _tracersStale = true;
+            _decoysStale = true;
+            _time = LiveTime();
+            SetPlaying(true);
+        }
 
         /// <summary>Every frame: adds what's new.</summary>
         private void LiveStep()
@@ -80,6 +106,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void LoadLive(int capture)
         {
+            // Again after the capture dropped its oldest part, so someone watching an earlier part stays there.
+            bool again = _liveCapture != 0 && _isLoaded;
+            float was = _time;
+            bool playing = _isPlaying;
             _liveCapture = capture;
             _liveStart = recorder_Singleton._GetCaptureStart();
             _liveDelay = _LIVE_FRAMES * recorder_Singleton._GetFrameSeconds();
@@ -91,18 +121,28 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _liveBullets = new int[sources];
 
             ReadRecorder();
-            _bulletCount = 0;
-            _bulletGravity = Physics.gravity;
+            // The bullets that are there now are sorted a little at a time, like a recording's. New ones go in their places.
+            GatherRecorderBullets();
+            TV_BulletSource[] all = recorder_Singleton.BulletSources;
+            for (int s = 0; s < sources; s++) _liveBullets[s] = all[s].SpawnCount;
             _trackCount = 0;
             _weaponGravity = Physics.gravity;
             _groupStage = _GROUP_DONE;
             Load();
 
-            _time = LiveTime();
             _pair = -1;
             _focusPair = -1;
             AddLive(_frameCount);
-            SetPlaying(true);
+            if (again && !_liveFollowing)
+            {
+                _time = Mathf.Clamp(was, _trimStart, LiveTime());
+                SetPlaying(playing);
+            }
+            else
+            {
+                _time = LiveTime();
+                SetPlaying(true);
+            }
             ApplyTime();
         }
 
@@ -116,7 +156,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _liveSteps++;
 
             AddLiveEvents();
-            if (tracerPrefab) AddLiveBullets();
+            if (tracerPrefab && !_preparing) AddLiveBullets();
             AddLiveWeapons();
             LengthenRibbon();
         }
@@ -176,7 +216,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 float[] scales = source.SpawnGravityScales;
                 for (int i = seen; i < count; i++)
                 {
-                    if (deathTimes[i] < _time - _LIVE_PAST) continue;
                     if (_bulletCount == _bulletSpawnTimes.Length) GrowBullets();
                     int b = _bulletCount;
                     _bulletSampleTimes[b] = sampleTimes[i];
