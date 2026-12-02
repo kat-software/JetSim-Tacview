@@ -429,6 +429,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int[] _srcEventOthers = new int[0];
         private string[] _srcEventTexts = new string[0];
         private int _srcTrackCount;
+        private int[] _srcSpawnCounts = new int[0]; // Each bullet source's, when it started.
+        private int[] _srcHitCounts = new int[0];
         private int[] _srcTrackKinds = new int[0];
         private string[] _srcTrackNames = new string[0];
         private int[] _srcTrackLaunchers = new int[0];
@@ -479,6 +481,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public bool StartEncode(float trimStart, float trimEnd, UdonSharpBehaviour listener, string doneEvent)
         {
             if (_phase != _PHASE_IDLE) return false;
+            recorder_Singleton._StopLive(); // Its arrays are the last recording's again.
             LoadSource(null);
             Begin(trimStart, trimEnd);
             _listener = listener;
@@ -495,6 +498,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public byte[] Encode(float trimStart, float trimEnd)
         {
             if (_phase != _PHASE_IDLE) return new byte[0];
+            recorder_Singleton._StopLive();
             LoadSource(null);
             Begin(trimStart, trimEnd);
             while (!Step(false)) { }
@@ -511,6 +515,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_phase != _PHASE_IDLE || !reader.HasRecording) return false;
             LoadSource(reader);
+            Begin(trimStart, trimEnd);
+            _listener = listener;
+            _doneEvent = doneEvent;
+            enabled = true;
+            return true;
+        }
+
+        /// <summary>
+        /// Encodes a clip of what the recorder captures for a table watching live, as it goes on: the live capture, or the
+        /// recording while one runs. It's read as far as it had got when this started. The live capture keeps its oldest
+        /// frames until this is done.
+        /// </summary>
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal bool _StartEncodeLive(float trimStart, float trimEnd, UdonSharpBehaviour listener, string doneEvent)
+        {
+            if (_phase != _PHASE_IDLE) return false;
+            LoadSource(null);
             Begin(trimStart, trimEnd);
             _listener = listener;
             _doneEvent = doneEvent;
@@ -595,7 +616,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             TV_Recorder r = recorder_Singleton;
-            r._StopLive(); // Its arrays are the last recording's again.
+            // The sources go on adding to a capture, so they're read as far as they've got now.
+            TV_BulletSource[] sources = r.BulletSources;
+            int sourceCount = sources.Length;
+            _srcSpawnCounts = new int[sourceCount];
+            _srcHitCounts = new int[sourceCount];
+            for (int s = 0; s < sourceCount; s++)
+            {
+                _srcSpawnCounts[s] = sources[s].SpawnCount;
+                _srcHitCounts[s] = sources[s].HitCount;
+            }
             _srcFrameKept = null;
             _srcRotationKept = null;
             _srcReferenceLatitude = r.ReferenceLatitude;
@@ -1165,7 +1195,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_weaponTracks.Length < tracks) _weaponTracks = new int[tracks];
             _weaponTrackCount = 0;
             for (int t = 0; t < tracks; t++)
-                if (ends[t] >= _shift && starts[t] <= _end) _weaponTracks[_weaponTrackCount++] = t;
+                if ((ends[t] >= _shift || ends[t] < 0f) && starts[t] <= _end) _weaponTracks[_weaponTrackCount++] = t;
 
             Write(_COUNT, _weaponTrackCount);
             _phase = _PHASE_WEAPONS;
@@ -1221,7 +1251,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Write(_WEAPON_FIELD, _srcTrackLaunchers[t]);
                 int start = Cs(_srcTrackStarts[t] - _shift);
                 Write(_WEAPON_FIELD, start);
-                int length = Cs(_srcTrackEnds[t] - _shift) - start;
+                float trackEnd = _srcTrackEnds[t] < 0f ? _end : _srcTrackEnds[t]; // Still in the air in a live capture.
+                int length = Cs(trackEnd - _shift) - start;
                 Write(_WEAPON_FIELD, length > 0 ? length : 0);
                 Write(_WEAPON_FIELD, _srcTrackExploded[t] ? 1 : 0);
                 Vector3 end = _srcTrackEndPositions[t];
@@ -1697,7 +1728,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             if (_gather == _GATHER_COPY)
             {
-                if (_gatherIndex < _flatSources.Length) CopySource(_flatSources[_gatherIndex++], bullets);
+                if (_gatherIndex < _flatSources.Length)
+                {
+                    CopySource(_flatSources[_gatherIndex], bullets ? _srcSpawnCounts[_gatherIndex] : _srcHitCounts[_gatherIndex], bullets);
+                    _gatherIndex++;
+                }
                 else
                 {
                     _gather = _GATHER_MERGE;
@@ -1775,7 +1810,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             _flatSources = recorder_Singleton.BulletSources;
             int total = 0;
-            foreach (TV_BulletSource source in _flatSources) total += bullets ? source.SpawnCount : source.HitCount;
+            int sourceCount = _flatSources.Length;
+            for (int s = 0; s < sourceCount; s++) total += bullets ? _srcSpawnCounts[s] : _srcHitCounts[s];
             _flatTimes = new float[total];
             _flatPositions = new Vector3[total];
             _flatScales = new float[total];
@@ -1797,9 +1833,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_merged.Length < count) _merged = new int[count];
         }
 
-        private void CopySource(TV_BulletSource source, bool bullets)
+        private void CopySource(TV_BulletSource source, int count, bool bullets)
         {
-            int count = bullets ? source.SpawnCount : source.HitCount;
             if (count == 0) return;
             int at = _runCount > 0 ? _runEnds[_runCount - 1] : 0;
             Array.Copy(bullets ? source.SpawnSampleTimes : source.HitTimes, 0, _flatTimes, at, count);
@@ -1964,7 +1999,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Puts a chunk of the source's bullets that spawned in the range in spawn order, without the ones found twice.</summary>
         private void StepShotOrder(TV_BulletSource source)
         {
-            int total = source.SpawnCount;
+            int total = _srcSpawnCounts[_shotSource];
             float[] spawns = source.SpawnTimes;
             uint[] ids = source.SpawnIds;
             int[] guns = source.SpawnGuns;
