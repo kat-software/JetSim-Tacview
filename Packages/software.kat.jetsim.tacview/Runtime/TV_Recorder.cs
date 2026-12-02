@@ -168,7 +168,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         // Off until there's something to do, which unregisters its Update, FixedUpdate and PostLateUpdate. Calls and
         // events from other behaviours still reach it.
-        private void Start() => enabled = _isRecording || _isExporting;
+        private void Start() => enabled = IsCapturing || _isExporting;
 
         private void Update()
         {
@@ -177,7 +177,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (_compactText != null) CompactExportStep();
                 else ExportStep();
             }
-            if (!_isRecording)
+            if (!IsCapturing)
             {
                 if (!_isExporting) enabled = false;
                 return;
@@ -187,18 +187,25 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void FixedUpdate()
         {
-            if (!_isRecording) return;
+            if (!IsCapturing) return;
             if (_flyingCount > 0) WeaponPhysicsStep();
 
             _recordingTimer += Time.fixedDeltaTime;
             if (_recordingTimer < _secondsPerFrame || _framePending) return;
             _recordingTimer -= _secondsPerFrame;
+            if (_isLive && _frameCount == _maxFrames)
+            {
+                // Full, so it starts over.
+                StopCapture();
+                StartCapture();
+                return;
+            }
             BeginFrame();
         }
 
         public override void PostLateUpdate()
         {
-            if (!_isRecording) return;
+            if (!IsCapturing) return;
             float now = Now();
             if (_framePending) FinishFrame(now);
             if (_flyingCount > 0) WeaponRenderStep(now);
@@ -215,11 +222,29 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // A new recording would write over the arrays the writer is still reading, and the share would be lost.
             if (compactWriter_Singleton && compactWriter_Singleton.IsEncoding) return;
 
+            // The tables that watch live go on with the recording.
+            _StopLive();
             // Nothing's made before the first recording, and vehicles may have been registered since.
             if (_allocatedVehicles != vehicleDescriptors.Length) AllocateFrames();
 
             _isRecording = true;
             _unsaved = false;
+            _recordingStartUtc = DateTime.UtcNow;
+            VRCPlayerApi local = Networking.LocalPlayer;
+            _recordedBy = Utilities.IsValid(local) ? local.displayName : "";
+            _recordingId = _recordingStartUtc.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
+            StartCapture();
+
+            // A new recording writes over the arrays a preview of the last one reads.
+            foreach (TV_PlaybackControls controls in playbackControls)
+                controls._OnRecordingStarted();
+            UpdatePanels();
+        }
+
+        /// <summary>Starts over, for a recording or to be watched live.</summary>
+        private void StartCapture()
+        {
+            _capture++;
             enabled = true;
             _recordingTimer = 0f;
             _framePending = false;
@@ -231,10 +256,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < telemetrySlots; i++) _lastTelemetry[i] = float.NaN;
             ResetWeapons();
             _recordingStartTime = Time.timeAsDouble;
-            _recordingStartUtc = DateTime.UtcNow;
-            VRCPlayerApi local = Networking.LocalPlayer;
-            _recordedBy = Utilities.IsValid(local) ? local.displayName : "";
-            _recordingId = _recordingStartUtc.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
 
             // The static info only needs to be stored once per recording.
             for (int i = 0; i < _vehicleCount; i++)
@@ -265,29 +286,29 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             BeginFrame();
             _pendingTime = 0f;
             FinishFrame(0f);
-
-            // A new recording writes over the arrays a preview of the last one reads.
-            foreach (TV_PlaybackControls controls in playbackControls)
-                controls._OnRecordingStarted();
-            UpdatePanels();
         }
 
         private void StopRecording_Internal()
         {
             if (!_isRecording) return;
 
-            EndAllFlights();
+            StopCapture();
             _isRecording = false;
             _unsaved = true;
+
+            foreach (TV_PlaybackControls controls in playbackControls)
+                controls._OnRecordingStopped();
+            UpdatePanels();
+        }
+
+        private void StopCapture()
+        {
+            EndAllFlights();
             _framePending = false;
             foreach (TV_BulletSource source in bulletSources)
                 source._StopRecording();
             for (int i = 0; i < _vehicleCount; i++)
                 vehicleDescriptors[i]._SetRecordingIndex(-1);
-
-            foreach (TV_PlaybackControls controls in playbackControls)
-                controls._OnRecordingStopped();
-            UpdatePanels();
         }
 
         private void UpdatePanels()
@@ -493,6 +514,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             centres[count] = vehicle.Centre;
             offsets[count] = CentreOffset(transforms[count], centres[count]);
 
+            _StopLive(); // So it starts again with the new one.
             // A recording in progress keeps using its first _vehicleCount slots, so the new one waits for the next recording.
             vehicleDescriptors = descriptors;
             vehicleTransforms = transforms;
@@ -503,6 +525,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void UnregisterVehicle_Internal(TV_VehicleRecorder vehicle)
         {
             if (_isRecording) return;
+            _StopLive();
 
             int index = -1;
             int descriptorCount = vehicleDescriptors.Length;
@@ -539,7 +562,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void AddVehicleEvent(int kind, TV_VehicleRecorder vehicle, TV_VehicleRecorder other, string text)
         {
-            if (!_isRecording || !vehicle) return;
+            if (!IsCapturing || !vehicle) return;
 
             int index = vehicle.RecordingIndex;
             if (index < 0) return;
@@ -549,13 +572,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void AddCountermeasures(int kind, TV_VehicleRecorder vehicle, int count)
         {
-            if (!_isRecording || !vehicle || vehicle.RecordingIndex < 0) return;
+            if (!IsCapturing || !vehicle || vehicle.RecordingIndex < 0) return;
             AddEvent(kind, vehicle.RecordingIndex, count, "", Now());
         }
 
         private void AddEvent(int kind, int vehicleIndex, int otherIndex, string text, float time)
         {
-            if (!_isRecording) return;
+            if (!IsCapturing) return;
             if (_eventCount == _eventTimes.Length) GrowEvents();
 
             _eventTimes[_eventCount] = time;
@@ -678,7 +701,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Starts exporting the last recording to the log, cut to a time range unless it's the whole recording.</summary>
         private bool ExportLastRecording_Internal(float trimStart, float trimEnd)
         {
-            if (_isExporting || _isRecording || _frameCount == 0) return false;
+            if (_isExporting || _isRecording || KeptFrames == 0) return false;
+            _StopLive(); // The export reads the arrays. Live goes on after it.
             _exportTrimStart = trimStart;
             _exportTrimEnd = trimEnd;
             _exportTrimmed = trimStart > _frameTimes[0] || trimEnd < _frameTimes[_frameCount - 1];

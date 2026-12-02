@@ -61,7 +61,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by TV_WeaponRecorder when its object turns on.</remarks>
         internal void _WeaponStarted(TV_WeaponRecorder weapon)
         {
-            if (!_isRecording || _flyingCount == _MAX_WEAPONS_IN_FLIGHT) return;
+            if (!IsCapturing || _flyingCount == _MAX_WEAPONS_IN_FLIGHT) return;
             for (int i = 0; i < _flyingCount; i++)
                 if (_flying[i] == weapon) return;
             if (_trackCount == _trackKinds.Length) GrowTracks();

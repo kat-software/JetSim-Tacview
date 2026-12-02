@@ -595,6 +595,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             TV_Recorder r = recorder_Singleton;
+            r._StopLive(); // Its arrays are the last recording's again.
             _srcFrameKept = null;
             _srcRotationKept = null;
             _srcReferenceLatitude = r.ReferenceLatitude;

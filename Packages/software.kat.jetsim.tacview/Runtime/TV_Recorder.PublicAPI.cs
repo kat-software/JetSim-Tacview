@@ -12,7 +12,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <summary>How long the recording is, or the last one was.</summary>
         [PublicAPI]
-        public float RecordingSeconds => _isRecording ? Now() : _frameCount > 0 ? _frameTimes[_frameCount - 1] : 0f;
+        public float RecordingSeconds => _isRecording ? Now() : KeptSeconds();
 
         /// <summary>How long a recording can be. It stops by itself then.</summary>
         [PublicAPI]
@@ -106,12 +106,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region READING
 
         // For TV_Player and other readers of the last recording. The arrays are the recorder's own, so don't change them,
-        // and read the counts again after the next recording starts, because it writes over the same arrays.
+        // and read the counts again after the next recording starts, because it writes over the same arrays. While the local
+        // player watches live, these are the live capture's.
         // Frame data is indexed [frame * VehicleCount + vehicle]. Positions have the floating origin offset removed.
 
         /// <summary>Whether there's a recording to read: one in progress, or the last one.</summary>
         [PublicAPI]
-        public bool HasRecording => _frameCount > 0;
+        public bool HasRecording => KeptFrames > 0;
 
         [PublicAPI]
         public string RecordingId => _recordingId;
