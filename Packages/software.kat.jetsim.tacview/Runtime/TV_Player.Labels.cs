@@ -341,7 +341,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if ((shown & (TV_Preferences._IAS | TV_Preferences._CAS)) != 0)
             {
                 // What an airspeed indicator shows without errors of its own, which is the calibrated airspeed.
-                string calibrated = (CalibratedAirspeed(mach, altitude) * _KNOTS).ToString("0");
+                string calibrated = (TV_Flight.CalibratedAirspeed(mach, altitude) * _KNOTS).ToString("0");
                 if ((shown & TV_Preferences._IAS) != 0) AddLabelLine("IAS " + calibrated);
                 if ((shown & TV_Preferences._CAS) != 0) AddLabelLine("CAS " + calibrated);
             }
@@ -400,9 +400,40 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void AddMotion(int vehicle, int slot, Vector3 here)
         {
             int shown = _shown;
+            Vector3 velocity;
+            Vector3 acceleration;
+            MotionAt(vehicle, _pair, out velocity, out acceleration);
+            float speed = velocity.magnitude;
+            if ((shown & TV_Preferences._VERTICAL_SPEED) != 0) AddLabelLine("VS " + (velocity.y * _FEET_PER_MINUTE).ToString("+0;-0;0"));
+
+            // Parked, these lines stay, so a label doesn't change its size.
+            bool flying = speed >= _SLOW;
+            Quaternion rotation = _rotations[slot];
+            if ((shown & TV_Preferences._ANGLE_OF_ATTACK) != 0)
+                AddLabelLine("AoA " + (flying ? TV_Flight.AngleOfAttack(velocity, rotation).ToString("0.0") : "–"));
+            if ((shown & TV_Preferences._G_FORCE) != 0)
+            {
+                float recordedG = _verticalGs != null ? _verticalGs[slot] : float.NaN;
+                float g = float.IsNaN(recordedG) ? TV_Flight.LoadFactor(acceleration, rotation) : recordedG;
+                AddLabelLine("G " + g.ToString("0.0"));
+            }
+            if ((shown & (TV_Preferences._TURN_RATE | TV_Preferences._TURN_RADIUS)) == 0) return;
+            float turnDegrees = TV_Flight.TurnRate(velocity, acceleration);
+            if ((shown & TV_Preferences._TURN_RATE) != 0) AddLabelLine("TRT " + (flying ? turnDegrees.ToString("0.0") : "–"));
+            float radius = TV_Flight.TurnRadius(velocity, acceleration);
+            if ((shown & TV_Preferences._TURN_RADIUS) != 0) AddLabelLine("TRD " + (float.IsNaN(radius) ? "–" : (radius * _FEET).ToString("0")));
+        }
+
+        /// <summary>
+        /// A vehicle's velocity and acceleration at a frame, from the frames within a second to either side, as Tacview works
+        /// them out. A jump faster than any aircraft accelerates, such as a respawn, counts as none.
+        /// </summary>
+        private void MotionAt(int vehicle, int frame, out Vector3 velocity, out Vector3 acceleration)
+        {
             int n = _vehicleCount;
             int last = _frameCount - 1;
-            int now = _pair;
+            int now = frame;
+            Vector3 here = _positions[now * n + vehicle];
             float time = _frameTimes[now];
             int before = now;
             while (before > 0 && time - _frameTimes[before] < _DATA_WINDOW) before--;
@@ -415,43 +446,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector3 velocityAfter = spanAfter > 0f ? (_positions[after * n + vehicle] - here) / spanAfter : velocityBefore;
             if (spanBefore <= 0f) velocityBefore = velocityAfter;
             float span = (spanBefore + spanAfter) * 0.5f;
-            Vector3 acceleration = span > 0f ? (velocityAfter - velocityBefore) / span : Vector3.zero;
+            acceleration = span > 0f ? (velocityAfter - velocityBefore) / span : Vector3.zero;
             if (acceleration.sqrMagnitude > _MAX_ACCELERATION * _MAX_ACCELERATION)
             {
                 acceleration = Vector3.zero;
                 velocityBefore = velocityAfter;
             }
-            Vector3 velocity = (velocityBefore + velocityAfter) * 0.5f;
-            float speed = velocity.magnitude;
-            if ((shown & TV_Preferences._VERTICAL_SPEED) != 0) AddLabelLine("VS " + (velocity.y * _FEET_PER_MINUTE).ToString("+0;-0;0"));
-
-            // Parked, these lines stay, so a label doesn't change its size.
-            bool flying = speed >= _SLOW;
-            Quaternion rotation = _rotations[slot];
-            if ((shown & TV_Preferences._ANGLE_OF_ATTACK) != 0)
-            {
-                Vector3 flow = Quaternion.Inverse(rotation) * velocity;
-                AddLabelLine("AoA " + (flying ? (Mathf.Atan2(-flow.y, flow.z) * Mathf.Rad2Deg).ToString("0.0") : "–"));
-            }
-            if ((shown & TV_Preferences._G_FORCE) != 0)
-            {
-                float recordedG = _verticalGs != null ? _verticalGs[slot] : float.NaN;
-                float g = float.IsNaN(recordedG) ? Vector3.Dot(acceleration + new Vector3(0f, _GRAVITY, 0f), rotation * Vector3.up) / _GRAVITY : recordedG;
-                AddLabelLine("G " + g.ToString("0.0"));
-            }
-            if ((shown & (TV_Preferences._TURN_RATE | TV_Preferences._TURN_RADIUS)) == 0) return;
-            float turn = flying ? Vector3.Cross(velocity, acceleration).magnitude / (speed * speed) : 0f; // rad/s
-            float turnDegrees = turn * Mathf.Rad2Deg;
-            if ((shown & TV_Preferences._TURN_RATE) != 0) AddLabelLine("TRT " + (flying ? turnDegrees.ToString("0.0") : "–"));
-            if ((shown & TV_Preferences._TURN_RADIUS) != 0) AddLabelLine("TRD " + (turnDegrees < _STRAIGHT ? "–" : (speed / turn * _FEET).ToString("0")));
-        }
-
-        /// <summary>In m/s, from the Mach number and altitude, with the formula Tacview documents: the pressure the aircraft's speed adds, at sea level's.</summary>
-        private static float CalibratedAirspeed(float mach, float altitude)
-        {
-            float pressure = altitude < 11000f ? Mathf.Pow(1f - 2.25577e-5f * altitude, 5.25588f) : 0.223361f * Mathf.Exp((11000f - altitude) / 6341.62f); // Of sea level's.
-            float added = pressure * (Mathf.Pow(1f + 0.2f * mach * mach, 3.5f) - 1f);
-            return _SEA_LEVEL_SOUND * Mathf.Sqrt(5f * (Mathf.Pow(added + 1f, 2f / 7f) - 1f));
+            velocity = (velocityBefore + velocityAfter) * 0.5f;
         }
 
         #endregion // LABEL TEXTS
