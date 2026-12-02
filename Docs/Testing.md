@@ -27,7 +27,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 ## Live
 
 - A clicks **Live** while B flies and shoots. A's table shows B's aircraft, trails, tracers, missiles, flares and a kill, a little behind, and smoothly. B's table doesn't change. The lock is grey for A.
-- A records while watching live, stops, and goes back across the moment it stopped with **-10**. It goes on without a gap.
+- A records while watching live, stops, and goes back across the moments it started and stopped with **-10**. It goes on without a gap. The preview of that recording starts where the recording did, and its export opens in Tacview from there.
 - A binds keys to **Back 10 Seconds**, **Forward 10 Seconds** and **Live**, and uses them in live.
 - A goes back with **-10** and the timeline to watch the kill again, then clicks **Live**. Then A goes back and plays at 200% until it catches up. A clips the kill, saves it with **Save As**, exports it, and plays it for everyone. An earlier recording of A's that wasn't saved is still there and unsaved.
 - A starts recording while watching live, then stops. It goes on without a jump you'd notice, and the recording plays the same in the preview. A recording A hadn't saved before is still there after closing live, and saves.
