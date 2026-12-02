@@ -92,12 +92,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _SIZE_SHIFT = 20;
         private const int _USUAL_SIZE = 4;
         private const int _SPEED_SHIFT = 24;
+        private const int _SPEED_MASK = 7; // Its steps fit in three bits,
+        private const int _TEXT_LEFT = 1 << 27; // so the fourth has labels' text on the left.
         private const int _USUAL_SPEED = 4;
         private const int _OWN_VIEW = 1 << 19; // Turned the table's view off.
         // What everyone at the table sees the same, of the display and the looks. The rest is each player's own.
         private const int _DISPLAY_VIEW = _OUTLINED | _ENLARGED | _FIT_SLOTS | _LABELS_RIGHT | _STEP_MASK << _TEXT_SHIFT | _STEP_MASK << _SCALE_SHIFT | _STEP_MASK << _THICKNESS_SHIFT | _STEP_MASK << _OPACITY_SHIFT;
         private const int _LOOKS_VIEW = _STEP_MASK << _LABEL_OPACITY_SHIFT | _STEP_MASK << _TEXT_OPACITY_SHIFT | _STEP_MASK << _LINE_SHIFT | _STEP_MASK << _RADIUS_SHIFT
-            | _TEXT_MATCHES | _HEALTH_BAR | _FUEL_BAR;
+            | _TEXT_MATCHES | _HEALTH_BAR | _FUEL_BAR | _TEXT_LEFT;
         private readonly float[] _labelOpacities = { 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.65f, 0.7f, 0.8f, 0.9f, 1f };
         private readonly float[] _textOpacities = { 0.01f, 0.05f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1f };
         private readonly float[] _lineThicknesses = { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f, 6f, 8f };
@@ -144,6 +146,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private bool defaultTextMatchesOutline = true;
         [Tooltip("Labels to the top right of their aircraft, like Tacview's, instead of above them in the middle.")]
         [SerializeField] private bool defaultLabelsRight;
+        [Tooltip("Labels' lines start on the left, like Tacview's, instead of each in the middle.")]
+        [SerializeField] private bool defaultLabelTextLeft;
         [SerializeField] private bool defaultHealthBar = true;
         [SerializeField] private bool defaultFuelBar = true;
         [Tooltip("With two aircraft or weapons in the focus slots, the zoom changes by itself so both stay on the table.")]
@@ -202,6 +206,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject fuelBarCheck;
         [SerializeField] private GameObject fitSlotsCheck;
         [SerializeField] private GameObject labelsRightCheck;
+        [SerializeField] private GameObject textLeftCheck;
         [Tooltip("Where the preferences are shown as JSON to copy, and pasted to bring them in.")]
         [SerializeField] private TMP_InputField shareField;
         [Tooltip("What exporting or importing did.")]
@@ -360,7 +365,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             looks &= (1 << _VERSION_SHIFT) - 1;
             if (((looks >> _SIZE_SHIFT) & _STEP_MASK) == 0) looks |= _USUAL_SIZE << _SIZE_SHIFT;
-            if (((looks >> _SPEED_SHIFT) & _STEP_MASK) == 0) looks |= _USUAL_SPEED << _SPEED_SHIFT;
+            if (((looks >> _SPEED_SHIFT) & _SPEED_MASK) == 0) looks |= _USUAL_SPEED << _SPEED_SHIFT;
             return looks;
         }
 
@@ -483,7 +488,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 | Nearest(_sizes, 1, defaultTabletSize / 100f) << _SIZE_SHIFT
                 | Nearest(_speedSteps, 1, defaultSpeedStep / 100f) << _SPEED_SHIFT
                 | (defaultTextMatchesOutline ? _TEXT_MATCHES : 0) | (defaultHealthBar ? _HEALTH_BAR : 0) | (defaultFuelBar ? _FUEL_BAR : 0)
-                | (defaultTableView ? 0 : _OWN_VIEW);
+                | (defaultTableView ? 0 : _OWN_VIEW) | (defaultLabelTextLeft ? _TEXT_LEFT : 0);
             _level = _defaultLevel;
             _settings = _defaultSettings;
             _display = _defaultDisplay;
@@ -727,13 +732,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             int highest = values.Length - 1;
             int step = Mathf.Clamp(LookStep(shift, values) + by, lowest, highest);
-            int looks = Looks() & ~(_STEP_MASK << shift) | step << shift;
+            int looks = Looks() & ~(MaskOf(shift) << shift) | step << shift;
             if (feedback) feedback._Stepped(by > 0, (float)(step - lowest) / (highest - lowest));
             if (looks == Looks()) return;
             WriteLooks(looks);
         }
 
-        private int LookStep(int shift, float[] values) => Mathf.Min((Looks() >> shift) & _STEP_MASK, values.Length - 1);
+        private int LookStep(int shift, float[] values) => Mathf.Min((Looks() >> shift) & MaskOf(shift), values.Length - 1);
+
+        private int MaskOf(int shift) => shift == _SPEED_SHIFT ? _SPEED_MASK : _STEP_MASK;
 
         private void ApplyLooks()
         {
@@ -746,6 +753,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool textMatches = (looks & _TEXT_MATCHES) != 0;
             bool healthBar = (looks & _HEALTH_BAR) != 0;
             bool fuelBar = (looks & _FUEL_BAR) != 0;
+            bool left = (looks & _TEXT_LEFT) != 0;
+            player._SetLabelTextLeft(left);
+            if (textLeftCheck) textLeftCheck.SetActive(left);
 
             player._SetLabelLook(labelOpacity, textOpacity, textMatches, healthBar, fuelBar);
             player._SetLineThickness(line);
@@ -935,6 +945,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         public void _ToggleFitSlots() => ToggleDisplay(_FIT_SLOTS);
         public void _ToggleLabelsRight() => ToggleDisplay(_LABELS_RIGHT);
+        public void _ToggleTextLeft() => ToggleLook(_TEXT_LEFT);
         public void _LabelsFainter() => StepLook(_LABEL_OPACITY_SHIFT, _labelOpacities, 0, -1);
         public void _LabelsStronger() => StepLook(_LABEL_OPACITY_SHIFT, _labelOpacities, 0, 1);
         public void _TextFainter() => StepLook(_TEXT_OPACITY_SHIFT, _textOpacities, 0, -1);
