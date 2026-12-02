@@ -226,10 +226,13 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI progressText = MakeText(progress.transform, "Progress Text", "", 20f, 400f, 740f, 30f, 22f);
             Slider progressBar = MakeSlider(progress.transform, "Progress Bar", 20f, 434f, 740f, 22f, null, null, false);
 
-            MakeText(c, "Zoom Label", "Zoom", 20f, 480f, 90f, 40f, 26f);
-            Slider zoom = MakeSlider(c, "Zoom", 110f, 485f, 370f, 30f, playback, "_OnZoomChanged", true);
-            TextMeshProUGUI zoomText = MakeText(c, "Zoom Text", "100%", 495f, 480f, 80f, 40f, 20f);
-            Button followHeight = MakeButton(c, "Follow Height", 570f, 476f, 190f, 48f, playback, "_ToggleFollowHeight");
+            MakeText(c, "Zoom Label", "Zoom", 20f, 480f, 80f, 40f, 26f);
+            Slider zoom = MakeSlider(c, "Zoom", 100f, 485f, 190f, 30f, playback, "_OnZoomChanged", true);
+            TextMeshProUGUI zoomText = MakeText(c, "Zoom Text", "100%", 296f, 480f, 66f, 40f, 20f);
+            Button slot0 = SlotButton(c, "Slot 1", "All Aircraft", 368f, playback, "_OpenSlot0");
+            Button slot1 = SlotButton(c, "Slot 2", "None", 486f, playback, "_OpenSlot1");
+            Button followHeight = MakeButton(c, "Follow Height", 604f, 476f, 156f, 48f, playback, "_ToggleFollowHeight");
+            Set(controls, ("slot0Button", slot0), ("slot0Text", slot0.GetComponentInChildren<TextMeshProUGUI>()), ("slot1Button", slot1), ("slot1Text", slot1.GetComponentInChildren<TextMeshProUGUI>()));
 
             Set(controls, ("timeline", timeline), ("timeText", time), ("speedText", speed), ("zoomSlider", zoom), ("zoomText", zoomText), ("followHeightText", followHeight.GetComponentInChildren<TextMeshProUGUI>()), ("lockedIndicator", lockedText), ("unlockedIndicator", unlockedText),
                 ("lockButton", lockButton), ("previewIndicator", previewText), ("liveIndicator", liveText), ("liveText", live.GetComponentInChildren<TextMeshProUGUI>()), ("previewButton", preview), ("trimStartSlider", trimStart), ("trimEndSlider", trimEnd),
@@ -280,6 +283,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             // Last, so it covers everything else while it asks.
             MakeSaveAs(c, saved, saving, 1500f, 700f);
             MakeModal(c, saved, saving, 1500f, 700f);
+            BuildFocusPicker(c, controls, 1500f, 700f);
             BuildPreferences(c, preferences, 1500f, 700f);
             TV_UIFeedback feedback = AddFeedback(canvasObject);
             Set(preferences, ("feedback", feedback));
@@ -726,6 +730,63 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Set(preferences, ("radiusText", StepRow(list, "View Radius", Udon(preferences), "_RadiusSmaller", "_RadiusBigger")));
             BuildTabletSize(list, preferences);
             BuildSpeedStep(list, preferences);
+            BuildFitSlots(list, preferences);
+        }
+
+        public static void BuildFitSlots(RectTransform list, TV_Preferences preferences)
+        {
+            var check = new List<GameObject>();
+            CheckRow(list, "Fit Slots", "Zoom to Fit Both Focus Slots", 0f, Udon(preferences), "_ToggleFitSlots", check);
+            Set(preferences, ("fitSlotsCheck", check[0]));
+        }
+
+        private const int _PICKER_ROWS = 40; // As many as TV_PlaybackControls has _Pick events.
+
+        /// <summary>A focus slot's button, which says what's in it on a second line.</summary>
+        private static Button SlotButton(Transform parent, string label, string empty, float x, UdonBehaviour target, string eventName)
+        {
+            Button button = MakeButton(parent, label, x, 476f, 110f, 48f, target, eventName);
+            TextMeshProUGUI text = button.GetComponentInChildren<TextMeshProUGUI>();
+            text.text = label + "\n" + empty;
+            text.enableWordWrapping = false;
+            text.enableAutoSizing = true;
+            text.fontSizeMax = 18f;
+            text.fontSizeMin = 11f;
+            text.lineSpacing = -12f;
+            button.gameObject.AddComponent<CanvasGroup>(); // Greyed out with nothing loaded.
+            return button;
+        }
+
+        /// <summary>The window that picks what goes in a focus slot, over the controls, with a row for each aircraft and weapon.</summary>
+        public static void BuildFocusPicker(Transform canvas, TV_PlaybackControls controls, float width, float height)
+        {
+            UdonBehaviour udon = Udon(controls);
+            GameObject window = Make("Focus Picker", canvas, typeof(RectTransform));
+            Place((RectTransform)window.transform, 0f, 0f, width, height);
+            MakeOutside(window.transform, width, height, udon, "_ClosePicker");
+            Image panel = MakeImage(window.transform, "Focus Picker Panel", 20f, 20f, 740f, 660f, new Color(0.14f, 0.15f, 0.17f, 1f)); // Blocks clicks behind it.
+            TextMeshProUGUI title = MakeText(panel.transform, "Title", "Slot 1", 30f, 14f, 400f, 44f, 30f);
+            MakeButton(panel.transform, "Close", 600f, 14f, 130f, 44f, udon, "_ClosePicker").name = "Close Picker"; // The preferences have a Close.
+            RectTransform list = MakeList(panel.transform, "Focus List", 20f, 72f, 700f, 568f);
+            var rows = new List<GameObject>();
+            var texts = new List<TextMeshProUGUI>();
+            var swatches = new List<Image>();
+            for (int i = 0; i < _PICKER_ROWS; i++)
+            {
+                GameObject row = Row(list, "Target " + i, new Color(0.16f, 0.18f, 0.2f, 1f), udon, "_Pick" + i);
+                Image swatch = MakeImage(row.transform, "Side", 0f, 0f, 10f, _ROW_HEIGHT, Color.white);
+                swatch.raycastTarget = false;
+                TextMeshProUGUI label = MakeText(row.transform, "Label", "", 24f, 3f, 640f, 40f, 24f);
+                OneLine(label);
+                rows.Add(row);
+                texts.Add(label);
+                swatches.Add(swatch);
+            }
+            window.SetActive(false);
+            Set(controls, ("pickerRoot", window), ("pickerTitle", title));
+            SetArray(controls, "pickerRows", rows);
+            SetArray(controls, "pickerTexts", texts);
+            SetArray(controls, "pickerSwatches", swatches);
         }
 
         public static void BuildSpeedStep(RectTransform list, TV_Preferences preferences) =>
@@ -822,6 +883,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             switch (eventName)
             {
                 case "_Close":
+                case "_ClosePicker":
                 case "_SaveAsCancel":
                 case "_ModalCancel":
                 case "_CancelRecord":
@@ -830,6 +892,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 case "_RebindCancel":
                     return "_Back";
                 case "_Open":
+                case "_OpenSlot0":
+                case "_OpenSlot1":
                 case "_SaveAs":
                 case "_LevelMenu":
                 case "_SpeedMenu":
@@ -939,6 +1003,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                     case "_ConfirmRecord": IconBeside(button, TV_UIIcons._RECORD); break;
                     case "_Stop": IconBeside(button, TV_UIIcons._STOP); break;
                     case "_Close":
+                    case "_ClosePicker":
                     case "_CancelRecord":
                     case "_SaveAsCancel":
                     case "_ModalCancel": IconBeside(button, TV_UIIcons._CLOSE); break;
