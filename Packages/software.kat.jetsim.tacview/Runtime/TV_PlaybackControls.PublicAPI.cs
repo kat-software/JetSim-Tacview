@@ -85,6 +85,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public float Progress => ProgressValue();
 
+        /// <summary>
+        /// Shows what's happening in the world now, just for the local player, whether they're recording or not. It's about
+        /// 0.6 seconds behind. The shared replay waits until it's closed.
+        /// </summary>
+        [PublicAPI]
+        public void OpenLive() => OpenLive_Internal();
+
+        [PublicAPI]
+        public void CloseLive() => CloseLive_Internal();
+
+        [PublicAPI]
+        public bool IsLive => _live;
+
         /// <summary>Shows the shared recording for everyone, paused at the start.</summary>
         [PublicAPI]
         public void Show() => Show_Internal();

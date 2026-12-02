@@ -20,6 +20,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// else are refused, so a locked state can't be taken over.
     /// After recording, the recorder can preview their recording on the table. The preview is local: the controls drive
     /// the player directly and sync nothing, and the shared state waits until the preview closes.
+    /// Live shows what's happening in the world now. It's local too, and the recorder captures for it whether the local
+    /// player is recording or not.
     /// From the preview, Play for everyone sends the trimmed recording through a TV_SharedRecording, and the shared
     /// replay shows that recording once each client has decoded it.
     /// </remarks>
@@ -73,7 +75,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("Lock or unlock, whichever a click does.")]
         [SerializeField] private RawImage lockIcon;
         [SerializeField] private TextMeshProUGUI lockText;
-        [Tooltip("Greyed out for players who can't lock the controls, and in the preview, which the lock has nothing to do with. Leave it out of the next list.")]
+        [Tooltip("Greyed out for players who can't lock the controls, and in the preview and live, which the lock has nothing to do with. Leave it out of the next list.")]
         [SerializeField] private Selectable lockButton;
         [Tooltip("Greyed out for players who can't use the controls while they're locked.")]
         [SerializeField] private Selectable[] lockedSelectables = new Selectable[0];
@@ -85,6 +87,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject previewIndicator;
         [Tooltip("Opens and closes the preview. Point its On Click at _TogglePreview. It can only be clicked once you have a recording to preview.")]
         [SerializeField] private Selectable previewButton;
+        [Tooltip("Shown while you're watching live, which only you can see.")]
+        [SerializeField] private GameObject liveIndicator;
 
         [Header("Trim (preview only)")]
         [Tooltip("Where the kept part starts, from 0 to 1 like the timeline. Point its On Value Changed at _OnTrimChanged.")]
@@ -149,6 +153,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _near; // Either.
         private int _loadedShareId; // The share the player last loaded, to catch new ones.
         private bool _previewing;
+        private bool _live; // Watching what's happening now, just for the local player.
         private bool _sharing; // Encoding the preview to play it for everyone.
         private bool _previewSaved; // The preview shows a saved recording, from _previewReader, rather than the local player's last.
         private TV_CompactReader _previewReader;
@@ -275,6 +280,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void TogglePlay_Internal()
         {
+            if (_live) return;
             if (_previewing)
             {
                 if (player.Speed == 0f)
@@ -314,6 +320,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void Seek_Internal(float time)
         {
+            if (_live) return;
             if (_previewing)
             {
                 player.Seek(time);
@@ -329,6 +336,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void SetSpeed_Internal(float speed)
         {
+            if (_live) return;
             if (_previewing)
             {
                 player.SetSpeed(ClampSpeed(speed));
@@ -400,6 +408,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void OpenPreview_Internal()
         {
             if (_previewing || !CanPreview()) return;
+            EndLive();
             _previewing = true;
             _previewSaved = false;
             player.LoadLastRecording();
@@ -490,7 +499,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool started;
             if (_previewing && !_previewSaved) started = recorder_Singleton.ExportLastRecording(player.TrimStart, player.TrimEnd);
             else if (_previewing) started = _StartTableEncode(this, nameof(_OnExportEncoded)); // A saved recording, trimmed.
-            else if (_syncedShown && share._IsDecoded(_syncedShareId))
+            else if (HasShared())
             {
                 string id = share._GetReader().StartUtc.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture) + "-shared";
                 started = recorder_Singleton.ExportCompact(share._GetDecodedData(), id);
@@ -524,6 +533,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void OpenDecodedPreview(TV_CompactReader reader, byte[] data)
         {
             if (_tableEncoding || !reader.HasRecording) return;
+            EndLive();
             _previewing = true;
             _previewSaved = true;
             _previewReader = reader;
@@ -534,6 +544,37 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             UpdatePermissionUI();
             UpdateTrimUI();
             UpdateMarks();
+        }
+
+        /// <summary>Shows what's happening in the world now, just for the local player, instead of a preview or the shared replay.</summary>
+        private void OpenLive_Internal()
+        {
+            if (_live || _tableEncoding || _sharing) return;
+            _previewing = false;
+            _previewSaved = false;
+            _live = true;
+            player._SetLive(true);
+            StartTimers();
+            UpdatePermissionUI();
+            UpdateTrimUI();
+            ClearMarks();
+        }
+
+        /// <summary>Back to the shared replay, at the synced time.</summary>
+        private void CloseLive_Internal()
+        {
+            if (!_live) return;
+            EndLive();
+            ApplyState();
+        }
+
+        private void EndLive()
+        {
+            if (!_live) return;
+            _live = false;
+            player._SetLive(false);
+            _loadedShareId = 0; // Live replaced what the player had loaded.
+            _marksVersion = -1;
         }
 
         private bool IsTrimmed() => player.TrimStart > 0f || player.TrimEnd < player.Duration;
@@ -548,7 +589,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Whether there's a recording on the table to share, save or export: the preview, or a decoded shared recording.</summary>
         private bool HasTable() => _previewing || HasShared();
 
-        private bool HasShared() => _syncedShown && share._IsDecoded(_syncedShareId);
+        private bool HasShared() => !_live && _syncedShown && share._IsDecoded(_syncedShareId);
 
         /// <summary>Whether the local player has stopped a recording that isn't saved yet.</summary>
         /// <remarks>Called by TV_SavedRecordings.</remarks>
@@ -713,15 +754,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Puts a mark on the timeline for each kill, take-off, landing, missile, bomb and burst of shooting, when the player's recording changes.</summary>
         private void UpdateMarks()
         {
-            if (!marksRoot) return;
+            if (!marksRoot || _live) return;
             int version = player._GetMarksVersion();
             if (version == _marksVersion) return;
             _marksVersion = version;
             float duration = player.IsLoaded ? player.Duration : 0f;
             int events = player.EventCount;
 
-            for (int i = 0; i < _markCount; i++) Destroy(_marks[i]);
-            _markCount = 0;
+            ClearMarks();
             if (duration <= 0f) return;
 
             float[] times = player.EventTimes;
@@ -743,6 +783,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             for (int e = 0; e < events; e++)
                 if (kinds[e] == 1) AddMark(killMark, times[e], duration);
+        }
+
+        private void ClearMarks()
+        {
+            for (int i = 0; i < _markCount; i++) Destroy(_marks[i]);
+            _markCount = 0;
         }
 
         private void AddMark(GameObject template, float time, float duration)
@@ -818,7 +864,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (uiRoot) uiRoot.SetActive(true);
             player._SetAwake(true);
             share._OnNear();
-            if (_previewing)
+            if (_previewing || _live)
             {
                 StartTimers();
                 UpdatePermissionUI();
@@ -882,7 +928,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void ApplyState()
         {
             if (!_IsNear()) return; // Done when they're back.
-            if (_previewing)
+            if (_previewing || _live)
             {
                 UpdatePermissionUI();
                 return;
@@ -929,7 +975,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _timelineTween.Kill();
             if (!_IsNear()) return;
             UpdateTimeUI();
-            if (!player.IsPlaying) return;
+            if (_live || !player.IsPlaying) return;
 
             _tick = VRCTween.DelayedCall(this, nameof(_Tick), _TICK_INTERVAL);
             StartTimelineTween();
@@ -962,7 +1008,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
         public void _Tick()
         {
-            if (!player.IsPlaying)
+            if (_live || !player.IsPlaying)
             {
                 UpdateTimeUI();
                 return;
@@ -1002,6 +1048,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void UpdateTimeUI()
         {
+            if (_live)
+            {
+                if (timeline) timeline.SetValueWithoutNotify(1f);
+                if (playIcon) playIcon.uvRect = TV_Utils.IconRect(TV_UIIcons._PAUSE);
+                if (timeText) timeText.text = "Live";
+                if (speedText) speedText.text = "100%";
+                return;
+            }
             float duration = player.IsLoaded ? player.Duration : 0f;
             float time = player.IsLoaded ? player.CurrentTime : 0f;
             if (timeline) timeline.SetValueWithoutNotify(duration > 0f ? time / duration : 0f);
@@ -1020,10 +1074,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void UpdatePermissionUI()
         {
             if (!_IsNear()) return;
-            bool canControl = _previewing || CanControl();
+            bool canControl = !_live && (_previewing || CanControl());
             foreach (Selectable selectable in lockedSelectables)
                 TV_Utils.SetInteractable(selectable, canControl);
-            if (lockButton) TV_Utils.SetInteractable(lockButton, !_previewing && IsPrivileged(_localPlayer));
+            if (lockButton) TV_Utils.SetInteractable(lockButton, !_previewing && !_live && IsPrivileged(_localPlayer));
             if (lockedIndicator) lockedIndicator.SetActive(_syncedLocked);
             if (unlockedIndicator) unlockedIndicator.SetActive(!_syncedLocked);
             if (shownIcon) shownIcon.uvRect = TV_Utils.IconRect(_syncedShown ? TV_UIIcons._HIDE : TV_UIIcons._SHOW);
@@ -1031,6 +1085,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (lockIcon) lockIcon.uvRect = TV_Utils.IconRect(_syncedLocked ? TV_UIIcons._UNLOCK : TV_UIIcons._LOCK);
             if (lockText) lockText.text = _syncedLocked ? "Unlock" : "Lock";
             if (previewIndicator) previewIndicator.SetActive(_previewing);
+            if (liveIndicator) liveIndicator.SetActive(_live);
             if (previewButton) TV_Utils.SetInteractable(previewButton, _previewing || CanPreview());
             if (exportButton) TV_Utils.SetInteractable(exportButton, CanExport());
             UpdateStatusUI();
@@ -1043,7 +1098,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!statusText) return;
 
             string status = _status;
-            if (status == "" && !_previewing && _syncedShown)
+            if (status == "" && !_previewing && !_live && _syncedShown)
             {
                 if (_syncedShareId == 0) status = "Nothing's been shared yet.";
                 else if (!share._IsDecoded(_syncedShareId)) status = "Loading the shared recording…";
@@ -1081,7 +1136,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!timeline) return;
             // The timeline tween sets the value with a notify, which isn't a seek.
             if (IsTweenedValue()) return;
-            if (!(_previewing || CanControl()) || !player.IsLoaded)
+            if (_live || !(_previewing || CanControl()) || !player.IsLoaded)
             {
                 UpdateTimeUI();
                 return;
@@ -1132,6 +1187,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _ToggleShown()
         {
+            if (_live) return;
             if (_syncedShown) Hide_Internal();
             else Show_Internal();
         }
@@ -1139,7 +1195,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _ToggleLock()
         {
-            if (!_previewing) SetLocked_Internal(!_syncedLocked); // Nothing to do with a preview, which is only here.
+            if (!_previewing && !_live) SetLocked_Internal(!_syncedLocked); // Nothing to do with what's only here.
         }
 
         /// <remarks>Public for the trim sliders' On Value Changed. Don't call this.</remarks>
@@ -1178,6 +1234,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_previewing) ClosePreview_Internal();
             else OpenPreview_Internal();
+        }
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _ToggleLive()
+        {
+            if (_live) CloseLive_Internal();
+            else OpenLive_Internal();
         }
 
         private float CurrentSpeed() => _previewing ? player.Speed : _syncedSpeed;
