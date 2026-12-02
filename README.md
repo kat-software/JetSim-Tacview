@@ -83,6 +83,7 @@ Drop the `Tacview Table` prefab into the world, next to the `Tacview` prefab. It
 * **Models:** give each vehicle recorder a **Table Model** at its real size in metres; the table scales it with the map. The missile, AGM and bomb models are from SaccFlightAndVehicles (MIT). Its pivot goes where the tracked transform's is. Vehicles without one use the fallback model under **Player/Templates**, where the label, line, outline, trail, explosion, tracer, flare, missile and bomb templates are too. At 1× a 15 m aircraft is 1.2 mm on the table, so **Model Scale** on the player can make them bigger than real. The main directional light, vertex lights and light probes light the models and terrain; other realtime lights don't. Models, trails and label borders have the vehicle recorder's colour. Building makes a mesh for each model's outline, in `Assets/KatSoftware/JetSim/Tacview/Outlines`; it's drawn along the model's edges. Models' materials are drawn at a render queue of 2995 at least, so opaque ones don't receive shadows on the table.
 * **Preferences:** a window with what each player's own labels and lines show. See below.
 * **The tablet:** the UI is on a tablet each player has one of their own of. Pick it up by its edge and take it along: the table works for you while it's with you, as if you stood at it. Let go of, it floats where it is. Left behind for 10 seconds, it goes back to its home at the edge of the view. Turn **Tablet Home** around the table's middle to put that on another side, or empty the tablet's **Table Middle** to have it stay where you put it. **Tablet Size** in the preferences is from 50 to 200%.
+* **Live:** the table shows what's happening in the world now, just for you, about 0.6 s behind: aircraft, trails, labels, guns, missiles, bombs, flares, chaff and kills. It works whether you're recording or not, and doesn't touch your last recording, saved or not. While you watch, your client captures as it would to record, and it stops when you close it or walk away from the table.
 * **Keybinds:** desktop players can bind keys in the preferences, under **Keybinds**: play, jumps, speed, kills, zoom, recording, the tablet and more. None are bound at first. Players in VR or on a phone don't see it. Keys do nothing while typing in the table's own fields, but Udon can't tell when someone types in VRChat's chat.
 * **The zone:** the table only does anything for players inside its **Zone** trigger, a sphere as big as the **View Radius** in each player's preferences, 2 m at first. Outside it, the UI and replay are off, and a shared recording isn't decoded until they come. A trigger of any other shape stays the size you make it.
 * **The lock:** add display names to the controls' **Allow List** to let them use the controls while they're locked, besides the instance owner. The master can too, while the instance owner isn't there.
@@ -166,7 +167,17 @@ The UI is optional: a scroll view's content and a row template for the list, a d
 
 ### Loading from a URL
 
-The converter also writes a `.jstc` file next to each `.zip.acmi`: the recording in the compact format, about 21 KB per 10 minutes of 4 jets. Host it somewhere VRChat loads strings from, and a `TV_UrlLoader` (with a `TV_CompactReader` on the same object) loads it onto the table's preview: from a `VRCUrlInputField` on `_LoadFromField`, from its preset URLs with `LoadPreset`, or with `LoadUrl`. From the preview it can be played for everyone or saved like any other.
+The converter writes a `.jstc` file next to each `.zip.acmi`: the recording in the compact format, about 21 KB per 10 minutes of 4 jets. Host it somewhere VRChat loads strings from, and a `TV_UrlLoader` (with a `TV_CompactReader` on the same object) loads it onto the table's preview: from a `VRCUrlInputField` on `_LoadFromField`, from its preset URLs with `LoadPreset`, or with `LoadUrl`. From the preview it can be played for everyone or saved like any other.
+
+### Recordings from other games
+
+The converter also turns an ACMI file (`.zip.acmi`, `.txt.acmi`, `.acmi`) from any game into a `.jstc` file for the table. Drop it on `JetSimTacview.exe`, which writes the `.jstc` beside it, or on [tacview.kat.software](https://tacview.kat.software).
+
+* It has the aircraft that move, with their pilots, speed, health and fuel when the game gives them, and missiles, rockets, bombs, gunfire, flares, chaff and kills. Ships and ground vehicles are only in it when there are no aircraft, since the table's models are aircraft.
+* A type with a model of its own on the table uses that, by its name, such as `FA-18C_hornet`. The others use the fallback model.
+* The fight is put around the world's origin. A fight much bigger than the map makes the map smaller on the table, so all of it fits.
+* Most games don't say who fired what or who shot down whom, so the converter works it out from what was closest.
+* Tacview 1.x files and 7z archives have to be saved again in Tacview as `.zip.acmi`. Files from DCS servers that scramble positions (`PlaybackDelay`) can't be read.
 
 ---
 
@@ -183,7 +194,7 @@ Trimmed, shared and saved exports get `-trimmed`, `-shared` and `-saved` after t
 
 The converter turns those lines into a `.zip.acmi` file Tacview opens. The easiest way is [tacview.kat.software](https://tacview.kat.software), which reads the log in your browser and doesn't upload it. Or download `JetSimTacview-<version>.exe` from the [latest release](https://github.com/kat-software/JetSim-Tacview/releases/latest) and double-click it after you leave VRChat. It needs nothing else installed.
 
-Without arguments it reads the newest log in `%USERPROFILE%\AppData\LocalLow\VRChat\VRChat` and writes one file per recording into the folder it runs from. From a terminal, pass a log path to read another log (the Unity Editor's `Editor.log` works too), and `--out <folder>` to write somewhere else:
+Without arguments it reads the newest log in `%USERPROFILE%\AppData\LocalLow\VRChat\VRChat` and writes its files into the folder it runs from. You can also drop logs and ACMI files on it. From a terminal, pass a log path to read another log (the Unity Editor's `Editor.log` works too), and `--out <folder>` to write somewhere else:
 
 ```powershell
 .\JetSimTacview.exe "$env:LOCALAPPDATA\Unity\Editor\Editor.log" --out "$env:USERPROFILE\Documents\Tacview"

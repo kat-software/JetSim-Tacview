@@ -18,6 +18,13 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 7. B tries to play a recording for everyone anyway, through the API if it's handy. Nothing changes on anyone's table.
 8. A unlocks. B's buttons work again. The Lock button is grey for B either way, and for A in the preview. Then A, the instance owner, locks and leaves. B, the new master, can use the controls and unlock them, but C can't. When A comes back, only A can.
 
+## Live
+
+- A clicks **Live** while B flies and shoots. A's table shows B's aircraft, trails, tracers, missiles, flares and a kill, a little behind, and smoothly. B's table doesn't change. The lock is grey for A.
+- A starts recording while watching live, then stops. It goes on without a jump you'd notice, and the recording plays the same in the preview. A recording A hadn't saved before is still there after closing live, and saves.
+- Two tables, or A and B both watching: each sees it.
+- Watch for ten minutes in a busy fight, and note the frame rate with live on and off.
+
 ## Saved recordings
 
 9. A stops a recording and, without a preview, clicks **Save As…**, which says it's the new recording. With a shared recording on the table, a button in the window switches to that. A types a name with the VRChat keyboard, and saves. On B, **Player >** shows A's recordings, with the new one under that name and naming A as the recorder. Time how long it takes to appear for B. Selecting it lists the pilots who flew in it.
