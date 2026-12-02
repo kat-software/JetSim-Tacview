@@ -1859,7 +1859,7 @@ MonoBehaviour:
       Data: 124|UnityEngine.TooltipAttribute, UnityEngine.CoreModule
     - Name: tooltip
       Entry: 1
-      Data: 'The Live button''s text: Exit Live while following live, otherwise Live.'
+      Data: 'The Live button''s text: Stop Live while following live, otherwise Live.'
     - Name: 
       Entry: 8
       Data: 
