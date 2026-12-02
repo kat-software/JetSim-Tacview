@@ -237,6 +237,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 ("marksRoot", marks), ("killMark", killMark), ("takeOffMark", takeOffMark), ("landingMark", landingMark), ("exportButton", export),
                 ("progressBar", progressBar), ("progressRoot", progress), ("progressText", progressText));
 
+            Set(controls, ("preferences", preferences));
             SetArray(controls, "trimShadesBefore", new List<RectTransform> { timelineBefore, barBefore });
             SetArray(controls, "trimShadesAfter", new List<RectTransform> { timelineAfter, barAfter });
 
@@ -395,7 +396,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             return tablet;
         }
 
-        private static readonly string[] _keyActions = { "Play / Pause", "Restart", "Slower", "Faster", "Previous Kill", "Next Kill", "Back 5 Seconds", "Forward 5 Seconds", "Zoom In", "Zoom Out", "Show / Hide", "Lock / Unlock", "Preview", "Follow Height", "Record / Stop", "Save Recording", "Preferences", "Bring / Put Back the Tablet" };
+        private static readonly string[] _keyActions = { "Play / Pause", "Restart", "Slower", "Faster", "Previous Kill", "Next Kill", "Back 10 Seconds", "Forward 10 Seconds", "Zoom In", "Zoom Out", "Show / Hide", "Lock / Unlock", "Preview", "Follow Height", "Record / Stop", "Save Recording", "Preferences", "Bring / Put Back the Tablet", "Live" };
 
         /// <summary>The keybinds, and their menu over the preferences.</summary>
         public static TV_Keybinds BuildKeybinds(Transform root, GameObject canvas, TV_PlaybackControls controls, TV_Player player, TV_Preferences preferences, TV_SavedRecordings saved, TV_UrlLoader loader)
@@ -579,6 +580,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             RectTransform list = MakeList(panel.transform, "Preferences List", 20f, 72f, 720f, height - 132f);
             var checks = new List<GameObject>();
 
+            BuildTableView(list, preferences);
             // The check rows are in the settings' bit order, so their check marks are too.
             HeadingRow(list, "Labels");
             TextMeshProUGUI textSize = StepRow(list, "Text Size", udon, "_TextSmaller", "_TextBigger"); // Over the declutter level, which changes everything under it.
@@ -670,6 +672,22 @@ namespace KatSoftware.JetSim.Tacview.Editor
             foreach (GameObject option in energies) option.SetActive(false);
             foreach (GameObject option in fuels) option.SetActive(false);
             window.SetActive(false);
+        }
+
+        /// <summary>Same View for Everyone, first, with what it means now under it. Returns the rows.</summary>
+        public static List<GameObject> BuildTableView(RectTransform list, TV_Preferences preferences)
+        {
+            UdonBehaviour udon = Udon(preferences);
+            var checks = new List<GameObject>();
+            GameObject row = CheckRow(list, "Same View", "Same View for Everyone", 0f, udon, "_ToggleTableView", checks);
+            GameObject about = Make("Same View Text", list, typeof(RectTransform), typeof(LayoutElement));
+            about.GetComponent<LayoutElement>().preferredHeight = 56f;
+            TextMeshProUGUI text = MakeText(about.transform, "Text", "", 16f, 0f, 680f, 56f, 18f);
+            text.enableWordWrapping = true;
+            text.color = new Color(1f, 1f, 1f, 0.7f);
+            text.raycastTarget = false;
+            Set(preferences, ("tableViewCheck", checks[0]), ("tableViewText", text));
+            return new List<GameObject> { row, about };
         }
 
         /// <summary>How labels look, over the declutter level, which changes everything under it.</summary>
