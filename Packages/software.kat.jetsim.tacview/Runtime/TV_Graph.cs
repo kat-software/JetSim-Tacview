@@ -379,7 +379,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <summary>
         /// The texture, with what the shader needs in the last row: how many points, the range and which aircraft have a line,
-        /// then the oldest point's column and how many steps the clock is past the newest point.
+        /// then the oldest point's column, how many steps the clock is past the newest point, the step and the newest point's place.
         /// </summary>
         private void Upload()
         {
@@ -391,7 +391,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (plot) plot.texture = _texture;
             }
             float past = Mathf.Clamp01(player.CurrentTime / _step - _newest);
-            Color where = new Color(Column(_newest + 1), past, 0f, 0f); // The oldest's column is the one after the newest's.
+            Color where = new Color(Column(_newest + 1), past, _step, _newest); // The oldest's column is the one after the newest's. The step and place give the grid its times.
             if (!_changed && _pixels[4 * _SAMPLES + 1] == where) return;
             int mask = 0;
             for (int v = 0; v < _vehicles; v++)

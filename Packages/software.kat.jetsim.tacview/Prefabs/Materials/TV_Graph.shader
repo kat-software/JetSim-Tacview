@@ -1,16 +1,19 @@
 // The graph's lines, for a RawImage on the UI: all of them in one pass, from a float texture TV_Graph fills. Each row of
 // pixels has a point of four aircraft, one in each channel, the samples evenly apart in time and wrapped around the row,
 // and the last row's first pixel says how many samples there are, the lowest and highest value the chart shows, and which
-// aircraft have a line. Its second says which column has the oldest sample, and how far past the newest sample the right
-// edge is, in samples, so the lines scroll smoothly between samples. Each line is drawn by its distance to the segments
-// near the pixel, so it's as wide everywhere and its edges fade over a pixel. Like Udonity's graph, Udon only writes
-// numbers; the shader does the drawing.
+// aircraft have a line. Its second says which column has the oldest sample, how far past the newest sample the right
+// edge is, in samples, so the lines scroll smoothly between samples, the seconds between samples and the newest sample's
+// place on their grid, so its time. Each line is drawn by its distance to the segments near the pixel, so it's as wide
+// everywhere and its edges fade over a pixel. Under them is a grid, a line at round times and round values, which moves
+// with the lines; its lines are a pixel wide at any size, by the same distances in pixels. Like Udonity's graph, Udon only
+// writes numbers; the shader does the drawing.
 Shader "KatSoftware/JetSim/Tacview/Graph"
 {
     Properties
     {
         [PerRendererData] _MainTex ("Data", 2D) = "black" {}
         _Width ("Line width, in pixels", Float) = 2.5
+        _GridOpacity ("Grid opacity", Range(0, 1)) = 0.12
         // Unity's UI sets these for masks.
         [HideInInspector] _StencilComp ("Stencil Comparison", Float) = 8
         [HideInInspector] _Stencil ("Stencil ID", Float) = 0
@@ -49,6 +52,7 @@ Shader "KatSoftware/JetSim/Tacview/Graph"
             sampler2D _MainTex;
             float4 _MainTex_TexelSize;
             float _Width;
+            float _GridOpacity;
 
             // TV_Graph's palette, in the same order.
             static const float3 _PALETTE[16] =
@@ -59,6 +63,9 @@ Shader "KatSoftware/JetSim/Tacview/Graph"
                 float3(0.55, 0.3, 0.85), float3(0.15, 0.7, 0.65), float3(0.85, 0.3, 0.55), float3(0.6, 0.6, 0.6),
             };
             static const int _REACH = 3; // Samples to either side whose segments are looked at.
+            static const float _TIME_STEPS[10] = { 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300 }; // Seconds between grid lines.
+            static const float _GRID_LINES = 8; // At most, across, for the times; about 6 up for the values.
+            static const float _CROWDED = 4; // Pixels apart where grid lines start to fade, gone at half this.
 
             struct appdata
             {
@@ -108,6 +115,34 @@ Shader "KatSoftware/JetSim/Tacview/Graph"
                 return length(p - (a + ab * t));
             }
 
+            // The first round time that leaves at most _GRID_LINES lines across.
+            float TimeStep(float seconds)
+            {
+                float want = seconds / _GRID_LINES;
+                [unroll]
+                for (int k = 0; k < 10; k++)
+                    if (_TIME_STEPS[k] >= want) return _TIME_STEPS[k];
+                return ceil(want / 600) * 600;
+            }
+
+            // 1, 2 or 5 times a power of ten, for about six lines up.
+            float ValueStep(float range)
+            {
+                float raw = range / 6;
+                float power = pow(10, floor(log10(raw)));
+                float m = raw / power;
+                return power * (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10);
+            }
+
+            // How much of a pixel-wide grid line covers this pixel: its distance to the nearest one, in pixels, with lines
+            // that are too close together faded out.
+            float GridLine(float position, float spacing, float perPixel)
+            {
+                float pixels = abs(position - round(position / spacing) * spacing) / perPixel;
+                float apart = spacing / perPixel;
+                return saturate(1 - pixels) * saturate((apart - _CROWDED * 0.5) / (_CROWDED * 0.5));
+            }
+
             fixed4 frag(v2f i) : SV_Target
             {
                 float4 info = Texel(0, 4); // Samples, lowest, highest, which aircraft.
@@ -119,12 +154,18 @@ Shader "KatSoftware/JetSim/Tacview/Graph"
                 float span = count - 1;
                 float range = max(info.z - info.y, 1e-6);
                 int mask = (int)info.w;
-                float4 where = Texel(1, 4); // The oldest sample's column, and how far past the newest the right edge is.
+                float4 where = Texel(1, 4); // The oldest sample's column, how far past the newest the right edge is, the seconds between samples, and the newest's place.
                 float oldest = where.x;
                 float past = where.y;
                 int nearest = (int)floor(i.uv.x * span + past);
+
+                // The grid, under the lines: the time and the value at this pixel, and how much of either a pixel is.
+                float seconds = span * where.z;
+                float time = (where.w + past) * where.z - (1 - i.uv.x) * seconds;
+                float value = info.y + i.uv.y * range;
+                float grid = max(GridLine(time, TimeStep(seconds), seconds / pixels.x), GridLine(value, ValueStep(range), range / pixels.y));
+                float4 result = float4(1, 1, 1, 1) * (grid * _GridOpacity); // White, which is the same in either colour space.
                 float half_ = _Width * 0.5;
-                float4 result = 0;
                 for (int group = 0; group < 4; group++)
                 {
                     if (((mask >> (group * 4)) & 15) == 0) continue;
