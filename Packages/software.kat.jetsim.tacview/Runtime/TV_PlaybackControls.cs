@@ -89,7 +89,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private Selectable previewButton;
         [Tooltip("Shown while you're watching live, which only you can see.")]
         [SerializeField] private GameObject liveIndicator;
-        [Tooltip("The Live button's text: Exit Live while following live, otherwise Live.")]
+        [Tooltip("The Live button's text: Stop Live while following live, otherwise Live.")]
         [SerializeField] private TextMeshProUGUI liveText;
 
         [Header("Trim (preview only)")]
@@ -1160,7 +1160,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void UpdateTimeUI()
         {
-            if (liveText) liveText.text = !_live ? "Live" : player._IsFollowingLive() ? "Exit Live" : "Live";
+            if (liveText) liveText.text = !_live ? "Live" : player._IsFollowingLive() ? "Stop Live" : "Live";
             if (_live)
             {
                 float first = player.FirstTime;

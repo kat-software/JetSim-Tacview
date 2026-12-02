@@ -900,7 +900,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                     case "_NextKill": IconBeside(button, TV_UIIcons._NEXT, "Kill", right: true); break;
                     case "_ToggleShown": IconBeside(button, TV_UIIcons._SHOW, "Show", widest: "Show"); break;
                     case "_ToggleLock": IconBeside(button, TV_UIIcons._LOCK, "Lock", widest: "Unlock"); break;
-                    case "_ToggleLive": IconBeside(button, TV_UIIcons._RECORD, widest: "Exit Live"); break;
+                    case "_ToggleLive": IconBeside(button, TV_UIIcons._RECORD, widest: "Stop Live"); break;
                     case "_TogglePreview": IconBeside(button, TV_UIIcons._PREVIEW); break;
                     case "_PlayForEveryone": IconBeside(button, TV_UIIcons._EVERYONE); break;
                     case "_ExportToLog": IconBeside(button, TV_UIIcons._EXPORT); break;
