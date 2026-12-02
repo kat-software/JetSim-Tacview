@@ -136,6 +136,35 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _vehicleIndex = (int)packed[14];
         }
 
+        /// <summary>Forgets the bullets sampled and the hits before a time, for a live capture that's full.</summary>
+        /// <remarks>Public so TV_Recorder can call it. Don't call this.</remarks>
+        public void _DropBefore(float time)
+        {
+            int cut = 0;
+            while (cut < _spawnCount && _spawnSampleTimes[cut] < time) cut++;
+            if (cut > 0)
+            {
+                int keep = _spawnCount - cut;
+                System.Array.Copy(_spawnSampleTimes, cut, _spawnSampleTimes, 0, keep);
+                System.Array.Copy(_spawnTimes, cut, _spawnTimes, 0, keep);
+                System.Array.Copy(_deathTimes, cut, _deathTimes, 0, keep);
+                System.Array.Copy(_spawnIds, cut, _spawnIds, 0, keep);
+                System.Array.Copy(_spawnPositions, cut, _spawnPositions, 0, keep);
+                System.Array.Copy(_spawnVelocities, cut, _spawnVelocities, 0, keep);
+                System.Array.Copy(_spawnGravityScales, cut, _spawnGravityScales, 0, keep);
+                System.Array.Copy(_spawnGuns, cut, _spawnGuns, 0, keep);
+                _spawnCount = keep;
+            }
+            cut = 0;
+            while (cut < _hitCount && _hitTimes[cut] < time) cut++;
+            if (cut == 0) return;
+            int hits = _hitCount - cut;
+            System.Array.Copy(_hitTimes, cut, _hitTimes, 0, hits);
+            System.Array.Copy(_hitPositions, cut, _hitPositions, 0, hits);
+            System.Array.Copy(_hitRadii, cut, _hitRadii, 0, hits);
+            _hitCount = hits;
+        }
+
         public int SpawnCount => _spawnCount;
         public float[] SpawnSampleTimes => _spawnSampleTimes;
         public float[] SpawnTimes => _spawnTimes;
