@@ -64,6 +64,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("A transform that stays where the world origin started, like the anchor on a floating origin manager. Positions are recorded relative to it, so a recording doesn't jump when the origin moves. Leave it empty if the world never moves.")]
         [SerializeField] private Transform originAnchor;
 
+        [Header("Live")]
+        [Tooltip("How far back a table watching live can go, while nobody's recording. It keeps up to half again as much, and drops the oldest part when that's full.")]
+        [SerializeField] private float liveBufferMinutes = 10f;
+
         [Header("Tacview")]
         [Tooltip("The title of every recording, like the world's name.")]
         [SerializeField] private string title = "";
@@ -158,6 +162,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             framesPerSecond = Mathf.Clamp(framesPerSecond, 0.1f, 60f);
             maxRecordingMinutes = Mathf.Clamp(maxRecordingMinutes, 0.1f, 240f);
+            liveBufferMinutes = Mathf.Clamp(liveBufferMinutes, 0.5f, 60f);
         }
 
         #endregion // FIELD VALIDATION
@@ -195,10 +200,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _recordingTimer -= _secondsPerFrame;
             if (_isLive && _frameCount == _maxFrames)
             {
-                // Full, so it starts over.
-                StopCapture();
-                StartCapture();
-                return;
+                // Full: the oldest part goes, unless a clip of it is being encoded, when this frame waits.
+                if (compactWriter_Singleton && compactWriter_Singleton.IsEncoding) return;
+                DropOldest();
             }
             BeginFrame();
         }
@@ -225,7 +229,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // The tables that watch live go on with the recording.
             _StopLive();
             // Nothing's made before the first recording, and vehicles may have been registered since.
-            if (_allocatedVehicles != vehicleDescriptors.Length) AllocateFrames();
+            if (_allocatedVehicles != vehicleDescriptors.Length) AllocateFrames(maxRecordingMinutes);
 
             _isRecording = true;
             _unsaved = false;
@@ -452,12 +456,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Vector3 GetOriginOffset() => originAnchor ? originAnchor.position : Vector3.zero;
 
         /// <summary>Makes the frame arrays for the registered vehicles. They're sized for the longest recording up front, so recording never allocates.</summary>
-        private void AllocateFrames()
+        private void AllocateFrames(float minutes)
         {
             _secondsPerFrame = 1f / framesPerSecond;
             _vehicleCount = vehicleDescriptors.Length;
             _allocatedVehicles = _vehicleCount;
-            _maxFrames = Mathf.CeilToInt(maxRecordingMinutes * 60f * framesPerSecond) + 1;
+            _maxFrames = Mathf.CeilToInt(minutes * 60f * framesPerSecond) + 1;
 
             int slots = _maxFrames * _vehicleCount;
             _frameTimes = new float[_maxFrames];

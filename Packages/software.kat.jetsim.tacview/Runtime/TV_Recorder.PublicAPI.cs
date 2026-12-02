@@ -263,9 +263,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <summary>When the recording started, in UTC.</summary>
         [PublicAPI]
-        public System.DateTime StartUtc => _recordingStartUtc;
+        public System.DateTime StartUtc => _isLive ? _liveStartUtc : _recordingStartUtc;
         /// <summary>The display name of the player who made the last recording.</summary>
-        public string RecordedBy => _recordedBy;
+        public string RecordedBy => _isLive ? _liveBy : _recordedBy;
 
         [PublicAPI]
         public string[] VehicleObjectTypes => _vehicleObjectTypes;

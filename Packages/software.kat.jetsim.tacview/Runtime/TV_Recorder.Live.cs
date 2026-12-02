@@ -13,7 +13,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     {
         #region LIVE
 
+        private const float _LIVE_ROOM = 1.5f; // The buffer, of what's kept.
+        private const float _BULLET_LIFE = 10f; // Seconds. Bullets sampled this long before the oldest frame may still fly.
+
         private bool _isLive; // Capturing only to be watched.
+        private System.DateTime _liveStartUtc;
+        private string _liveBy = "";
         private int _capture; // Counts up whenever a capture starts over, so a table knows to load it again.
         private int _watchers;
         private object[] _kept; // The last recording, while live.
@@ -64,12 +69,142 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 MakeLiveArrays();
                 _allocatedVehicles = -1;
             }
-            if (_allocatedVehicles != vehicleDescriptors.Length) AllocateFrames();
+            if (_allocatedVehicles != vehicleDescriptors.Length) AllocateFrames(liveBufferMinutes * _LIVE_ROOM);
             _spare = null;
 
             _isLive = true;
+            _liveStartUtc = System.DateTime.UtcNow;
+            VRC.SDKBase.VRCPlayerApi local = VRC.SDKBase.Networking.LocalPlayer;
+            _liveBy = VRC.SDKBase.Utilities.IsValid(local) ? local.displayName : "";
             StartCapture();
         }
+
+        /// <summary>
+        /// Drops the frames before the last liveBufferMinutes, with what happened then. What a vehicle was at that point,
+        /// its pilot, whether it was there and whether it was destroyed, is kept as the last event of each before it. Times
+        /// stay as they were, so the frames start later than 0. Tables load it again.
+        /// </summary>
+        private void DropOldest()
+        {
+            int keep = Mathf.Min(Mathf.CeilToInt(liveBufferMinutes * 60f * framesPerSecond), _frameCount - 1);
+            int cut = _frameCount - keep;
+            if (cut <= 0) return;
+            float cutTime = _frameTimes[cut];
+            int n = _vehicleCount;
+            System.Array.Copy(_frameTimes, cut, _frameTimes, 0, keep);
+            int from = cut * n;
+            int slots = keep * n;
+            System.Array.Copy(_positions, from, _positions, 0, slots);
+            System.Array.Copy(_rotations, from, _rotations, 0, slots);
+            System.Array.Copy(_speeds, from, _speeds, 0, slots);
+            System.Array.Copy(_verticalGs, from, _verticalGs, 0, slots);
+            System.Array.Copy(_throttles, from, _throttles, 0, slots);
+            System.Array.Copy(_healths, from, _healths, 0, slots);
+            System.Array.Copy(_fuels, from, _fuels, 0, slots);
+            _frameCount = keep;
+
+            int kept = 0;
+            for (int i = 0; i < _changeCount; i++)
+            {
+                int frame = _changeFrames[i];
+                if (frame < cut) continue;
+                _changeFrames[kept] = frame - cut;
+                _changeVehicles[kept] = _changeVehicles[i];
+                _changeIndices[kept] = _changeIndices[i];
+                _changeValues[kept] = _changeValues[i];
+                kept++;
+            }
+            _changeCount = kept;
+
+            DropOldEvents(cutTime);
+            DropOldWeapons(cutTime);
+            foreach (TV_BulletSource source in bulletSources) source._DropBefore(cutTime - _BULLET_LIFE);
+            _capture++;
+        }
+
+        private void DropOldEvents(float cutTime)
+        {
+            int n = _vehicleCount;
+            var lastPilot = new int[n];
+            var lastPresence = new int[n];
+            var lastLife = new int[n];
+            for (int v = 0; v < n; v++)
+            {
+                lastPilot[v] = -1;
+                lastPresence[v] = -1;
+                lastLife[v] = -1;
+            }
+            int count = _eventCount;
+            int old = 0;
+            while (old < count && _eventTimes[old] < cutTime)
+            {
+                int v = _eventVehicles[old];
+                int kind = _eventKinds[old];
+                if (v >= 0 && v < n)
+                {
+                    if (kind == _EVENT_PILOT) lastPilot[v] = old;
+                    else if (kind == _EVENT_LEFT || kind == _EVENT_RETURNED) lastPresence[v] = old;
+                    else if (kind == _EVENT_DESTROYED || kind == _EVENT_RESPAWNED) lastLife[v] = old;
+                }
+                old++;
+            }
+            int kept = 0;
+            for (int e = 0; e < count; e++)
+            {
+                if (e < old)
+                {
+                    int v = _eventVehicles[e];
+                    if (v < 0 || v >= n || (lastPilot[v] != e && lastPresence[v] != e && lastLife[v] != e)) continue;
+                }
+                _eventTimes[kept] = _eventTimes[e];
+                _eventKinds[kept] = _eventKinds[e];
+                _eventVehicles[kept] = _eventVehicles[e];
+                _eventOthers[kept] = _eventOthers[e];
+                _eventTexts[kept] = _eventTexts[e];
+                kept++;
+            }
+            _eventCount = kept;
+        }
+
+        /// <summary>The weapons that ended before it, and their samples.</summary>
+        private void DropOldWeapons(float cutTime)
+        {
+            int first = 0;
+            while (first < _trackCount && _trackEnds[first] >= 0f && _trackEnds[first] < cutTime) first++;
+            if (first == 0) return;
+            int keep = _trackCount - first;
+            System.Array.Copy(_trackKinds, first, _trackKinds, 0, keep);
+            System.Array.Copy(_trackNames, first, _trackNames, 0, keep);
+            System.Array.Copy(_trackLaunchers, first, _trackLaunchers, 0, keep);
+            System.Array.Copy(_trackStarts, first, _trackStarts, 0, keep);
+            System.Array.Copy(_trackEnds, first, _trackEnds, 0, keep);
+            System.Array.Copy(_trackExploded, first, _trackExploded, 0, keep);
+            System.Array.Copy(_trackEndPositions, first, _trackEndPositions, 0, keep);
+            System.Array.Copy(_trackReleaseTimes, first, _trackReleaseTimes, 0, keep);
+            System.Array.Copy(_trackReleasePositions, first, _trackReleasePositions, 0, keep);
+            System.Array.Copy(_trackReleaseVelocities, first, _trackReleaseVelocities, 0, keep);
+            System.Array.Copy(_trackDrags, first, _trackDrags, 0, keep);
+            System.Array.Copy(_trackFixedSteps, first, _trackFixedSteps, 0, keep);
+            _trackCount = keep;
+            for (int i = 0; i < _flyingCount; i++) _flyingTracks[i] -= first;
+
+            int kept = 0;
+            for (int s = 0; s < _weaponSampleCount; s++)
+            {
+                int track = _weaponSampleTracks[s];
+                if (track < first) continue;
+                _weaponSampleTimes[kept] = _weaponSampleTimes[s];
+                _weaponSampleTracks[kept] = track - first;
+                _weaponSamplePositions[kept] = _weaponSamplePositions[s];
+                _weaponSampleRotations[kept] = _weaponSampleRotations[s];
+                kept++;
+            }
+            _weaponSampleCount = kept;
+        }
+
+        /// <summary>Whether the table watching live reads a capture that isn't the recording, which clips are taken from.</summary>
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal bool _IsLive() => _isLive;
 
         /// <summary>Puts the last recording back.</summary>
         /// <remarks>Called by TV_Player and TV_CompactWriter before they read it.</remarks>
