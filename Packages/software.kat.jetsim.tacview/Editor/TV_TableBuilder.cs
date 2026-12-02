@@ -92,10 +92,10 @@ namespace KatSoftware.JetSim.Tacview.Editor
             explosionMaterial.SetFloat("_ZWrite", 0f); // It would hide what's in it.
             explosionMaterial.SetFloat("_Behind", 1f);
             explosionMaterial.SetFloat("_StencilPass", 0f);
-            GameObject fallback = Template(Primitive("Fallback Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(12f, 2f, 15f));
-            GameObject missile = Template(Primitive("Missile Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.5f, 0.5f, 3.7f));
-            GameObject groundMissile = Template(Primitive("Ground Missile Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.7f, 0.7f, 2.5f));
-            GameObject bomb = Template(Primitive("Bomb Model", "Cube.fbx", templates.transform, modelMaterial), new Vector3(0.5f, 0.5f, 2.2f));
+            GameObject fallback = Template(Model("Fallback Model", "SF-1.fbx", templates.transform, modelMaterial), Vector3.one);
+            GameObject missile = Template(Model("Missile Model", "AAM.fbx", templates.transform, modelMaterial), Vector3.one);
+            GameObject groundMissile = Template(Model("Ground Missile Model", "AGM.fbx", templates.transform, modelMaterial), Vector3.one);
+            GameObject bomb = Template(Model("Bomb Model", "Bomb.fbx", templates.transform, modelMaterial), Vector3.one);
             GameObject explosion = Template(Primitive("Explosion", "Sphere.fbx", templates.transform,
                 explosionMaterial), Vector3.one);
             GameObject label = MakeLabel(templates.transform);
@@ -406,6 +406,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Transform panel = null;
             foreach (Transform t in canvas.GetComponentsInChildren<Transform>(true)) if (t.name == "Preferences Panel") panel = t;
             Button open = MakeButton(panel, "Keybinds", 290f, 14f, 150f, 44f, udon, "_Keybinds");
+            open.transform.SetSiblingIndex(panel.Find("Credits Panel").GetSiblingIndex()); // Under the credits, which cover the preferences.
 
             Vector2 size = ((RectTransform)panel).rect.size;
             Image window = MakeImage(panel, "Keybinds Panel", 0f, 0f, size.x, size.y, new Color(0.14f, 0.15f, 0.17f, 1f)); // Blocks clicks behind it.
@@ -1104,7 +1105,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI state = MakeText(p, "State", "Ready to record", 48f, 8f, 360f, 42f, 28f);
             OneLine(state);
             TextMeshProUGUI time = MakeText(p, "Time", "0:00 / 30:00", 410f, 8f, 316f, 42f, 34f);
-            time.alignment = TextAlignmentOptions.MidlineRight;
+            time.alignment = TextAlignmentOptions.Right;
             Slider bar = MakeSlider(p, "Time Bar", 14f, 56f, _PANEL_WIDTH - 28f, 14f, null, null, false);
             bar.fillRect.GetComponent<Image>().color = new Color(0.95f, 0.2f, 0.15f, 1f);
             TextMeshProUGUI last = MakeText(p, "Last Recording", "", 16f, 78f, 240f, 64f, 22f);
@@ -1262,7 +1263,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             size.rectTransform.pivot = new Vector2(1f, 0.5f);
             size.rectTransform.sizeDelta = new Vector2(76f, 0f);
             size.rectTransform.anchoredPosition = new Vector2(-8f, 0f);
-            size.alignment = TextAlignmentOptions.MidlineRight;
+            size.alignment = TextAlignmentOptions.Right;
             var row = Add<TV_SavedRecordingRow>(go);
             Set(row, ("savedRecordings_Singleton", saved), ("label", label), ("sizeLabel", size), ("background", background));
             UnityEventTools.AddStringPersistentListener(go.GetComponent<Button>().onClick, Udon(row).SendCustomEvent, "_Select");
@@ -1295,7 +1296,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 option.GetComponent<Image>().color = new Color(0.13f, 0.14f, 0.16f, 1f);
                 RectTransform text = option.GetComponentInChildren<TextMeshProUGUI>().rectTransform;
                 Place(text, 50f, 0f, 220f, 44f);
-                text.GetComponent<TextMeshProUGUI>().alignment = TextAlignmentOptions.MidlineLeft;
+                text.GetComponent<TextMeshProUGUI>().alignment = TextAlignmentOptions.Left;
                 RawImage check = MakeIcon(option.transform, 8f, 5f, 34f, TV_UIIcons._CONFIRM);
                 check.name = "Check";
                 checks.Add(check.gameObject);
@@ -1313,7 +1314,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Image panel = MakeImage(shade.transform, "Save As Panel", (width - 620f) / 2f, (height - 250f) / 2f, 620f, 250f, new Color(0.14f, 0.15f, 0.17f, 1f));
             MakeText(panel.transform, "Title", "Save As", 30f, 20f, 160f, 40f, 28f);
             TextMeshProUGUI source = MakeText(panel.transform, "Source", "", 190f, 22f, 400f, 40f, 20f);
-            source.alignment = TextAlignmentOptions.MidlineRight;
+            source.alignment = TextAlignmentOptions.Right;
             TMP_InputField field = MakeNameField(panel.transform, "Name", 30f, 76f, 560f, 56f);
             MakeText(panel.transform, "Limit", "Up to " + TV_SavedRecordings._MAX_NAME + " characters", 30f, 136f, 290f, 28f, 18f).color = new Color(1f, 1f, 1f, 0.55f);
             Button other = MakeButton(panel.transform, "Other Recording", 350f, 136f, 240f, 32f, saving, "_SaveAsOther");
@@ -1449,7 +1450,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             text.text = value;
             text.fontSize = size;
             text.color = Color.white;
-            text.alignment = TextAlignmentOptions.MidlineLeft;
+            text.alignment = TextAlignmentOptions.Left;
             text.raycastTarget = false;
             return text;
         }
@@ -1537,6 +1538,15 @@ namespace KatSoftware.JetSim.Tacview.Editor
             return go;
         }
 
+        /// <summary>One of the package's models.</summary>
+        private static GameObject Model(string name, string file, Transform parent, Material material)
+        {
+            GameObject go = Make(name, parent, typeof(MeshFilter), typeof(MeshRenderer));
+            go.GetComponent<MeshFilter>().sharedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(_FOLDER + "Models/" + file);
+            go.GetComponent<MeshRenderer>().sharedMaterial = material;
+            return go;
+        }
+
         private static GameObject Template(GameObject go, Vector3 scale)
         {
             go.transform.localScale = scale;
@@ -1566,10 +1576,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
             return system;
         }
 
-        /// <summary>Ten times as long as they're wide, like SaccFlight's tracers.</summary>
+        /// <summary>Ten times as long as they're wide, like SaccFlight's tracers. Their shader gets each particle's centre and velocity.</summary>
         public static void Stretched(ParticleSystemRenderer renderer)
         {
-            Material material = MakeMaterial("TV_Tracer", "KatSoftware/JetSim/Tacview/Particle", Color.white);
+            Material material = MakeMaterial("TV_Tracer", "KatSoftware/JetSim/Tacview/Tracer", Color.white);
+            material.shader = Shader.Find("KatSoftware/JetSim/Tacview/Tracer"); // It had the particles' shader before.
             material.renderQueue = _EFFECT_QUEUE;
             renderer.sharedMaterial = material;
             renderer.renderMode = ParticleSystemRenderMode.Stretch;
@@ -1577,6 +1588,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
             renderer.lengthScale = 10f;
             renderer.velocityScale = 0f;
             renderer.cameraVelocityScale = 0f;
+            renderer.SetActiveVertexStreams(new List<ParticleSystemVertexStream>
+            {
+                ParticleSystemVertexStream.Position, ParticleSystemVertexStream.Color, ParticleSystemVertexStream.UV,
+                ParticleSystemVertexStream.Center, ParticleSystemVertexStream.Velocity,
+            });
         }
 
         /// <summary>A panel with six lines of text in front of it, both from the label's place up.</summary>
