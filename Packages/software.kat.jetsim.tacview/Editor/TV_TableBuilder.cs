@@ -757,11 +757,12 @@ namespace KatSoftware.JetSim.Tacview.Editor
         /// </summary>
         public static TV_Graph BuildGraph(Transform canvas, TV_Player player, TV_PlaybackControls controls, float width, float height)
         {
-            var graph = Add<TV_Graph>(Make("Graph", canvas, typeof(RectTransform)));
+            var graph = Add<TV_Graph>(Make("Graph View", canvas, typeof(RectTransform)));
             Stretch((RectTransform)graph.transform);
             UdonBehaviour udon = Udon(graph);
             Button open = MakeButton(canvas, "Graph", 1110f, 16f, 180f, 44f, udon, "_OpenGraph");
-            open.transform.SetSiblingIndex(graph.transform.GetSiblingIndex()); // Under the window.
+            // Beside Preferences, under the windows.
+            open.transform.SetSiblingIndex(canvas.Find("Preferences").GetSiblingIndex() + 1);
 
             GameObject window = Make("Graph Window", graph.transform, typeof(RectTransform));
             Place((RectTransform)window.transform, 0f, 0f, width, height);
