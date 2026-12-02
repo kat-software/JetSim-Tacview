@@ -1,3 +1,4 @@
 AAM.fbx, AGM.fbx and Bomb.fbx are from SaccFlightAndVehicles by Sacchan-VRC, unchanged:
 https://github.com/Sacchan-VRC/SaccFlightAndVehicles
+SF-1.fbx is a simplified version of its SF-1, by KatSoftware.
 They are under the MIT License in "SaccFlight LICENSE.md".
