@@ -41,6 +41,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TextMeshProUGUI bottomText;
         [SerializeField] private TextMeshProUGUI startText;
         [SerializeField] private TextMeshProUGUI endText;
+        [Tooltip("Which line is which: each aircraft's name in its line's colour.")]
+        [SerializeField] private TextMeshProUGUI legendText;
+        [Tooltip("The dropdown with the values and the aircraft, off until its button opens it. Point the button at _Menu.")]
+        [SerializeField] private GameObject menu;
         [Tooltip("A check per value, in TV_Player's _GRAPH_ order. Row i's On Click is _Value followed by i.")]
         [SerializeField] private GameObject[] valueChecks = System.Array.Empty<GameObject>();
         [Tooltip("A row per aircraft. Row i's On Click is _Plane followed by i.")]
@@ -60,6 +64,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // In TV_Player's _GRAPH_ order.
         private readonly string[] _NAMES = { "(KE + PE) / Mass", "IAS", "TAS", "Mach", "Altitude", "Vertical Speed", "AoA", "G", "Turn Rate", "Turn Radius", "KE", "PE", "SE", "Fuel", "HP", "Distance to Bandit" };
         private readonly string[] _UNITS = { "kJ/kg", "kn", "kn", "", "ft", "ft/min", "°", "g", "°/s", "ft", "ft", "ft", "ft", "%", "%", "nm" };
+        private readonly string[] _HEX =
+        {
+            "59BFFF", "FF7359", "80E666", "FFCC40", "CC80FF", "4CF2D9", "FF8CCC", "F2F2F2",
+            "3373FF", "E64033", "40A640", "D9991A", "8C4CD9", "26B2A6", "D94C8C", "999999",
+        };
         private readonly string[] _FORMATS = { "0.0", "0", "0", "0.00", "0", "0", "0.0", "0.0", "0.0", "0", "0", "0", "0", "0", "0", "0.0" };
 
         // A colour each, so two aircraft on the same side can be told apart. TV_Graph.shader has the same, and the aircraft list shows them.
@@ -125,7 +134,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _Close()
         {
+            if (menu) menu.SetActive(false);
             if (window) window.SetActive(false);
+        }
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _Menu()
+        {
+            if (menu) menu.SetActive(!menu.activeSelf);
         }
 
         /// <remarks>Public for a UI slider. Don't call this.</remarks>
@@ -137,6 +153,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void ChooseValue(int value)
         {
+            if (menu) menu.SetActive(false); // Picked. Aircraft are ticked with it open.
             if (value == _value) return;
             _value = value;
             UpdateChecks();
@@ -371,6 +388,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < values; i++) valueChecks[i].SetActive(i == _value);
             int planes = Mathf.Min(planeChecks.Length, _selected.Length);
             for (int i = 0; i < planes; i++) planeChecks[i].SetActive(_selected[i]);
+            if (!legendText) return;
+            string legend = "";
+            for (int v = 0; v < _vehicles; v++)
+            {
+                if (!_selected[v]) continue;
+                legend += (legend.Length > 0 ? "    " : "") + "<color=#" + _HEX[v] + "><b>—</b> <noparse>" + player._TargetShortName(v) + "</noparse></color>";
+            }
+            legendText.text = legend;
         }
 
         #endregion // DRAWING
