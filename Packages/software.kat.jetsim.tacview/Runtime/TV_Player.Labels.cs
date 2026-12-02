@@ -69,6 +69,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public const string _SEE_THROUGH = "_Udon_TV_LabelSeeThrough"; // TV_Text's.
         private const float _BAR_SHARE = 0.44f; // Of a line's height, half a bar.
         private int _labelCursor;
+        private int _labelRevision; // Goes up whenever what labels say or look like changes, but for the time, for TV_SlotLabel.
         private float _labelWait; // Seconds until the next text, while playing.
 
         // The text being put together.
@@ -87,6 +88,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool hadLabels = ShowsLabels();
             bool hadLinks = ShowsLinks();
             _shown = settings;
+            _labelRevision++;
             ApplyLines();
             if (!_isLoaded) return;
             int count = _labelPairs.Length;
@@ -131,6 +133,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _labelPilots[vehicle] = _currentPilots[vehicle];
             if (!text) return;
 
+            ComposeLabel(vehicle);
+            text.text = _labelTextLeft ? "<align=left>" + _labelText : _labelText;
+            SetBars(vehicle);
+
+            // The panel is about as big as the text needs. Udon can't ask the text itself.
+            Transform panel = _labelPanels[vehicle];
+            Vector2 size = new Vector2(_labelWidest, _labelLines);
+            if (!panel || _labelSizes[vehicle] == size) return;
+            _labelSizes[vehicle] = size;
+            Transform place = _labelTextPlaces[vehicle];
+            if (_labelsRight) SizePanelRight(panel, place, _labelWidest, _labelLines);
+            else SizePanel(panel, place, _labelWidest, _labelLines);
+        }
+
+        /// <summary>Puts a label's lines together in _labelText, with the bars behind them.</summary>
+        private void ComposeLabel(int vehicle)
+        {
             _labelText = "";
             _labelLines = 0;
             _labelWidest = _LEAST_WIDTH;
@@ -143,17 +162,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             if ((_shown & TV_Preferences._CALLSIGN) != 0) AddLabelLine(_callsigns[vehicle] + "  " + _vehicleTypes[vehicle]);
             if (_pair >= 0 && (_shown & _ANY_DATA) != 0) AddFlightData(vehicle);
-            text.text = _labelTextLeft ? "<align=left>" + _labelText : _labelText;
-            SetBars(vehicle);
-
-            // The panel is about as big as the text needs. Udon can't ask the text itself.
-            Transform panel = _labelPanels[vehicle];
-            Vector2 size = new Vector2(_labelWidest, _labelLines);
-            if (!panel || _labelSizes[vehicle] == size) return;
-            _labelSizes[vehicle] = size;
-            Transform place = _labelTextPlaces[vehicle];
-            if (_labelsRight) SizePanelRight(panel, place, _labelWidest, _labelLines);
-            else SizePanel(panel, place, _labelWidest, _labelLines);
         }
 
         /// <summary>Labels to the top right of their aircraft, like Tacview's, or above them in the middle.</summary>
@@ -176,6 +184,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void WriteLabelsAgain()
         {
+            _labelRevision++;
             int count = _labelPairs.Length;
             for (int i = 0; i < count; i++)
             {
@@ -212,6 +221,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _textMatches = textMatches;
             _healthBar = healthBar;
             _fuelBar = fuelBar;
+            _labelRevision++;
             ApplyLabelMaterial();
             int count = _labelPairs.Length;
             for (int i = 0; i < count; i++)
@@ -288,18 +298,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Where the bars behind the text that was just put together are.</summary>
         private void SetBars(int vehicle)
         {
-            Vector4 bars = _NO_BARS;
-            float half = 0f;
-            if (_barHealth >= 0f || _barFuel >= 0f)
-            {
-                float height = _labelLines * _LINE_HEIGHT + _PANEL_PADDING;
-                half = _BAR_SHARE * _LINE_HEIGHT / height;
-                bars = new Vector4(_barHealth, BarMiddle(_barHealthLine, height), _barFuel, BarMiddle(_barFuelLine, height));
-            }
+            Vector4 bars;
+            float half;
+            ComposeBars(out bars, out half);
             if (bars == _labelBars[vehicle] && half == _labelBarHalves[vehicle]) return;
             _labelBars[vehicle] = bars;
             _labelBarHalves[vehicle] = half;
             ApplyLabel(vehicle);
+        }
+
+        private void ComposeBars(out Vector4 bars, out float half)
+        {
+            bars = _NO_BARS;
+            half = 0f;
+            if (_barHealth < 0f && _barFuel < 0f) return;
+            float height = _labelLines * _LINE_HEIGHT + _PANEL_PADDING;
+            half = _BAR_SHARE * _LINE_HEIGHT / height;
+            bars = new Vector4(_barHealth, BarMiddle(_barHealthLine, height), _barFuel, BarMiddle(_barFuelLine, height));
         }
 
         /// <summary>The middle of a line, from the bottom, of the panel's height.</summary>
@@ -466,5 +481,53 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         #endregion // LABEL TEXTS
+
+        #region SLOT LABELS
+
+        /// <summary>What labels are written for: the frame pair, or -1 with nothing loaded.</summary>
+        /// <remarks>Called by TV_SlotLabel.</remarks>
+        internal int _GetLabelPair() => _isLoaded ? _pair : -1;
+
+        /// <summary>Goes up whenever what labels say or look like changes, but for the time.</summary>
+        /// <remarks>Called by TV_SlotLabel.</remarks>
+        internal int _GetLabelRevision() => _labelRevision;
+
+        /// <summary>
+        /// An aircraft's label, as this table's is now, on a TV_SlotLabel's own: the same lines, layout, colours and bars, all
+        /// of it there. Hidden when it's not an aircraft, or the table has no label for it now.
+        /// </summary>
+        /// <remarks>Called by TV_SlotLabel.</remarks>
+        internal void _WriteSlotLabel(int vehicle, GameObject label, TextMeshPro text, Transform textPlace, Transform panel, Renderer panelRenderer)
+        {
+            bool shows = _isLoaded && vehicle >= 0 && vehicle < _vehicleCount && _visible[vehicle] && labelPrefab && ShowsLabels();
+            if (label.activeSelf != shows) label.SetActive(shows);
+            if (!shows) return;
+
+            ComposeLabel(vehicle);
+            string written = _labelTextLeft ? "<align=left>" + _labelText : _labelText;
+            if (text.text != written) text.text = written;
+            if (_labelsRight) SizePanelRight(panel, textPlace, _labelWidest, _labelLines);
+            else SizePanel(panel, textPlace, _labelWidest, _labelLines);
+
+            Color outline = _iconColors[vehicle];
+            Color color = _textMatches ? outline : _labelTextColor;
+            color.a = _textOpacity;
+            text.color = color;
+            if (!_labelMaterial) LabelRenderer(panel); // No label on the table yet.
+            if (panelRenderer.sharedMaterial != _labelMaterial) panelRenderer.sharedMaterial = _labelMaterial;
+            Vector4 bars;
+            float half;
+            ComposeBars(out bars, out half);
+            outline.a = OutlineOpacity();
+            _propertyBlock.Clear();
+            _propertyBlock.SetColor("_Color", outline);
+            _propertyBlock.SetVector("_Bars", bars);
+            _propertyBlock.SetFloat("_BarHalf", half);
+            _propertyBlock.SetFloat("_Fade", 1f);
+            panelRenderer.SetPropertyBlock(_propertyBlock);
+            _propertyBlock.Clear();
+        }
+
+        #endregion // SLOT LABELS
     }
 }

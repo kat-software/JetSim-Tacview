@@ -41,15 +41,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region UNITY
 
-        private void OnEnable()
-        {
-            if (recorder_Singleton) recorder_Singleton._WeaponStarted(this); // Nothing without a TV_Recorder in the world.
-        }
+        private void OnEnable() => recorder_Singleton._WeaponStarted(this);
 
-        private void OnDisable()
-        {
-            if (recorder_Singleton) recorder_Singleton._WeaponEnded(this, false);
-        }
+        private void OnDisable() => recorder_Singleton._WeaponEnded(this, false);
 
         #endregion // UNITY
 

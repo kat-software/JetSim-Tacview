@@ -850,37 +850,16 @@ namespace KatSoftware.JetSim.Tacview.Editor
         }
 
         /// <summary>
-        /// A live label on a world-space canvas of its own, a tenth of a metre wide, with nothing else: the world creator gives
-        /// it a vehicle recorder. Saved as its own prefab.
+        /// The table's label, made the same way, with a TV_SlotLabel that shows the aircraft in a focus slot on it. The world
+        /// creator gives it the table's TV_Player. Saved as its own prefab.
         /// </summary>
-        public static GameObject BuildLiveLabel()
+        public static GameObject BuildSlotLabel()
         {
-            GameObject root = new GameObject("Tacview Live Label", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler));
-            root.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
-            var rect = (RectTransform)root.transform;
-            rect.sizeDelta = new Vector2(320f, 400f);
-            rect.localScale = Vector3.one * 0.0005f;
-            root.layer = _UI_LAYER;
-            Image panel = MakeImage(root.transform, "Panel", 0f, 0f, 320f, 0f, new Color(1f, 1f, 1f, 0.1f));
-            panel.raycastTarget = false;
-            panel.rectTransform.anchorMin = new Vector2(0f, 1f);
-            panel.rectTransform.anchorMax = new Vector2(0f, 1f);
-            panel.rectTransform.pivot = new Vector2(0f, 1f);
-            var layout = panel.gameObject.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(14, 14, 10, 10);
-            layout.childControlHeight = true;
-            layout.childControlWidth = true;
-            var fit = panel.gameObject.AddComponent<ContentSizeFitter>();
-            fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            fit.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-            TextMeshProUGUI text = MakeText(panel.transform, "Text", "Unoccupied\nAlpha 1-1  F-18C\nIAS 0", 0f, 0f, 0f, 0f, 32f);
-            text.alignment = TextAlignmentOptions.TopLeft;
-            text.enableWordWrapping = false;
-            text.color = new Color(0.4f, 0.85f, 1f, 1f);
-            text.raycastTarget = false;
-            var label = Add<TV_LiveLabel>(root);
-            Set(label, ("text", text));
-            foreach (Transform t in root.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = _UI_LAYER;
+            GameObject root = new GameObject("Tacview Slot Label");
+            GameObject label = MakeLabel(root.transform);
+            Transform panel = label.transform.Find("Panel");
+            var slotLabel = Add<TV_SlotLabel>(root);
+            Set(slotLabel, ("label", label), ("text", label.GetComponentInChildren<TextMeshPro>(true)), ("textPlace", label.transform.Find("Text")), ("panel", panel), ("panelRenderer", panel.GetComponent<Renderer>()));
             return root;
         }
 

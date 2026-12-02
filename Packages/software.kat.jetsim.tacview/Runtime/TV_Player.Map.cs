@@ -207,6 +207,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 int side = System.Array.IndexOf(_sideNames, _colorNames[i]);
                 _sideColors[i] = HexColor(side >= 0 ? _modelHex[side] : _UNKNOWN_MODEL);
                 _iconColors[i] = HexColor(side >= 0 ? _iconHex[side] : _UNKNOWN_ICON);
+                _labelRevision++;
                 _topColors[i] = HexColor(side >= 0 ? _topHex[side] : _UNKNOWN_TOP);
                 _bottomCodes[i] = side >= 0 ? _bottomHex[side] : _UNKNOWN_BOTTOM;
             }
