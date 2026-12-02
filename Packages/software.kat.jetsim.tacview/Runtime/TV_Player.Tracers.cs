@@ -307,7 +307,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 ParticleSystem.MainModule main = _tracerSystems[s].main;
                 main.gravityModifierMultiplier = _tracerScales[s] * ratio * _inverseScale;
             }
-            _tracerWidth = Mathf.Max(_TRACER_WIDTH * _inverseScale, _MIN_TRACER_WIDTH);
+            // As much bigger as the aircraft are, and never so thin they're lost, scaled likewise.
+            _tracerWidth = Mathf.Max(_TRACER_WIDTH * _inverseScale * _objectScale, _MIN_TRACER_WIDTH * _preferredScale);
         }
 
         private int TracerSystemFor(float gravityScale)

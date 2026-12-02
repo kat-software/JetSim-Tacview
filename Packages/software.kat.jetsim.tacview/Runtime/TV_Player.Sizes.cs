@@ -47,17 +47,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _outlinePixels = outlinePixels;
                 ApplyOutlineWidth();
             }
-            if (labelScale != _labelScale)
+            bool labels = labelScale != _labelScale || objectScale != _preferredScale;
+            _labelScale = labelScale;
+            if (objectScale == _preferredScale && enlarges == _enlarges)
             {
-                _labelScale = labelScale;
-                foreach (Transform label in _labels)
-                    if (label) ScaleLabel(label);
-                ScaleLinkLabels();
+                if (labels) ScaleAllLabels();
+                return;
             }
-            if (objectScale == _preferredScale && enlarges == _enlarges) return;
             _preferredScale = objectScale;
             _enlarges = enlarges;
+            if (labels) ScaleAllLabels();
             ApplyView(); // As a zoom does, since everything that has a size is placed again.
+        }
+
+        private void ScaleAllLabels()
+        {
+            foreach (Transform label in _labels)
+                if (label) ScaleLabel(label);
+            ScaleLinkLabels();
         }
 
         /// <summary>
@@ -71,7 +78,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _objectScale = scale * _preferredScale;
         }
 
-        private void ScaleLabel(Transform label) => label.localScale = labelPrefab.transform.localScale * _labelScale;
+        /// <summary>Labels are as much bigger as the aircraft are, by the viewer's Scale, on top of their own text size.</summary>
+        private void ScaleLabel(Transform label) => label.localScale = labelPrefab.transform.localScale * (_labelScale * _preferredScale);
 
         #endregion // SIZES
     }

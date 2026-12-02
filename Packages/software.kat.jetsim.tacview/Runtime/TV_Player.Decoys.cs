@@ -101,6 +101,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float multiplier = physicsGravity > 0f ? _bulletGravity.magnitude / physicsGravity * _inverseScale : 0f;
             if (_flareSystem) SetGravity(_flareSystem, multiplier);
             if (_chaffSystem) SetGravity(_chaffSystem, multiplier);
+            // As much bigger as the aircraft are, by the viewer's Scale.
+            if (_flareSystem) SetSize(_flareSystem, flarePrefab);
+            if (_chaffSystem) SetSize(_chaffSystem, chaffPrefab);
+        }
+
+        private void SetSize(ParticleSystem system, ParticleSystem prefab)
+        {
+            ParticleSystem.MainModule main = system.main;
+            main.startSizeMultiplier = prefab.main.startSizeMultiplier * _preferredScale;
         }
 
         private static void SetGravity(ParticleSystem system, float multiplier)
