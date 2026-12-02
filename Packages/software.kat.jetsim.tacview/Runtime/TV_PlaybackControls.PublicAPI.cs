@@ -98,6 +98,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public bool IsLive => _live;
 
+        /// <summary>Whether the local player sees the table's view, which everyone at it shares, rather than their own.</summary>
+        [PublicAPI]
+        public bool IsTableView => TableView();
+
         /// <summary>In live, back to where it's happening now, after going back in it.</summary>
         [PublicAPI]
         public void GoLive() => GoLive_Internal();

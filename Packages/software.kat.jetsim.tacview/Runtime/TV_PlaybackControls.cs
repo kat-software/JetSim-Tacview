@@ -44,6 +44,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TV_SharedRecording share;
         [Tooltip("Saves what's on this table to persistence slots, and loads them back. Optional.")]
         [SerializeField] private TV_SavedRecordings savedRecordings;
+        [Tooltip("Whose players choose between the table's view, which everyone sees, and their own. Without one, everyone sees the table's.")]
+        [SerializeField] private TV_Preferences preferences;
 
         [Header("Walking away")]
         [Tooltip("The space around the table. While the local player isn't in it, the table does nothing for them. Without one, it always runs.")]
@@ -188,6 +190,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private VRCTweenHandle _timelineTween;
         private VRCTweenHandle _permissions;
         private const float _LEFT_DELAY = 1f;
+        private float _ownZoom = 1f; // The local player's, kept while the table's view shows.
+        private bool _ownFollow;
+        private bool _defaultFollow;
+        private bool _showsTable; // Whether the table's view was last applied, rather than the local player's own.
+        private float _shownZoom = -1f; // The table's, as last applied.
+        private bool _shownFollow;
+        // The playback state last applied, so a change to the view alone doesn't seek the replay.
+        private bool _appliedShown;
+        private int _appliedShareId = -1;
+        private bool _appliedPlaying;
+        private float _appliedSpeed;
+        private float _appliedAnchorTime;
+        private int _appliedAnchorMs;
+        private bool _appliedLocked;
         private float _timelineFrom; // Where the timeline tween started and ends, as shares of the timeline.
         private float _timelineTo;
 
@@ -210,6 +226,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>UdonSynced</remarks>
         [UdonSynced] private bool _syncedLocked;
 
+        // The table's view, which everyone who hasn't turned it off sees on the shared replay. Until someone changes it, it's
+        // the world's defaults.
+        /// <remarks>UdonSynced</remarks>
+        [UdonSynced] private bool _syncedViewSet;
+        /// <remarks>UdonSynced. TV_Preferences' settings and declutter level.</remarks>
+        [UdonSynced] private int _syncedLabels;
+        /// <remarks>UdonSynced. TV_Preferences' display bits, only those everyone sees.</remarks>
+        [UdonSynced] private int _syncedDisplay;
+        /// <remarks>UdonSynced. TV_Preferences' looks bits, likewise.</remarks>
+        [UdonSynced] private int _syncedLooks;
+        /// <remarks>UdonSynced</remarks>
+        [UdonSynced] private float _syncedZoom = 1f;
+        /// <remarks>UdonSynced</remarks>
+        [UdonSynced] private bool _syncedFollow;
+
         #endregion // SYNCED FIELDS
 
         ////////////////
@@ -219,6 +250,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void Start()
         {
             _localPlayer = Networking.LocalPlayer;
+            _defaultFollow = player.FollowsHeight;
             if (Networking.IsOwner(gameObject))
             {
                 _syncedLocked = startLocked;
@@ -228,6 +260,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!_IsNear()) Sleep();
             UpdateFollowHeightUI();
             ApplyState();
+            ApplyView();
         }
 
         private void OnDisable()
@@ -247,7 +280,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region NETWORKING OVERRIDES
 
-        public override void OnDeserialization() => ApplyState();
+        public override void OnDeserialization()
+        {
+            ApplyView();
+            if (PlaybackChanged()) ApplyState();
+        }
+
+        private bool PlaybackChanged() => _syncedShown != _appliedShown || _syncedShareId != _appliedShareId || _syncedPlaying != _appliedPlaying || _syncedSpeed != _appliedSpeed
+            || _syncedAnchorTime != _appliedAnchorTime || _syncedAnchorServerMs != _appliedAnchorMs || _syncedLocked != _appliedLocked;
 
         public override bool OnOwnershipRequest(VRCPlayerApi requestingPlayer, VRCPlayerApi requestedOwner)
         {
@@ -1028,6 +1068,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void ApplyState()
         {
             if (!_IsNear()) return; // Done when they're back.
+            _appliedShown = _syncedShown;
+            _appliedShareId = _syncedShareId;
+            _appliedPlaying = _syncedPlaying;
+            _appliedSpeed = _syncedSpeed;
+            _appliedAnchorTime = _syncedAnchorTime;
+            _appliedAnchorMs = _syncedAnchorServerMs;
+            _appliedLocked = _syncedLocked;
             if (_previewing || _live)
             {
                 UpdatePermissionUI();
@@ -1141,6 +1188,120 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #endregion // STATE
 
+        #region VIEW
+
+        /// <summary>Whether the local player sees the table's view now: they haven't turned it off, and it's the shared replay.</summary>
+        private bool TableView() => (!preferences || preferences._WantsTableView()) && !IsLocal();
+
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal bool _IsTableView() => TableView();
+
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal bool _IsLocalView() => IsLocal();
+
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal bool _MayChangeView() => CanControl();
+
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal bool _HasTableView() => _syncedViewSet;
+
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal int _GetTableLabels() => _syncedLabels;
+
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal int _GetTableDisplay() => _syncedDisplay;
+
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal int _GetTableLooks() => _syncedLooks;
+
+        /// <summary>Changes the table's labels and looks for everyone, for someone who can use the controls.</summary>
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal void _SetTableView(int labels, int display, int looks, bool reset)
+        {
+            if (!CanControl()) return;
+            StartView();
+            _syncedLabels = labels;
+            _syncedDisplay = display;
+            _syncedLooks = looks;
+            if (reset)
+            {
+                _syncedZoom = 1f;
+                _syncedFollow = _defaultFollow;
+            }
+            CommitView();
+        }
+
+        /// <remarks>Called by TV_Preferences when the local player turns the table's view on or off.</remarks>
+        internal void _OnViewModeChanged()
+        {
+            ApplyView();
+            UpdatePermissionUI();
+        }
+
+        /// <summary>The first change to the table's view starts from the world's defaults.</summary>
+        private void StartView()
+        {
+            if (_syncedViewSet) return;
+            _syncedViewSet = true;
+            _syncedZoom = 1f;
+            _syncedFollow = _defaultFollow;
+            if (!preferences) return;
+            _syncedLabels = preferences._DefaultLabels();
+            _syncedDisplay = preferences._DefaultDisplay();
+            _syncedLooks = preferences._DefaultLooks();
+        }
+
+        private void CommitView()
+        {
+            if (!Networking.IsOwner(gameObject)) Networking.SetOwner(_localPlayer, gameObject);
+            RequestSerialization();
+            ApplyView();
+        }
+
+        /// <summary>
+        /// The zoom, the follow mode and the preferences: the table's, or the local player's own. The player's zoom and
+        /// follow mode are only set when the table's change, or when it changes between the two, so anything else that set
+        /// them stays.
+        /// </summary>
+        private void ApplyView()
+        {
+            bool table = TableView();
+            if (table != _showsTable)
+            {
+                _showsTable = table;
+                if (table)
+                {
+                    _ownZoom = player.Zoom;
+                    _ownFollow = player.FollowsHeight;
+                    _shownZoom = -1f; // So it's set.
+                }
+                else
+                {
+                    player.SetZoom(_ownZoom);
+                    player.SetFollowHeight(_ownFollow);
+                }
+            }
+            if (table)
+            {
+                float zoom = _syncedViewSet ? _syncedZoom : 1f;
+                bool follow = _syncedViewSet ? _syncedFollow : _defaultFollow;
+                if (zoom != _shownZoom || follow != _shownFollow)
+                {
+                    _shownZoom = zoom;
+                    _shownFollow = follow;
+                    player.SetZoom(zoom);
+                    player.SetFollowHeight(follow);
+                }
+            }
+            float shown = player.Zoom;
+            if (zoomSlider) zoomSlider.SetValueWithoutNotify(Mathf.Log(shown) / Mathf.Log(TV_Player._MAX_ZOOM));
+            if (zoomText) zoomText.text = (shown * 100f).ToString("0") + "%";
+            UpdateFollowHeightUI();
+            if (preferences) preferences._OnTableView();
+        }
+
+        #endregion // VIEW
+
         #region PERMISSIONS
 
         private bool CanControl() => !_syncedLocked || IsPrivileged(_localPlayer);
@@ -1204,8 +1365,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (liveIndicator) liveIndicator.SetActive(_live);
             if (previewButton) TV_Utils.SetInteractable(previewButton, _previewing || CanPreview());
             if (exportButton) TV_Utils.SetInteractable(exportButton, CanExport());
+            if (zoomSlider) zoomSlider.interactable = !TableView() || CanControl();
             UpdateStatusUI();
             if (savedRecordings) savedRecordings._OnTableChanged();
+            ApplyView(); // The preview and live have the local player's own, and the lock decides who changes the table's.
         }
 
         private void UpdateStatusUI()
@@ -1274,8 +1437,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _OnZoomChanged()
         {
             // Each step along the slider zooms by the same factor.
-            player.SetZoom(Mathf.Pow(TV_Player._MAX_ZOOM, zoomSlider.value));
-            if (zoomText) zoomText.text = (player.Zoom * 100f).ToString("0") + "%";
+            float zoom = Mathf.Pow(TV_Player._MAX_ZOOM, zoomSlider.value);
+            if (!TableView()) player.SetZoom(zoom);
+            else if (CanControl())
+            {
+                StartView();
+                _syncedZoom = zoom;
+                CommitView();
+                return;
+            }
+            ApplyView(); // Or puts it back, for someone who can't change the table's.
         }
 
         /// <summary>Moves the zoom by a part of its slider.</summary>
@@ -1289,8 +1460,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _ToggleFollowHeight()
         {
-            player.SetFollowHeight(!player.FollowsHeight);
-            UpdateFollowHeightUI();
+            if (!TableView()) player.SetFollowHeight(!player.FollowsHeight);
+            else if (CanControl())
+            {
+                StartView();
+                _syncedFollow = !_syncedFollow;
+                CommitView();
+                return;
+            }
+            ApplyView();
         }
 
         private void UpdateFollowHeightUI()
