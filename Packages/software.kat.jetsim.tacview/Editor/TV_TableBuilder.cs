@@ -773,9 +773,17 @@ namespace KatSoftware.JetSim.Tacview.Editor
             MakeButton(panel.transform, "Close", width - 40f - 150f, 14f, 130f, 44f, udon, "_Close").name = "Close Graph"; // The preferences have a Close.
 
             // The chart, with the highest value at its top left, the lowest at its bottom left, and the times under it.
-            Image chartBack = MakeImage(panel.transform, "Chart", 80f, 80f, 660f, 500f, new Color(0.09f, 0.1f, 0.11f, 1f));
-            chartBack.raycastTarget = false;
-            RectTransform chart = chartBack.rectTransform;
+            // The plot, on a darker back, with the highest value at its top left, the lowest at its bottom left, and the times under it.
+            MakeImage(panel.transform, "Chart Back", 80f, 80f, 660f, 500f, new Color(0.09f, 0.1f, 0.11f, 1f)).raycastTarget = false;
+            GameObject plotObject = Make("Chart", panel.transform, typeof(RectTransform), typeof(RawImage));
+            Place((RectTransform)plotObject.transform, 80f, 80f, 660f, 500f);
+            var plot = plotObject.GetComponent<RawImage>();
+            Material lines = MakeMaterial("TV_Graph", "KatSoftware/JetSim/Tacview/Graph", Color.white);
+            lines.shader = Shader.Find("KatSoftware/JetSim/Tacview/Graph"); // It had Sprites/Default before.
+            lines.renderQueue = -1;
+            plot.material = lines;
+            plot.raycastTarget = false;
+            RectTransform chart = plot.rectTransform;
             TextMeshProUGUI top = MakeText(panel.transform, "Top", "", 0f, 70f, 74f, 30f, 18f);
             top.alignment = TextAlignmentOptions.Right;
             TextMeshProUGUI bottom = MakeText(panel.transform, "Bottom", "", 0f, 560f, 74f, 30f, 18f);
@@ -793,21 +801,6 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Slider seek = MakeSlider(chart, "Seek", 0f, 0f, 660f, 500f, udon, "_OnSeek", true);
             foreach (Graphic g in seek.GetComponentsInChildren<Graphic>(true)) g.color = Color.clear; // Only there to be clicked and dragged.
             seek.transition = Selectable.Transition.None;
-
-            GameObject lineObject = Make("Line", chart);
-            var line = lineObject.AddComponent<LineRenderer>();
-            line.useWorldSpace = false;
-            line.alignment = LineAlignment.TransformZ;
-            line.widthMultiplier = 3f; // UI units, which the canvas scales.
-            line.numCapVertices = 2;
-            line.numCornerVertices = 2;
-            line.positionCount = 0;
-            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            line.receiveShadows = false;
-            Material lines = MakeMaterial("TV_Graph", "Sprites/Default", Color.white);
-            lines.renderQueue = 3100; // After the UI, which it's on.
-            line.sharedMaterial = lines;
-            lineObject.SetActive(false);
 
             // What it plots, and which aircraft.
             RectTransform list = MakeList(panel.transform, "Graph List", 760f, 80f, 700f, 540f); // As wide as a preferences row, for the checks.
@@ -831,7 +824,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 swatches.Add(swatch);
             }
             window.SetActive(false);
-            Set(graph, ("player", player), ("controls", controls), ("window", window), ("chart", chart), ("lineTemplate", line), ("cursor", cursor.rectTransform), ("seekSlider", seek),
+            Set(graph, ("player", player), ("controls", controls), ("window", window), ("plot", plot), ("cursor", cursor.rectTransform), ("seekSlider", seek),
                 ("titleText", title), ("topText", top), ("bottomText", bottom), ("startText", start), ("endText", end));
             SetArray(graph, "valueChecks", valueChecks);
             SetArray(graph, "planeRows", planeRows);
@@ -1117,12 +1110,17 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 if (button.transition == Selectable.Transition.None || button.onClick.GetPersistentEventCount() == 0) continue;
                 PutIcon(button, EventOf(button));
             }
-            var images = new List<RawImage>(canvas.GetComponentsInChildren<RawImage>(true));
+            // Only the icons: the graph's plot is a RawImage too.
+            var images = new List<RawImage>();
+            foreach (RawImage image in canvas.GetComponentsInChildren<RawImage>(true))
+                if (!IsGraphPlot(image)) images.Add(image);
             foreach (RawImage image in images) image.texture = packs[0];
             SetArray(icons, "images", images);
             SetArray(icons, "packs", packs);
             return icons;
         }
+
+        private static bool IsGraphPlot(Graphic graphic) => graphic.material && graphic.material.shader.name == "KatSoftware/JetSim/Tacview/Graph";
 
         private static string EventOf(Button button) =>
             new SerializedObject(button).FindProperty("m_OnClick.m_PersistentCalls.m_Calls.Array.data[0].m_Arguments.m_StringArgument").stringValue;
@@ -1716,6 +1714,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             foreach (Graphic graphic in root.GetComponentsInChildren<Graphic>(true))
             {
                 if (graphic is TextMeshProUGUI) continue;
+                if (IsGraphPlot(graphic)) continue; // It draws with its own.
                 graphic.material = graphic is TextMeshPro text ? text.fontSharedMaterial : superSampled;
             }
             foreach (Selectable selectable in root.GetComponentsInChildren<Selectable>(true))
