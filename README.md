@@ -124,12 +124,13 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 
 The rest has nothing to do with the declutter level:
 
-* **Text Size:** the labels', 50% to 400% of the prefab's, 200% at first.
+* **Text Size:** the labels', 50% to 400% of the prefab's, 100% at first.
 * **Trail Opacity:** next to the aircraft, from where trails fade with age. Off, or 10% to 100%, 20% at first. Missiles and bombs have a thin line behind them, as in Tacview, which is always as strong. Off turns it off too.
-* **Scale:** how much bigger than real the aircraft and weapons are, 50% to 1,000%, 200% at first, with their explosions, trails and lines. It's on top of the player's **Model Scale**.
+* **Scale:** how much bigger than real the aircraft and weapons are, 50% to 1,000%, 100% at first, with their explosions, trails and lines. It's on top of the player's **Model Scale**.
 * **Enlarge When Zoomed Out:** keeps them at least 1:600, so a 15 m jet is at least 25 mm on the table. Zoomed in past that, they're at the scale above. Off at first.
 * **White Outline:** around each aircraft, as Tacview's selected objects, and around missiles and bombs, where it's always as thick, so they show however small they are.
-* **Label Opacity** and **Label Text Opacity:** how see-through labels' backgrounds and outlines are, from off to 100%, and their text, from 1 to 100%. **Text in the Outline's Color** gives the text its side's color.
+* **Label Opacity** and **Label Text Opacity:** how see-through labels' backgrounds and outlines are, from off to 100%, and their text, from 1 to 100%. The background is 10% at first. **Text in the Outline's Color** gives the text its side's color, and is on at first.
+* **Labels at the Top Right, Like Tacview:** each label starts just right of its aircraft and goes up and right from there, with its lines on the left, instead of sitting above it in the middle. Off at first.
 * **Health as a Bar** and **Fuel as a Bar:** a colored bar with white text in it, instead of the line in the label. On at first.
 * **Altitude (ALT):** above sea level, in feet. Off at first.
 * **Line Thickness:** the lift vector's, 3-9 line's and waterline's, from 25 to 800%.
@@ -139,6 +140,8 @@ The rest has nothing to do with the declutter level:
 * **Icons:** which pack the buttons' icons are from: Lucide, Tabler, Phosphor, Material or Font Awesome.
 * **UI Sounds:** how loud the buttons' sounds are, from off to 200%.
 * **Haptics Strength:** how strong the pulse is when a VR hand points at a button, from off to 200%.
+
+**Share Preferences**, near the end: **Export** puts your preferences and keybinds in the field above it as text, to copy and keep or give to someone. Paste such text into the field and **Import** makes them yours, and saves them. Whether you see the table's view stays as it is.
 
 **Reset to the World's Defaults**, at the end, puts everything back to what the world has, after asking. Set what that is in **World Defaults** on the table's `TV_Preferences`. It's also what players have until they change something. With several tables, give them the same.
 
