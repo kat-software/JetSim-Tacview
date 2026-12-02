@@ -1,8 +1,10 @@
 // The graph's lines, for a RawImage on the UI: all of them in one pass, from a float texture TV_Graph fills. Each row of
-// pixels has a point of four aircraft, one in each channel, the samples evenly apart in time along it, and the last row's
-// first pixel says how many samples there are, the lowest and highest value the chart shows, and which aircraft have a
-// line. Each line is drawn by its distance to the segments near the pixel, so it's as wide everywhere and its edges fade
-// over a pixel. Like Udonity's graph, Udon only writes numbers; the shader does the drawing.
+// pixels has a point of four aircraft, one in each channel, the samples evenly apart in time and wrapped around the row,
+// and the last row's first pixel says how many samples there are, the lowest and highest value the chart shows, and which
+// aircraft have a line. Its second says which column has the oldest sample, and how far past the newest sample the right
+// edge is, in samples, so the lines scroll smoothly between samples. Each line is drawn by its distance to the segments
+// near the pixel, so it's as wide everywhere and its edges fade over a pixel. Like Udonity's graph, Udon only writes
+// numbers; the shader does the drawing.
 Shader "KatSoftware/JetSim/Tacview/Graph"
 {
     Properties
@@ -91,6 +93,13 @@ Shader "KatSoftware/JetSim/Tacview/Graph"
                 return tex2Dlod(_MainTex, float4((x + 0.5) * _MainTex_TexelSize.x, (row + 0.5) * _MainTex_TexelSize.y, 0, 0));
             }
 
+            // A sample, counted from the oldest.
+            float4 Sample(float x, float row, float oldest, float count)
+            {
+                float column = x + oldest;
+                return Texel(column >= count ? column - count : column, row);
+            }
+
             // Pixels from a point to a segment, both in pixels.
             float Distance(float2 p, float2 a, float2 b)
             {
@@ -110,21 +119,24 @@ Shader "KatSoftware/JetSim/Tacview/Graph"
                 float span = count - 1;
                 float range = max(info.z - info.y, 1e-6);
                 int mask = (int)info.w;
-                int nearest = (int)floor(i.uv.x * span);
+                float4 where = Texel(1, 4); // The oldest sample's column, and how far past the newest the right edge is.
+                float oldest = where.x;
+                float past = where.y;
+                int nearest = (int)floor(i.uv.x * span + past);
                 float half_ = _Width * 0.5;
                 float4 result = 0;
                 for (int group = 0; group < 4; group++)
                 {
                     if (((mask >> (group * 4)) & 15) == 0) continue;
                     float4 nearestDistance = 1e6;
-                    float4 before = Texel(clamp(nearest - _REACH, 0, span), group);
+                    float4 before = Sample(clamp(nearest - _REACH, 0, span), group, oldest, count);
                     [unroll]
                     for (int k = -_REACH; k < _REACH; k++)
                     {
                         float x0 = clamp(nearest + k, 0, span);
                         float x1 = clamp(nearest + k + 1, 0, span);
-                        float4 after = Texel(x1, group);
-                        float ax = x0 / span * pixels.x, bx = x1 / span * pixels.x;
+                        float4 after = Sample(x1, group, oldest, count);
+                        float ax = (x0 - past) / span * pixels.x, bx = (x1 - past) / span * pixels.x;
                         [unroll]
                         for (int c = 0; c < 4; c++)
                         {

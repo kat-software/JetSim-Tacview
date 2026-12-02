@@ -753,8 +753,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
         private static readonly string[] _graphValues = { "(KE + PE) / Mass", "IAS", "TAS", "Mach", "Altitude", "Vertical Speed", "AoA", "G", "Turn Rate", "Turn Radius", "KE", "PE", "SE", "Fuel", "HP", "Distance to Bandit" };
 
         /// <summary>
-        /// A Graph button by the recordings' owner, and the window it opens over the whole UI: the chart on the left, with a
-        /// line per aircraft, and on the right what it plots and which aircraft.
+        /// A Graph button by the recordings' owner, and the window it opens over the whole UI: the chart across it, with a
+        /// line per aircraft over the last few seconds, and a dropdown with what it plots and which aircraft.
         /// </summary>
         public static TV_Graph BuildGraph(Transform canvas, TV_Player player, TV_PlaybackControls controls, float width, float height)
         {
@@ -769,14 +769,22 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Place((RectTransform)window.transform, 0f, 0f, width, height);
             MakeOutside(window.transform, width, height, udon, "_Close");
             Image panel = MakeImage(window.transform, "Graph Panel", 20f, 20f, width - 40f, height - 40f, new Color(0.14f, 0.15f, 0.17f, 1f)); // Blocks clicks behind it.
-            TextMeshProUGUI title = MakeText(panel.transform, "Title", "(KE + PE) / Mass (kJ/kg)", 30f, 14f, 1000f, 44f, 30f);
-            OneLine(title);
             float right = width - 40f - 20f; // The panel's inside right edge.
             MakeButton(panel.transform, "Close", right - 130f, 14f, 130f, 44f, udon, "_Close").name = "Close Graph"; // The preferences have a Close.
-            MakeButton(panel.transform, "Values and Aircraft", right - 130f - 10f - 260f, 14f, 260f, 44f, udon, "_Menu");
+            float valuesX = right - 130f - 10f - 260f;
+            MakeButton(panel.transform, "Values and Aircraft", valuesX, 14f, 260f, 44f, udon, "_Menu");
+            // How long the plot covers, a step shorter or longer either side of it.
+            float longerX = valuesX - 20f - 44f, spanX = longerX - 110f, shorterX = spanX - 44f;
+            MakeButton(panel.transform, "-", shorterX, 14f, 44f, 44f, udon, "_Shorter").name = "Shorter Span";
+            TextMeshProUGUI span = MakeText(panel.transform, "Span", "20 s", spanX, 14f, 110f, 44f, 24f);
+            span.alignment = TextAlignmentOptions.Center;
+            OneLine(span);
+            MakeButton(panel.transform, "+", longerX, 14f, 44f, 44f, udon, "_Longer").name = "Longer Span";
+            TextMeshProUGUI title = MakeText(panel.transform, "Title", "(KE + PE) / Mass (kJ/kg)", 30f, 14f, shorterX - 20f - 30f, 44f, 30f);
+            OneLine(title);
 
             // The plot across the whole panel, on a darker back, with the highest value at its top left, the lowest at its
-            // bottom left, the times under it, and which line is which under those.
+            // bottom left, how long ago its left edge is and "Now" under it, and which line is which under those.
             const float plotX = 80f, plotY = 80f, plotHeight = 480f;
             float plotWidth = right - plotX;
             MakeImage(panel.transform, "Chart Back", plotX, plotY, plotWidth, plotHeight, new Color(0.09f, 0.1f, 0.11f, 1f)).raycastTarget = false;
@@ -799,16 +807,10 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI legend = MakeText(panel.transform, "Legend", "", plotX, plotY + plotHeight + 40f, plotWidth, 40f, 22f);
             legend.alignment = TextAlignmentOptions.Center;
             OneLine(legend);
-            Image cursor = MakeImage(chart, "Cursor", 0f, 0f, 2f, plotHeight, new Color(1f, 1f, 1f, 0.5f));
-            cursor.raycastTarget = false;
-            cursor.rectTransform.anchorMin = new Vector2(0.5f, 0f);
-            cursor.rectTransform.anchorMax = new Vector2(0.5f, 1f);
-            cursor.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-            cursor.rectTransform.sizeDelta = new Vector2(2f, 0f);
-            cursor.rectTransform.anchoredPosition = Vector2.zero;
             Slider seek = MakeSlider(chart, "Seek", 0f, 0f, plotWidth, plotHeight, udon, "_OnSeek", true);
             foreach (Graphic g in seek.GetComponentsInChildren<Graphic>(true)) g.color = Color.clear; // Only there to be clicked and dragged.
             seek.transition = Selectable.Transition.None;
+            seek.SetValueWithoutNotify(1f); // Its right end is now.
 
             // What it plots, and which aircraft: a dropdown under its button, over the plot, which a click beside closes.
             Vector2 panelSize = panel.rectTransform.sizeDelta;
@@ -838,7 +840,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             }
             menu.SetActive(false);
             window.SetActive(false);
-            Set(graph, ("player", player), ("controls", controls), ("window", window), ("plot", plot), ("cursor", cursor.rectTransform), ("seekSlider", seek),
+            Set(graph, ("player", player), ("controls", controls), ("window", window), ("plot", plot), ("seekSlider", seek), ("spanText", span),
                 ("titleText", title), ("topText", top), ("bottomText", bottom), ("startText", start), ("endText", end), ("legendText", legend), ("menu", menu));
             SetArray(graph, "valueChecks", valueChecks);
             SetArray(graph, "planeRows", planeRows);

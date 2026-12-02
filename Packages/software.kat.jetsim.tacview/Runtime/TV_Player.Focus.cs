@@ -186,6 +186,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return _trackKinds[track] == _WEAPON_BOMB ? "Bomb" : "Missile";
         }
 
+        /// <summary>Who flies an aircraft now, or its callsign while nobody does.</summary>
+        /// <remarks>Called by TV_Graph.</remarks>
+        internal string _PilotName(int vehicle)
+        {
+            string pilot = _currentPilots[vehicle];
+            return string.IsNullOrEmpty(pilot) ? _callsigns[vehicle] : pilot;
+        }
+
         private string VehicleName(int vehicle)
         {
             string pilot = _currentPilots[vehicle];
