@@ -1089,7 +1089,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
         public const float _PANEL_WIDTH = 740f;
         public const float _PANEL_HEIGHT = 150f;
 
-        /// <summary>Starts, stops and saves recordings, with how long it's been going. Its warning covers it while it asks.</summary>
+        /// <summary>Starts, stops, saves and exports recordings, with how long it's been going. Its warning covers it while it asks.</summary>
         public static TV_RecordingPanel BuildRecordingPanel(GameObject go, float x, float y)
         {
             Place((RectTransform)go.transform, x, y, _PANEL_WIDTH, _PANEL_HEIGHT);
@@ -1111,12 +1111,14 @@ namespace KatSoftware.JetSim.Tacview.Editor
             last.enableAutoSizing = true; // Why it couldn't be saved can be long.
             last.fontSizeMin = 14f;
             last.fontSizeMax = 22f;
-            Button record = MakeButton(p, "Record", 344f, 82f, 120f, 56f, udon, "_Record");
+            Button record = MakeButton(p, "Record", 344f, 82f, 88f, 56f, udon, "_Record");
             record.GetComponent<Image>().color = new Color(0.55f, 0.16f, 0.14f, 1f);
-            Button stop = MakeButton(p, "Stop", 475f, 82f, 120f, 56f, udon, "_Stop");
-            Button save = MakeButton(p, "Save", 606f, 82f, 120f, 56f, udon, "_Save");
+            Button stop = MakeButton(p, "Stop", 442f, 82f, 88f, 56f, udon, "_Stop");
+            Button save = MakeButton(p, "Save", 540f, 82f, 88f, 56f, udon, "_Save");
             save.name = "Save Recording"; // The saved recordings have a Save too.
             save.GetComponent<Image>().color = new Color(0.22f, 0.42f, 0.62f, 1f);
+            Button export = MakeButton(p, "Export", 638f, 82f, 88f, 56f, udon, "_Export");
+            export.name = "Export Recording"; // The table has an Export to Log too.
 
             Image warning = MakeImage(p, "Warning", 0f, 0f, _PANEL_WIDTH, _PANEL_HEIGHT, new Color(0.2f, 0.12f, 0.06f, 1f)); // Blocks clicks behind it.
             TextMeshProUGUI warningText = MakeText(warning.transform, "Warning Text", "", 16f, 6f, _PANEL_WIDTH - 32f, 72f, 24f);
@@ -1127,7 +1129,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             replace.GetComponent<Image>().color = new Color(0.55f, 0.2f, 0.18f, 1f);
             warning.gameObject.SetActive(false);
 
-            Set(panel, ("recordButton", record), ("stopButton", stop), ("saveButton", save), ("stateText", state), ("timeText", time), ("timeBar", bar), ("recordingLight", light.gameObject),
+            Set(panel, ("recordButton", record), ("stopButton", stop), ("saveButton", save), ("exportButton", export), ("stateText", state), ("timeText", time), ("timeBar", bar), ("recordingLight", light.gameObject),
                 ("lastText", last), ("warningRoot", warning.gameObject), ("warningText", warningText));
             return panel;
         }

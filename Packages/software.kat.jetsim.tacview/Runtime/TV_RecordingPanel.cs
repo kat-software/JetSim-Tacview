@@ -8,7 +8,7 @@ using VRC.SDK3.Components;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
-    /// Starts, stops and saves recordings, and shows whether one is running, for how long, and how long it can be.
+    /// Starts, stops, saves and exports recordings, and shows whether one is running, for how long, and how long it can be.
     /// </summary>
     /// <remarks>
     /// A new recording replaces the last one in memory. If that one hasn't been saved or exported, it asks first.
@@ -40,6 +40,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private Selectable stopButton;
         [Tooltip("Saves the last recording. Hidden in a world without a TV_SavedRecordings. Point its On Click at _Save.")]
         [SerializeField] private Selectable saveButton;
+        [Tooltip("Exports the last recording, whole, to the log for the converter. Point its On Click at _Export.")]
+        [SerializeField] private Selectable exportButton;
         [Tooltip("Says whether it's recording.")]
         [SerializeField] private TextMeshProUGUI stateText;
         [Tooltip("How long it's been recording, and how long a recording can be.")]
@@ -107,6 +109,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (recorder_Singleton.HasUnsavedRecording) _problem = savedRecordings.Status;
             }
             if (saveButton) TV_Utils.SetInteractable(saveButton, ready && !_saving && recorder_Singleton.HasUnsavedRecording);
+            if (exportButton) TV_Utils.SetInteractable(exportButton, ready && !_saving && recorder_Singleton.HasRecording);
 
             _lit = recording && !_lit;
             if (recordingLight) recordingLight.SetActive(_lit);
@@ -193,6 +196,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _problem = "";
             if (!savedRecordings._SaveNew(asksForName)) _problem = "Couldn't save it just now. Try again in a moment.";
             _saving = savedRecordings._IsSaving();
+            Show();
+        }
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _Export()
+        {
+            if (_saving || !recorder_Singleton.CanStartRecording || !recorder_Singleton.HasRecording) return;
+            recorder_Singleton.ExportLastRecording(0f, float.PositiveInfinity);
             Show();
         }
 
