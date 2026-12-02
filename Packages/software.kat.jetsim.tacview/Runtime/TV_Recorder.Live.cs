@@ -16,7 +16,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _LIVE_ROOM = 1.5f; // The buffer, of what's kept.
         private const float _BULLET_LIFE = 10f; // Seconds. Bullets sampled this long before the oldest frame may still fly.
 
-        private const double _GO_ON_WITHIN = 1d; // Seconds after a recording stops that live goes on from it.
+        private const double _GO_ON_WITHIN = 10d; // Seconds after a recording stops that live goes on from it, as an export can hold it up.
 
         private bool _isLive; // Capturing only to be watched.
         private double _stoppedAt = double.NegativeInfinity; // When the last recording stopped.
@@ -80,7 +80,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool goOn = Time.timeAsDouble - _stoppedAt < _GO_ON_WITHIN && (int)_kept[0] > 1 && (int)_kept[16] == _vehicleCount;
             if (goOn)
             {
-                CopyEnd(_kept);
+                CopyEnd(_kept, 0f, false);
                 _liveStartUtc = _recordingStartUtc;
                 _liveBy = _recordedBy;
             }
@@ -95,10 +95,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>
-        /// The last liveBufferMinutes of a recording, into the live arrays, at the same times: the frames, then what
-        /// happened, as when the buffer drops its oldest part. The bullet sources do the same with theirs.
+        /// The last liveBufferMinutes of another capture, into the arrays, its times moved by a shift: the frames, then what
+        /// happened, as when the buffer drops its oldest part. The bullet sources do the same with theirs: the one set aside,
+        /// or the spare.
         /// </summary>
-        private void CopyEnd(object[] recording)
+        private void CopyEnd(object[] recording, float shift, bool fromSpare)
         {
             int frames = (int)recording[0];
             int n = _vehicleCount;
@@ -107,6 +108,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float[] times = (float[])recording[1];
             float cutTime = times[cut];
             System.Array.Copy(times, cut, _frameTimes, 0, keep);
+            if (shift != 0f)
+                for (int i = 0; i < keep; i++) _frameTimes[i] += shift;
+            cutTime += shift;
             int from = cut * n;
             int slots = keep * n;
             System.Array.Copy((Vector3[])recording[2], from, _positions, 0, slots);
@@ -146,6 +150,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             System.Array.Copy((int[])recording[37], _eventOthers, events);
             System.Array.Copy((string[])recording[38], _eventTexts, events);
             _eventCount = events;
+            if (shift != 0f)
+                for (int e = 0; e < events; e++) _eventTimes[e] += shift;
             DropOldEvents(cutTime);
 
             int tracks = (int)recording[39];
@@ -163,6 +169,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             System.Array.Copy((float[])recording[50], _trackDrags, tracks);
             System.Array.Copy((float[])recording[51], _trackFixedSteps, tracks);
             _trackCount = tracks;
+            if (shift != 0f)
+                for (int t = 0; t < tracks; t++)
+                {
+                    _trackStarts[t] += shift;
+                    if (_trackEnds[t] >= 0f) _trackEnds[t] += shift;
+                    _trackReleaseTimes[t] += shift;
+                }
             int samples = (int)recording[52];
             while (_weaponSampleTimes.Length < samples) GrowWeaponSamples();
             System.Array.Copy((float[])recording[53], _weaponSampleTimes, samples);
@@ -170,10 +183,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             System.Array.Copy((Vector3[])recording[55], _weaponSamplePositions, samples);
             System.Array.Copy((Quaternion[])recording[56], _weaponSampleRotations, samples);
             _weaponSampleCount = samples;
+            if (shift != 0f)
+                for (int s = 0; s < samples; s++) _weaponSampleTimes[s] += shift;
             _flyingCount = 0;
             DropOldWeapons(cutTime);
 
-            foreach (TV_BulletSource source in bulletSources) source._CopyEnd(cutTime - _BULLET_LIFE);
+            foreach (TV_BulletSource source in bulletSources) source._CopyEnd(cutTime - _BULLET_LIFE, shift, fromSpare);
         }
 
         /// <summary>

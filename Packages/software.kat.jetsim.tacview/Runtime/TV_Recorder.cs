@@ -198,6 +198,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _recordingTimer += Time.fixedDeltaTime;
             if (_recordingTimer < _secondsPerFrame || _framePending) return;
             _recordingTimer -= _secondsPerFrame;
+            // It has room for a lead-in from live as well, so it can't stop by being full first.
+            if (_isRecording && Now() > maxRecordingMinutes * 60f)
+            {
+                StopRecording_Internal();
+                return;
+            }
             if (_isLive && _frameCount == _maxFrames)
             {
                 // Full: the oldest part goes, unless a clip of it is being encoded, when this frame waits.
@@ -226,10 +232,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // A new recording would write over the arrays the writer is still reading, and the share would be lost.
             if (compactWriter_Singleton && compactWriter_Singleton.IsEncoding) return;
 
-            // The tables that watch live go on with the recording.
+            // The tables that watch live go on with the recording, which starts with what they could go back in, before 0.
+            bool watched = _isLive && _watchers > 0;
+            double liveStart = _recordingStartTime;
             _StopLive();
-            // Nothing's made before the first recording, and vehicles may have been registered since.
-            if (_allocatedVehicles != vehicleDescriptors.Length) AllocateFrames(maxRecordingMinutes);
+            // Nothing's made before the first recording, and vehicles may have been registered since. With room for that.
+            if (_allocatedVehicles != vehicleDescriptors.Length) AllocateFrames(maxRecordingMinutes + liveBufferMinutes);
 
             _isRecording = true;
             _unsaved = false;
@@ -237,7 +245,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             VRCPlayerApi local = Networking.LocalPlayer;
             _recordedBy = Utilities.IsValid(local) ? local.displayName : "";
             _recordingId = _recordingStartUtc.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
-            StartCapture(false);
+            if (watched && _spare != null && (int)_spare[0] > 1 && (int)_spare[16] == _vehicleCount)
+            {
+                double now = Time.timeAsDouble;
+                CopyEnd(_spare, (float)(liveStart - now), true);
+                _recordingStartTime = now;
+                StartCapture(true);
+                // The recording's own first frame, at 0, where everything that reads it starts.
+                BeginFrame();
+                _pendingTime = 0f;
+                FinishFrame(0f);
+            }
+            else StartCapture(false);
 
             // A new recording writes over the arrays a preview of the last one reads.
             foreach (TV_PlaybackControls controls in playbackControls)
@@ -292,11 +311,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             foreach (TV_BulletSource source in bulletSources)
                 source._StartRecording(_recordingStartTime, originAnchor, goOn);
 
-            // The first frame, where everything is now.
-            float now = Now();
+            // The first frame, where everything is now. Going on, the next one comes on time, from a physics step.
+            if (goOn) return;
             BeginFrame();
-            _pendingTime = now;
-            FinishFrame(now);
+            _pendingTime = 0f;
+            FinishFrame(0f);
         }
 
         private void StopRecording_Internal()
@@ -719,9 +738,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _StopLive(); // The export reads the arrays. Live goes on after it.
             _exportTrimStart = trimStart;
             _exportTrimEnd = trimEnd;
-            _exportTrimmed = trimStart > _frameTimes[0] || trimEnd < _frameTimes[_frameCount - 1];
+            // A lead-in from live, before 0, isn't the recording's, so the converter cuts it off too.
+            bool trimmed = trimStart > Mathf.Max(_frameTimes[0], 0f) || trimEnd < _frameTimes[_frameCount - 1];
+            _exportTrimmed = trimmed || _frameTimes[0] < 0f;
+            if (_exportTrimmed) _exportTrimStart = Mathf.Max(trimStart, 0f);
             // The log puts a recording's chunks back together by its ID, so a trimmed export needs its own.
-            _exportId = _exportTrimmed ? _recordingId + "-trimmed" : _recordingId;
+            _exportId = trimmed ? _recordingId + "-trimmed" : _recordingId;
             _compactText = null;
             StartExport();
             return true;
