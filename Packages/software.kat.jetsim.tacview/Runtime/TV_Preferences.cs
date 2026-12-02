@@ -17,6 +17,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// That's one whole number, a bit per setting. How things look, which the level has nothing to do with, is two more: a
     /// bit or a step each. So saving them is a few bytes. Every table shows the same, since they hear about each other's
     /// saves through the player data.
+    /// The table's view: everything that shows on the table, zoom and follow height too, is the same for everyone who
+    /// hasn't turned it off, on the shared replay. Those settings are synced on the TV_PlaybackControls, and changing them
+    /// changes them for everyone, if the lock lets you. The rest, such as sounds and the tablet's size, are always the
+    /// player's own, and so is everything in the preview and live, which only they see.
     /// </remarks>
     [AddComponentMenu("KatSoftware/JetSim/Tacview/Preferences")]
     [DisallowMultipleComponent]
@@ -82,6 +86,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _USUAL_SIZE = 4;
         private const int _SPEED_SHIFT = 24;
         private const int _USUAL_SPEED = 4;
+        private const int _OWN_VIEW = 1 << 19; // Turned the table's view off.
+        // What everyone at the table sees the same, of the display and the looks. The rest is each player's own.
+        private const int _DISPLAY_VIEW = _OUTLINED | _ENLARGED | _STEP_MASK << _TEXT_SHIFT | _STEP_MASK << _SCALE_SHIFT | _STEP_MASK << _THICKNESS_SHIFT | _STEP_MASK << _OPACITY_SHIFT;
+        private const int _LOOKS_VIEW = _STEP_MASK << _LABEL_OPACITY_SHIFT | _STEP_MASK << _TEXT_OPACITY_SHIFT | _STEP_MASK << _LINE_SHIFT | _STEP_MASK << _RADIUS_SHIFT
+            | _TEXT_MATCHES | _HEALTH_BAR | _FUEL_BAR;
         private readonly float[] _labelOpacities = { 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.65f, 0.7f, 0.8f, 0.9f, 1f };
         private readonly float[] _textOpacities = { 0.01f, 0.05f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1f };
         private readonly float[] _lineThicknesses = { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f, 6f, 8f };
@@ -106,6 +115,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TV_PlaybackControls controls;
 
         [Header("World Defaults")]
+        [Tooltip("Whether players see the table's view, the same for everyone, until they turn it off.")]
+        [SerializeField] private bool defaultTableView = true;
         [Tooltip("What players have until they change it, and what Reset goes back to.")]
         [SerializeField] private TV_DeclutterLevel defaultLevel = TV_DeclutterLevel.Default;
         [Tooltip("In percent: 50, 75, 100, 125, 150, 175, 200, 250, 300 or 400. Another value is the nearest of those, as with the ones below.")]
@@ -189,6 +200,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TextMeshProUGUI hapticsText;
         [Tooltip("What the reset button says. It asks before it resets.")]
         [SerializeField] private TextMeshProUGUI resetText;
+        [Tooltip("The check mark of Same View for Everyone.")]
+        [SerializeField] private GameObject tableViewCheck;
+        [Tooltip("Says whose view the settings are, and who can change it.")]
+        [SerializeField] private TextMeshProUGUI tableViewText;
 
         [Tooltip("The table's, which hears about changes straight away. Other ones hear once they're saved.")]
         [SerializeField] private TV_UIFeedback feedback;
@@ -213,6 +228,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _display;
         private int _looks;
         private int _icons;
+        private int _defaultSettings; // The world's, which the table's view is until someone changes it.
+        private int _defaultLevel;
+        private int _defaultDisplay;
+        private int _defaultLooks;
+        // What the player was last given, so the table's view being synced again changes nothing that's the same.
+        private int _appliedSettings = -1;
+        private int _appliedLevel = -1;
+        private int _appliedDisplay = -1;
+        private int _appliedLooks = -1;
         private bool _unsaved;
         private VRCTweenHandle _save;
         private bool _resetting; // Asking.
@@ -280,8 +304,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (((looks >> _SIZE_SHIFT) & _STEP_MASK) == 0) looks |= _USUAL_SIZE << _SIZE_SHIFT;
             if (((looks >> _SPEED_SHIFT) & _STEP_MASK) == 0) looks |= _USUAL_SPEED << _SPEED_SHIFT;
             if (looks == _looks) return;
+            bool wanted = _WantsTableView();
             _looks = looks;
             ApplyLooks();
+            if (_WantsTableView() != wanted && controls) controls._OnViewModeChanged();
         }
 
         private void LoadIcons(VRCPlayerApi from)
@@ -327,33 +353,149 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #endregion // SAVING
 
-        #region CHANGING
+        #region DEFAULTS
 
         /// <summary>What the world has, for a player who hasn't changed anything.</summary>
         private void SetDefaults()
         {
-            _level = (int)defaultLevel;
-            _settings = Profile(_level);
-            _display = (defaultOutline ? _OUTLINED : 0) | (defaultEnlarge ? _ENLARGED : 0)
+            _defaultLevel = (int)defaultLevel;
+            _defaultSettings = Profile(_defaultLevel);
+            _defaultDisplay = (defaultOutline ? _OUTLINED : 0) | (defaultEnlarge ? _ENLARGED : 0)
                 | Nearest(_textSizes, 0, defaultTextSize / 100f) << _TEXT_SHIFT
                 | Nearest(_scales, 0, defaultScale / 100f) << _SCALE_SHIFT
                 | Nearest(_thicknesses, 0, defaultOutlineThickness) << _THICKNESS_SHIFT
                 | Nearest(_opacities, 1, defaultTrailOpacity / 100f) << _OPACITY_SHIFT
                 | FeedbackStep(defaultSounds) << _SOUNDS_SHIFT
                 | FeedbackStep(defaultHaptics) << _HAPTICS_SHIFT;
-            _looks = Nearest(_labelOpacities, 0, defaultLabelOpacity / 100f) << _LABEL_OPACITY_SHIFT
+            _defaultLooks = Nearest(_labelOpacities, 0, defaultLabelOpacity / 100f) << _LABEL_OPACITY_SHIFT
                 | Nearest(_textOpacities, 0, defaultLabelTextOpacity / 100f) << _TEXT_OPACITY_SHIFT
                 | Nearest(_lineThicknesses, 0, defaultLineThickness / 100f) << _LINE_SHIFT
                 | Nearest(_radii, 0, defaultViewRadius) << _RADIUS_SHIFT
                 | Nearest(_sizes, 1, defaultTabletSize / 100f) << _SIZE_SHIFT
                 | Nearest(_speedSteps, 1, defaultSpeedStep / 100f) << _SPEED_SHIFT
-                | (defaultTextMatchesOutline ? _TEXT_MATCHES : 0) | (defaultHealthBar ? _HEALTH_BAR : 0) | (defaultFuelBar ? _FUEL_BAR : 0);
+                | (defaultTextMatchesOutline ? _TEXT_MATCHES : 0) | (defaultHealthBar ? _HEALTH_BAR : 0) | (defaultFuelBar ? _FUEL_BAR : 0)
+                | (defaultTableView ? 0 : _OWN_VIEW);
+            _level = _defaultLevel;
+            _settings = _defaultSettings;
+            _display = _defaultDisplay;
+            _looks = _defaultLooks;
             _icons = (int)defaultIcons;
             Apply();
             ApplyDisplay();
             ApplyLooks();
             ApplyIcons();
+            ShowTableView();
         }
+
+        #endregion // DEFAULTS
+
+        #region TABLE VIEW
+
+        private bool TableView() => controls && controls._IsTableView();
+
+        private int TableLabels() => controls._HasTableView() ? controls._GetTableLabels() : _defaultLevel << _LEVEL_SHIFT | _defaultSettings;
+        private int TableDisplay() => controls._HasTableView() ? controls._GetTableDisplay() : _defaultDisplay & _DISPLAY_VIEW;
+        private int TableLooks() => controls._HasTableView() ? controls._GetTableLooks() : _defaultLooks & _LOOKS_VIEW;
+
+        // What shows: the table's view, with the player's own for what's theirs.
+        private int Settings() => TableView() ? TableLabels() & _ALL : _settings;
+        private int Level() => TableView() ? Mathf.Clamp((TableLabels() >> _LEVEL_SHIFT) & 15, _LEVEL_NONE, _LEVEL_CUSTOM) : _level;
+        private int Display() => TableView() ? (_display & ~_DISPLAY_VIEW) | (TableDisplay() & _DISPLAY_VIEW) : _display;
+        private int Looks() => TableView() ? (_looks & ~_LOOKS_VIEW) | (TableLooks() & _LOOKS_VIEW) : _looks;
+
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal bool _WantsTableView() => (_looks & _OWN_VIEW) == 0;
+
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal int _DefaultLabels() => _defaultLevel << _LEVEL_SHIFT | _defaultSettings;
+
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal int _DefaultDisplay() => _defaultDisplay & _DISPLAY_VIEW;
+
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal int _DefaultLooks() => _defaultLooks & _LOOKS_VIEW;
+
+        /// <summary>The table's view, or the player's own, changed: shows what's different.</summary>
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal void _OnTableView()
+        {
+            if (Settings() != _appliedSettings || Level() != _appliedLevel) Apply();
+            if (Display() != _appliedDisplay) ApplyDisplay();
+            if (Looks() != _appliedLooks) ApplyLooks();
+            ShowTableView();
+        }
+
+        private void ShowTableView()
+        {
+            bool wants = _WantsTableView();
+            if (tableViewCheck) tableViewCheck.SetActive(wants);
+            if (!tableViewText) return;
+            if (!wants) tableViewText.text = "These are only yours, and so are the zoom and Follow Height.";
+            else if (controls && controls._IsLocalView()) tableViewText.text = "In the preview and live, which only you see, these are yours.";
+            else if (!controls || controls._MayChangeView()) tableViewText.text = "Everyone at the table sees what these show, with the same zoom. Changing them changes them for everyone.";
+            else tableViewText.text = "Everyone at the table sees what these show. It's locked, so you can't change them. Turn this off to use your own.";
+        }
+
+        private void WriteLabels(int settings, int level)
+        {
+            if (TableView())
+            {
+                if (controls._MayChangeView()) controls._SetTableView(level << _LEVEL_SHIFT | settings, TableDisplay(), TableLooks(), false);
+                else _OnTableView();
+                return;
+            }
+            _settings = settings;
+            _level = level;
+            Apply();
+            SaveSoon();
+        }
+
+        /// <summary>The table's part goes to the table, and the player's own part to them.</summary>
+        private void WriteDisplay(int display)
+        {
+            bool table = TableView();
+            if (table && (display & _DISPLAY_VIEW) != (TableDisplay() & _DISPLAY_VIEW))
+            {
+                if (!controls._MayChangeView())
+                {
+                    _OnTableView();
+                    return;
+                }
+                controls._SetTableView(TableLabels(), display & _DISPLAY_VIEW, TableLooks(), false);
+            }
+            int own = table ? (_display & _DISPLAY_VIEW) | (display & ~_DISPLAY_VIEW) : display;
+            if (own != _display)
+            {
+                _display = own;
+                SaveSoon();
+            }
+            ApplyDisplay();
+        }
+
+        private void WriteLooks(int looks)
+        {
+            bool table = TableView();
+            if (table && (looks & _LOOKS_VIEW) != (TableLooks() & _LOOKS_VIEW))
+            {
+                if (!controls._MayChangeView())
+                {
+                    _OnTableView();
+                    return;
+                }
+                controls._SetTableView(TableLabels(), TableDisplay(), looks & _LOOKS_VIEW, false);
+            }
+            int own = table ? (_looks & _LOOKS_VIEW) | (looks & ~_LOOKS_VIEW) : looks;
+            if (own != _looks)
+            {
+                _looks = own;
+                SaveSoon();
+            }
+            ApplyLooks();
+        }
+
+        #endregion // TABLE VIEW
+
+        #region CHANGING
 
         private static int Nearest(float[] values, int lowest, float value)
         {
@@ -371,31 +513,30 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void SetLevel(int level)
         {
             SetMenus(false, false, false, false, false);
-            if (level == _level) return;
-            _level = level;
-            if (level != _LEVEL_CUSTOM) _settings = Profile(level);
-            Apply();
-            SaveSoon();
+            if (level == Level()) return;
+            WriteLabels(level != _LEVEL_CUSTOM ? Profile(level) : Settings(), level);
         }
 
         private void Toggle(int setting)
         {
-            _settings ^= setting;
-            _level = _LEVEL_CUSTOM;
-            if (feedback) feedback._Toggled((_settings & setting) != 0);
-            Apply();
-            SaveSoon();
+            int settings = Settings() ^ setting;
+            if (feedback) feedback._Toggled((settings & setting) != 0);
+            WriteLabels(settings, _LEVEL_CUSTOM);
         }
 
         private void Apply()
         {
-            player._SetShown(_settings);
+            int settings = Settings();
+            int level = Level();
+            _appliedSettings = settings;
+            _appliedLevel = level;
+            player._SetShown(settings);
 
             int count = checks.Length;
-            for (int i = 0; i < count; i++) checks[i].SetActive((_settings & 1 << i) != 0);
+            for (int i = 0; i < count; i++) checks[i].SetActive((settings & 1 << i) != 0);
             int levels = levelChecks.Length;
-            for (int i = 0; i < levels; i++) levelChecks[i].SetActive(i == _level);
-            if (levelText) levelText.text = _level == _LEVEL_NONE ? "No Labels" : _level == _LEVEL_NAMES ? "Names Only" : _level == _LEVEL_DEFAULT ? "Default" : "Custom";
+            for (int i = 0; i < levels; i++) levelChecks[i].SetActive(i == level);
+            if (levelText) levelText.text = level == _LEVEL_NONE ? "No Labels" : level == _LEVEL_NAMES ? "Names Only" : level == _LEVEL_DEFAULT ? "Default" : "Custom";
             if (speedText) speedText.text = Chosen(_IAS, "IAS", _CAS, "CAS", _TAS, "TAS");
             if (energyText) energyText.text = Chosen(_KINETIC_ENERGY, "KE", _POTENTIAL_ENERGY, "PE", _SPECIFIC_ENERGY, "SE");
             if (fuelText) fuelText.text = Chosen(_FUEL_PERCENT, "Percent", _FUEL_POUNDS, "Pounds", 0, "");
@@ -403,10 +544,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void ToggleDisplay(int setting)
         {
-            _display ^= setting;
-            if (feedback) feedback._Toggled((_display & setting) != 0);
-            ApplyDisplay();
-            SaveSoon();
+            int display = Display() ^ setting;
+            if (feedback) feedback._Toggled((display & setting) != 0);
+            WriteDisplay(display);
         }
 
         /// <summary>Moves one of the steps up or down.</summary>
@@ -420,7 +560,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void StepFeedback(int shift, int by)
         {
-            int step = Mathf.Clamp(((_display >> shift) & _STEP_MASK) + by, 1, _MOST_FEEDBACK);
+            int step = Mathf.Clamp(((Display() >> shift) & _STEP_MASK) + by, 1, _MOST_FEEDBACK);
             SetStep(shift, step);
             if (!feedback) return;
             feedback._Stepped(by > 0, (step - 1f) / (_MOST_FEEDBACK - 1f));
@@ -429,25 +569,25 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void SetStep(int shift, int step)
         {
-            int display = _display & ~(_STEP_MASK << shift) | step << shift;
-            if (display == _display) return;
-            _display = display;
-            ApplyDisplay();
-            SaveSoon();
+            int display = Display() & ~(_STEP_MASK << shift) | step << shift;
+            if (display == Display()) return;
+            WriteDisplay(display);
         }
 
-        private int StepOf(int shift, float[] values) => Mathf.Min((_display >> shift) & _STEP_MASK, values.Length - 1);
+        private int StepOf(int shift, float[] values) => Mathf.Min((Display() >> shift) & _STEP_MASK, values.Length - 1);
 
         private void ApplyDisplay()
         {
+            int shown = Display();
+            _appliedDisplay = shown;
             float textSize = _textSizes[StepOf(_TEXT_SHIFT, _textSizes)];
             float scale = _scales[StepOf(_SCALE_SHIFT, _scales)];
             float thickness = _thicknesses[StepOf(_THICKNESS_SHIFT, _thicknesses)];
-            bool outlined = (_display & _OUTLINED) != 0;
-            bool enlarged = (_display & _ENLARGED) != 0;
+            bool outlined = (shown & _OUTLINED) != 0;
+            bool enlarged = (shown & _ENLARGED) != 0;
             float opacity = _opacities[StepOf(_OPACITY_SHIFT, _opacities)];
             player._SetDisplay(outlined, thickness, scale, enlarged, textSize, opacity);
-            float sounds = TV_Utils.FeedbackStrength(_display, _SOUNDS_SHIFT);
+            float sounds = TV_Utils.FeedbackStrength(_display, _SOUNDS_SHIFT); // Always the player's own.
             float haptics = TV_Utils.FeedbackStrength(_display, _HAPTICS_SHIFT);
             if (feedback) feedback._SetStrengths(sounds, haptics);
 
@@ -463,35 +603,34 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void ToggleLook(int setting)
         {
-            _looks ^= setting;
-            if (feedback) feedback._Toggled((_looks & setting) != 0);
-            ApplyLooks();
-            SaveSoon();
+            int looks = Looks() ^ setting;
+            if (feedback) feedback._Toggled((looks & setting) != 0);
+            WriteLooks(looks);
         }
 
         private void StepLook(int shift, float[] values, int lowest, int by)
         {
             int highest = values.Length - 1;
             int step = Mathf.Clamp(LookStep(shift, values) + by, lowest, highest);
-            int looks = _looks & ~(_STEP_MASK << shift) | step << shift;
+            int looks = Looks() & ~(_STEP_MASK << shift) | step << shift;
             if (feedback) feedback._Stepped(by > 0, (float)(step - lowest) / (highest - lowest));
-            if (looks == _looks) return;
-            _looks = looks;
-            ApplyLooks();
-            SaveSoon();
+            if (looks == Looks()) return;
+            WriteLooks(looks);
         }
 
-        private int LookStep(int shift, float[] values) => Mathf.Min((_looks >> shift) & _STEP_MASK, values.Length - 1);
+        private int LookStep(int shift, float[] values) => Mathf.Min((Looks() >> shift) & _STEP_MASK, values.Length - 1);
 
         private void ApplyLooks()
         {
+            int looks = Looks();
+            _appliedLooks = looks;
             float labelOpacity = _labelOpacities[LookStep(_LABEL_OPACITY_SHIFT, _labelOpacities)];
             float textOpacity = _textOpacities[LookStep(_TEXT_OPACITY_SHIFT, _textOpacities)];
             float line = _lineThicknesses[LookStep(_LINE_SHIFT, _lineThicknesses)];
             float radius = _radii[LookStep(_RADIUS_SHIFT, _radii)];
-            bool textMatches = (_looks & _TEXT_MATCHES) != 0;
-            bool healthBar = (_looks & _HEALTH_BAR) != 0;
-            bool fuelBar = (_looks & _FUEL_BAR) != 0;
+            bool textMatches = (looks & _TEXT_MATCHES) != 0;
+            bool healthBar = (looks & _HEALTH_BAR) != 0;
+            bool fuelBar = (looks & _FUEL_BAR) != 0;
             player._SetLabelLook(labelOpacity, textOpacity, textMatches, healthBar, fuelBar);
             player._SetLineThickness(line);
             player._SetViewRadius(radius);
@@ -535,9 +674,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private string Chosen(int a, string nameA, int b, string nameB, int c, string nameC)
         {
-            string chosen = (_settings & a) != 0 ? nameA : "";
-            if ((_settings & b) != 0) chosen += (chosen != "" ? ", " : "") + nameB;
-            if ((_settings & c) != 0) chosen += (chosen != "" ? ", " : "") + nameC;
+            int settings = Settings();
+            string chosen = (settings & a) != 0 ? nameA : "";
+            if ((settings & b) != 0) chosen += (chosen != "" ? ", " : "") + nameB;
+            if ((settings & c) != 0) chosen += (chosen != "" ? ", " : "") + nameC;
             return chosen != "" ? chosen : "None";
         }
 
@@ -588,6 +728,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _StopResetting();
             SetDefaults();
             SaveSoon();
+            // The table's view too, for someone who can change it.
+            if (TableView() && controls._MayChangeView()) controls._SetTableView(_DefaultLabels(), _DefaultDisplay(), _DefaultLooks(), true);
+            if (controls) controls._OnViewModeChanged();
         }
 
         /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
@@ -596,6 +739,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _reset.Kill();
             _resetting = false;
             if (resetText) resetText.text = _RESET_LABEL;
+        }
+
+        /// <summary>The table's view, or the player's own.</summary>
+        public void _ToggleTableView()
+        {
+            _looks ^= _OWN_VIEW;
+            if (feedback) feedback._Toggled(_WantsTableView());
+            SaveSoon();
+            if (controls) controls._OnViewModeChanged();
+            else _OnTableView();
         }
 
         public void _Credits()
