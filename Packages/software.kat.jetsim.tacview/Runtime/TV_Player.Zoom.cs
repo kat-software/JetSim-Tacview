@@ -68,12 +68,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void ApplyView()
         {
-            if (!_mapRoot) return; // Before Start, which applies it.
+            if (LayOutView()) ApplyTime();
+        }
+
+        /// <summary>Everything a change of view changes, but the replay at the clock's time. Returns whether there's a replay to apply.</summary>
+        private bool LayOutView()
+        {
+            if (!_mapRoot) return false; // Before Start, which applies it.
             ApplyZoom();
             if (!_isLoaded)
             {
                 UpdateCut();
-                return;
+                return false;
             }
             for (int d = _burningFirst; d < _burningEnd; d++) SetExplosionActive(d, false); // They're placed again as they show.
             SetTracerGravity();
@@ -82,7 +88,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _tracersStale = true;
             _decoysStale = true;
             _pair = -1;
-            ApplyTime();
+            return true;
         }
 
         /// <summary>The scale and the bounds for the zoom.</summary>

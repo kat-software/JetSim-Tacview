@@ -231,7 +231,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 enabled = false;
                 return;
             }
-            if (_fitPending) ApplyFit();
+            // Playing applies the replay anyway, a little further down.
+            if (_fitting && StepFit() && !_isPlaying && !(_live && _liveFollowing)) ApplyTime();
             if (_live) LiveStep();
             if (_preparing) Prepare();
             if (_ribbonWait > 0f) _ribbonWait -= Time.deltaTime;
@@ -270,7 +271,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (ShowsLabels()) UpdateNextLabel();
                 UpdateCut();
             }
-            else if (!_preparing && _ribbonSlot < 0 && _weaponTrailWanted < 0)
+            else if (!_preparing && _ribbonSlot < 0 && _weaponTrailWanted < 0 && !_fitting)
             {
                 enabled = false;
             }

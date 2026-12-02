@@ -7,7 +7,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// Two slots, like Tacview's, each holding an aircraft or a weapon. Zoomed in, the table's middle follows what's in the
     /// slots instead of all the aircraft: the one, or the middle of the two. A weapon stays where it was launched before then,
     /// and where it ended after. With both full and fitting on, the zoom changes by itself so both stay on the table. It only
-    /// changes once it's well off, as every change of zoom lays the table out again.
+    /// sets out for a new zoom once it's well off, as every change of zoom lays the table out again, and then eases there over
+    /// about a second, a step each frame, like dragging the zoom slider.
     /// </remarks>
     public partial class TV_Player
     {
@@ -21,11 +22,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private const float _FIT_MARGIN = 1.3f; // How much more room than the two need, across.
         private const float _FIT_IN = 1.25f; // How much closer the zoom may be than it could before it zooms in.
+        private const float _FIT_SECONDS = 0.3f; // How fast the zoom eases there: this long for about two thirds of the way.
+        private const float _FIT_CLOSE = 0.002f; // How near it, in log zoom, is there.
 
         private int _slot0 = _NO_TARGET;
         private int _slot1 = _NO_TARGET;
         private bool _fitSlots;
-        private bool _fitPending;
+        private bool _fitting; // Easing the zoom towards _fitZoom.
         private float _fitZoom = 1f;
 
         private void SetSlots_Internal(int first, int second)
@@ -112,22 +115,35 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // What shows at a zoom, from the middle, in world metres: the view's radius less what fades.
             float shows = _viewRadius * (1f - _FADE_SHARE) * _tableScale;
             float fit = Mathf.Clamp(shows / Mathf.Max(apart * 0.5f * _FIT_MARGIN, 1e-3f), 1f, _MAX_ZOOM);
-            if (fit < _zoom || fit > _zoom * _FIT_IN)
+            // Zooming out, it goes on as they move apart. Zooming in, it waits until there's a good way to go, then goes all of it.
+            if (fit < _zoom || fit > _zoom * _FIT_IN || (_fitting && fit > _zoom && fit < _fitZoom))
             {
                 _fitZoom = fit;
-                if (Mathf.Abs(fit - _zoom) < 1e-4f) return;
-                _fitPending = true;
+                if (Mathf.Abs(Mathf.Log(fit / _zoom)) < _FIT_CLOSE) return;
+                _fitting = true;
                 enabled = true;
             }
         }
 
         private static float Flat(Vector3 v) => Mathf.Sqrt(v.x * v.x + v.z * v.z);
 
+        /// <summary>A step of the zoom towards the fit. Returns whether it changed the view, so the replay needs applying.</summary>
         /// <remarks>Called from Update, outside the time's own work.</remarks>
-        private void ApplyFit()
+        private bool StepFit()
         {
-            _fitPending = false;
-            SetZoom_Internal(_fitZoom);
+            if (!_fitSlots || !IsTarget(_slot0) || !IsTarget(_slot1))
+            {
+                _fitting = false;
+                return false;
+            }
+            float log = Mathf.Log(_zoom);
+            float to = Mathf.Log(_fitZoom);
+            float next = Mathf.Abs(to - log) < _FIT_CLOSE ? to : Mathf.Lerp(log, to, 1f - Mathf.Exp(-Time.deltaTime / _FIT_SECONDS));
+            if (next == to) _fitting = false;
+            float zoom = Mathf.Clamp(Mathf.Exp(next), 1f, _MAX_ZOOM);
+            if (zoom == _zoom) return false;
+            _zoom = zoom;
+            return LayOutView();
         }
 
         /// <summary>
