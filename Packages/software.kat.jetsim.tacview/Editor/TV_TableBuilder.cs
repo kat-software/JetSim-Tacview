@@ -657,6 +657,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI sounds = StepRow(list, "UI Sounds", udon, "_SoundsQuieter", "_SoundsLouder");
             TextMeshProUGUI haptics = StepRow(list, "Haptics Strength", udon, "_HapticsWeaker", "_HapticsStronger");
 
+            BuildShare(list, preferences);
             BuildReset(list, preferences);
             BuildCredits(panel.transform, preferences);
             Set(preferences, ("soundsText", sounds), ("hapticsText", haptics), ("iconsText", iconPack));
@@ -708,8 +709,10 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 CheckRow(list, "Text Matches", "Text in the Outline's Color", 0f, udon, "_ToggleTextMatches", checks),
                 CheckRow(list, "HP Bar", "Health as a Bar", 0f, udon, "_ToggleHealthBar", checks),
                 CheckRow(list, "Fuel Bar", "Fuel as a Bar", 0f, udon, "_ToggleFuelBar", checks),
+                CheckRow(list, "Labels Right", "Labels at the Top Right, Like Tacview", 0f, udon, "_ToggleLabelsRight", checks),
             };
-            Set(preferences, ("labelOpacityText", labels), ("textOpacityText", text), ("textMatchesCheck", checks[0]), ("healthBarCheck", checks[1]), ("fuelBarCheck", checks[2]));
+            Set(preferences, ("labelOpacityText", labels), ("textOpacityText", text), ("textMatchesCheck", checks[0]), ("healthBarCheck", checks[1]), ("fuelBarCheck", checks[2]),
+                ("labelsRightCheck", checks[3]));
             return rows;
         }
 
@@ -796,6 +799,29 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Set(preferences, ("sizeText", StepRow(list, "Tablet Size", Udon(preferences), "_TabletSmaller", "_TabletBigger")));
 
         /// <summary>The last row, a button that asks before it resets.</summary>
+        /// <summary>A field with the preferences as JSON to copy, and buttons that fill it and read it back.</summary>
+        public static void BuildShare(RectTransform list, TV_Preferences preferences)
+        {
+            UdonBehaviour udon = Udon(preferences);
+            HeadingRow(list, "Share Preferences");
+            GameObject row = Make("Share", list, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            row.GetComponent<LayoutElement>().preferredHeight = _ROW_HEIGHT;
+            row.GetComponent<Image>().color = new Color(0.16f, 0.18f, 0.2f, 1f);
+            TMP_InputField field = MakeNameField(row.transform, "Share Field", 8f, 4f, 444f, 38f);
+            field.characterLimit = 0;
+            field.placeholder.GetComponent<TextMeshProUGUI>().text = "Paste preferences here";
+            foreach (TextMeshProUGUI t in field.GetComponentsInChildren<TextMeshProUGUI>(true)) t.fontSize = 18f;
+            field.pointSize = 18f;
+            MakeButton(row.transform, "Export", 458f, 4f, 102f, 38f, udon, "_ExportPreferences");
+            MakeButton(row.transform, "Import", 566f, 4f, 102f, 38f, udon, "_ImportPreferences");
+            GameObject statusRow = Make("Share Status", list, typeof(RectTransform), typeof(LayoutElement));
+            statusRow.GetComponent<LayoutElement>().preferredHeight = 56f;
+            TextMeshProUGUI status = MakeText(statusRow.transform, "Text", "Export puts your preferences and keybinds above as text to copy. Paste some there and Import takes them.", 16f, 2f, 650f, 52f, 18f);
+            status.enableWordWrapping = true;
+            status.color = new Color(1f, 1f, 1f, 0.7f);
+            Set(preferences, ("shareField", field), ("shareText", status));
+        }
+
         public static void BuildReset(RectTransform list, TV_Preferences preferences)
         {
             GameObject go = Row(list, "Reset", new Color(0.35f, 0.16f, 0.15f, 1f), Udon(preferences), "_Reset");
@@ -807,7 +833,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
         private static readonly (string heading, string text)[] _credits =
         {
             ("JetSim - Tacview", "KatSoftware\n<size=20><color=#A8B0B8>MIT License. github.com/kat-software/JetSim-Tacview</color></size>"),
-            ("Missile, AGM and bomb models", "SaccFlightAndVehicles by Sacchan-VRC\n<size=20><color=#A8B0B8>MIT License. github.com/Sacchan-VRC/SaccFlightAndVehicles</color></size>"),
+            ("Missile, AGM, bomb and SF-1 models", "SaccFlightAndVehicles by Sacchan-VRC\n<size=20><color=#A8B0B8>MIT License. github.com/Sacchan-VRC/SaccFlightAndVehicles</color></size>"),
             ("Icons", "Lucide by Lucide Icons and Contributors\n<size=20><color=#A8B0B8>ISC License. Some are from Feather by Cole Bemis, MIT License. lucide.dev</color></size>\n"
                 + "Tabler Icons by Paweł Kuna\n<size=20><color=#A8B0B8>MIT License. tabler.io/icons</color></size>\n"
                 + "Phosphor Icons\n<size=20><color=#A8B0B8>MIT License. phosphoricons.com</color></size>\n"
@@ -987,7 +1013,9 @@ namespace KatSoftware.JetSim.Tacview.Editor
                     case "_TogglePreview": IconBeside(button, TV_UIIcons._PREVIEW); break;
                     case "_PlayForEveryone": IconBeside(button, TV_UIIcons._EVERYONE); break;
                     case "_ExportToLog":
-                    case "_Export": IconBeside(button, TV_UIIcons._EXPORT); break;
+                    case "_Export":
+                    case "_ExportPreferences": IconBeside(button, TV_UIIcons._EXPORT); break;
+                    case "_ImportPreferences": IconBeside(button, TV_UIIcons._DOWNLOAD); break;
                     case "_ToggleFollowHeight": IconBeside(button, TV_UIIcons._HEIGHT, widest: "Following Height"); break;
                     case "_Open": IconBeside(button, TV_UIIcons._PREFERENCES); break;
                     case "_PreviousOwner": IconBeside(button, TV_UIIcons._LEFT, "Player"); break;
