@@ -21,7 +21,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 ## Live
 
 - A clicks **Live** while B flies and shoots. A's table shows B's aircraft, trails, tracers, missiles, flares and a kill, a little behind, and smoothly. B's table doesn't change. The lock is grey for A.
-- A goes back with **-10** and the timeline to watch the kill again, then clicks **Go Live**. Then A goes back and plays at 200% until it catches up. A clips the kill, saves it with **Save As**, exports it, and plays it for everyone. An earlier recording of A's that wasn't saved is still there and unsaved.
+- A goes back with **-10** and the timeline to watch the kill again, then clicks **Live**. Then A goes back and plays at 200% until it catches up. A clips the kill, saves it with **Save As**, exports it, and plays it for everyone. An earlier recording of A's that wasn't saved is still there and unsaved.
 - A starts recording while watching live, then stops. It goes on without a jump you'd notice, and the recording plays the same in the preview. A recording A hadn't saved before is still there after closing live, and saves.
 - Two tables, or A and B both watching: each sees it.
 - Watch for ten minutes in a busy fight, and note the frame rate with live on and off.
