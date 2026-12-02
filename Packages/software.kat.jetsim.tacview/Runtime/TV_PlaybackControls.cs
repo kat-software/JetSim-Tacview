@@ -240,6 +240,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [UdonSynced] private float _syncedZoom = 1f;
         /// <remarks>UdonSynced</remarks>
         [UdonSynced] private bool _syncedFollow;
+        /// <remarks>UdonSynced. The focus slots: see TV_Player.GetSlot.</remarks>
+        [UdonSynced] private int _syncedSlot0 = TV_Player._NO_TARGET;
+        /// <remarks>UdonSynced</remarks>
+        [UdonSynced] private int _syncedSlot1 = TV_Player._NO_TARGET;
 
         #endregion // SYNCED FIELDS
 
@@ -1188,6 +1192,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             UpdateTimeText();
+            ShowZoom(); // Fitting both focus slots changes it as it plays.
             StartTimelineTween();
             _tick = VRCTween.DelayedCall(this, nameof(_Tick), _TICK_INTERVAL);
         }
@@ -1233,6 +1238,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 _syncedZoom = 1f;
                 _syncedFollow = _defaultFollow;
+                _syncedSlot0 = TV_Player._NO_TARGET;
+                _syncedSlot1 = TV_Player._NO_TARGET;
             }
             CommitView();
         }
@@ -1251,6 +1258,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _syncedViewSet = true;
             _syncedZoom = 1f;
             _syncedFollow = _defaultFollow;
+            _syncedSlot0 = TV_Player._NO_TARGET;
+            _syncedSlot1 = TV_Player._NO_TARGET;
             if (!preferences) return;
             _syncedLabels = preferences._DefaultLabels();
             _syncedDisplay = preferences._DefaultDisplay();
@@ -1265,13 +1274,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>
-        /// The zoom, the follow mode and the preferences: the table's, or the local player's own. The player's zoom and
-        /// follow mode are only set when the table's change, or when it changes between the two, so anything else that set
-        /// them stays.
+        /// The zoom, the follow mode, the focus slots and the preferences: the table's, or the local player's own. The
+        /// player's are only set when the table's change, or when it changes between the two, so anything else that set them
+        /// stays.
         /// </summary>
         private void ApplyView()
         {
             bool table = TableView();
+            bool entering = table && !_showsTable;
+            bool leaving = !table && _showsTable;
             if (table != _showsTable)
             {
                 _showsTable = table;
@@ -1299,9 +1310,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     player.SetFollowHeight(follow);
                 }
             }
-            float shown = player.Zoom;
-            if (zoomSlider) zoomSlider.SetValueWithoutNotify(Mathf.Log(shown) / Mathf.Log(TV_Player._MAX_ZOOM));
-            if (zoomText) zoomText.text = (shown * 100f).ToString("0") + "%";
+            ApplySlots(table, entering, leaving);
+            _zoomShown = -1f;
+            ShowZoom();
             UpdateFollowHeightUI();
             if (preferences) preferences._OnTableView();
         }
@@ -1327,6 +1338,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void UpdateTimeUI()
         {
+            ShowZoom(); // Fitting both focus slots changes it as it plays.
+            UpdateSlotUI();
             if (liveText) liveText.text = !_live ? "Live" : player._IsFollowingLive() ? "Stop Live" : "Live";
             if (_live)
             {
@@ -1372,6 +1385,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (previewButton) TV_Utils.SetInteractable(previewButton, _previewing || CanPreview());
             if (exportButton) TV_Utils.SetInteractable(exportButton, CanExport());
             if (zoomSlider) zoomSlider.interactable = !TableView() || CanControl();
+            UpdateSlotUI();
             UpdateStatusUI();
             if (savedRecordings) savedRecordings._OnTableChanged();
             ApplyView(); // The preview and live have the local player's own, and the lock decides who changes the table's.
