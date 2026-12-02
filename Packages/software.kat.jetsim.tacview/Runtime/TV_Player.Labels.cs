@@ -1,6 +1,7 @@
 
 using TMPro;
 using UnityEngine;
+using VRC.SDKBase;
 
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
@@ -61,6 +62,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _healthBar;
         private bool _fuelBar;
         private const float _USUAL_OPACITY = 0.65f; // From here, the outline is all there.
+        public const string _SEE_THROUGH = "_Udon_TV_LabelSeeThrough"; // TV_Text's.
         private const float _BAR_SHARE = 0.44f; // Of a line's height, half a bar.
         private int _labelCursor;
         private float _labelWait; // Seconds until the next text, while playing.
@@ -197,6 +199,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             fill.a = _labelOpacity;
             _labelMaterial.SetColor("_Fill", fill);
             _labelMaterial.SetFloat("_BarOpacity", _textOpacity);
+            VRCShader.SetGlobalFloat(VRCShader.PropertyToID(_SEE_THROUGH), 1f - _labelOpacity); // For the text of a label behind it.
         }
 
         /// <summary>The outline is as strong as the background gets, sooner.</summary>

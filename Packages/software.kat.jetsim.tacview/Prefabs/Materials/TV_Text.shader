@@ -1,4 +1,5 @@
-// TextMeshPro's text for the table, from its distance field, also where the terrain is in front of it. See TV_Pixels.cginc.
+// TextMeshPro's text for the table, from its distance field, also where the terrain or a label is in front of it. See
+// TV_Pixels.cginc.
 Shader "KatSoftware/JetSim/Tacview/Text"
 {
     Properties
@@ -38,6 +39,7 @@ Shader "KatSoftware/JetSim/Tacview/Text"
         float _WeightNormal;
         float _WeightBold;
         float _ScaleRatioA;
+        float _Udon_TV_LabelSeeThrough; // How see-through labels are. TV_Player sets it.
 
         struct appdata
         {
@@ -88,6 +90,11 @@ Shader "KatSoftware/JetSim/Tacview/Text"
         {
             return frag(i) * _BEHIND; // Its colour has its alpha in it.
         }
+
+        fixed4 fragBehindLabel(v2f i) : SV_Target
+        {
+            return frag(i) * _Udon_TV_LabelSeeThrough;
+        }
         ENDCG
 
         Pass
@@ -113,6 +120,24 @@ Shader "KatSoftware/JetSim/Tacview/Text"
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment fragBehind
+            #pragma multi_compile_instancing
+            ENDCG
+        }
+
+        // Where a label's panel is in front of it: see TV_Label. It's drawn over the panel, which is close enough to being under it.
+        Pass
+        {
+            ZTest Greater
+            ZWrite Off
+            Stencil
+            {
+                Ref 16
+                ReadMask 16
+                Comp Equal
+            }
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment fragBehindLabel
             #pragma multi_compile_instancing
             ENDCG
         }

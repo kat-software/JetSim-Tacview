@@ -16,7 +16,9 @@ Shader "KatSoftware/JetSim/Tacview/Label"
 
     SubShader
     {
-        // Over the models, trails and lines, and before any UI, which covers what's behind it. The text is drawn after it. It writes depth, so the text of a label behind it doesn't show through.
+        // Over the models, trails and lines, and before any UI, which covers what's behind it. The text is drawn after it. It
+        // writes depth, and marks where it is with the stencil's bit 16, so the text of a label behind it shows through only as
+        // much as the panel is see-through. See TV_Text.
         Tags { "Queue" = "Transparent-2" "IgnoreProjector" = "True" "RenderType" = "Transparent" "DisableBatching" = "True" }
         Cull Off
         ZWrite On
@@ -131,10 +133,12 @@ Shader "KatSoftware/JetSim/Tacview/Label"
 
         Pass
         {
+            // Clears bit 64, as it writes depth, and sets bit 16.
             Stencil
             {
-                WriteMask 64
-                Pass Zero
+                Ref 16
+                WriteMask 80
+                Pass Replace
             }
             CGPROGRAM
             #pragma vertex vert
