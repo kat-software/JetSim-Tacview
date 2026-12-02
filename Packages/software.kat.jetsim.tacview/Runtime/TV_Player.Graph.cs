@@ -39,6 +39,25 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by TV_Graph.</remarks>
         internal int _GetVehicleCount() => _isLoaded ? _vehicleCount : 0;
 
+        /// <summary>Whether it's showing the live capture, which grows, and drops its oldest part.</summary>
+        /// <remarks>Called by TV_Graph.</remarks>
+        internal bool _IsLive() => _live;
+
+        /// <summary>The last frame at or before a time, or the first.</summary>
+        /// <remarks>Called by TV_Graph.</remarks>
+        internal int _FrameAt(float time)
+        {
+            int low = 0;
+            int high = _frameCount - 1;
+            while (low < high)
+            {
+                int middle = (low + high + 1) / 2;
+                if (_frameTimes[middle] <= time) low = middle;
+                else high = middle - 1;
+            }
+            return low;
+        }
+
         /// <summary>A value of a vehicle's at a frame, or NaN where it isn't known.</summary>
         /// <remarks>Called by TV_Graph.</remarks>
         internal float _GraphValue(int what, int vehicle, int frame)
@@ -60,6 +79,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     return NearestAt(vehicle, frame) / _NAUTICAL_MILE;
             }
             float airSpeed = _speeds[slot];
+            if (airSpeed > _TELEPORT_SPEED) return float.NaN; // A jump, such as a respawn, rather than a speed.
             float mach = TV_Flight.Mach(airSpeed, altitude);
             switch (what)
             {

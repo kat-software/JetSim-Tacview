@@ -7,15 +7,17 @@ using UnityEngine.UI;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
-    /// A window on the table that plots one value over the whole recording, a line per aircraft: anything a label can show,
-    /// or (KE + PE) / mass, which it starts with, for comparing two aircraft's energy through a fight.
+    /// A window on the table that plots one value over the recording, a line per aircraft: anything a label can show, or
+    /// (KE + PE) / mass, which it starts with, for comparing two aircraft's energy through a fight. In live it follows the
+    /// capture as it grows.
     /// </summary>
     /// <remarks>
-    /// Only for the local player, and only while it's open: the behaviour starts turned off, and turns itself off again
-    /// once the window closes. Each line has up to _SAMPLES points, worked out one aircraft a
-    /// frame, so opening it doesn't stall. The lines are LineRenderers in the chart's plane, drawn after the UI. A line marks
-    /// the clock's time, and clicking the chart seeks there. It works the values out again when the recording changes or
-    /// grows, as live does, at most every few seconds.
+    /// Only for the local player, and only while it's open: the behaviour starts turned off, and turns itself off again once
+    /// the window closes. Like Udonity's graphs, Udon only works out numbers: they go in a float texture, four aircraft to a
+    /// row of pixels, and TV_Graph.shader draws every line from it in one pass on a RawImage. The points are evenly apart in
+    /// time. Opening it, or picking another value or aircraft, works them all out again, one aircraft a frame. In live, only
+    /// the new points are worked out as the capture grows; when there's no room left, every other point goes and they're
+    /// twice as far apart, and the oldest go as the capture drops its oldest part.
     /// </remarks>
     [AddComponentMenu("KatSoftware/JetSim/Tacview/Graph")]
     [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
@@ -26,15 +28,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TV_Player player;
         [Tooltip("Seeking goes through these, so a shared replay seeks for everyone, as the timeline does.")]
         [SerializeField] private TV_PlaybackControls controls;
-        [Tooltip("The window, off until _Open opens it. Point its close buttons at _Close.")]
+        [Tooltip("The window, off until _OpenGraph opens it. Point its close buttons at _Close.")]
         [SerializeField] private GameObject window;
-        [Tooltip("Where the lines go: its rect, from its pivot.")]
-        [SerializeField] private RectTransform chart;
-        [Tooltip("A turned-off line, copied for each aircraft. In the chart's local space, lying in its plane.")]
-        [SerializeField] private LineRenderer lineTemplate;
-        [Tooltip("Moved along the chart to the clock's time.")]
+        [Tooltip("Where the lines go: a RawImage with TV_Graph's material, which gets the data texture.")]
+        [SerializeField] private RawImage plot;
+        [Tooltip("Moved along the plot to the clock's time.")]
         [SerializeField] private RectTransform cursor;
-        [Tooltip("A see-through slider over the chart. Point its On Value Changed at _OnSeek.")]
+        [Tooltip("A see-through slider over the plot. Point its On Value Changed at _OnSeek.")]
         [SerializeField] private Slider seekSlider;
         [SerializeField] private TextMeshProUGUI titleText;
         [SerializeField] private TextMeshProUGUI topText;
@@ -49,14 +49,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject[] planeChecks = System.Array.Empty<GameObject>();
         [SerializeField] private Graphic[] planeSwatches = System.Array.Empty<Graphic>();
 
-        private const int _SAMPLES = 400;
-        private const float _CHECK_INTERVAL = 2f; // Seconds between looks at whether the recording changed.
+        private const int _SAMPLES = 256; // Points a line, about two pixels apart on the chart.
+        private const int _PLANES = 16; // Four rows of four channels.
+        private const int _ROWS = 5; // And one for what the shader needs to know.
+        private const float _LEAST_STEP = 0.1f; // Seconds between points, at most this close.
         private const float _MARGIN = 0.05f; // Of the range, above and below the lines.
+        private const int _APPEND_MOST = 8; // New points a frame, in live.
+        private const float _UPLOAD_INTERVAL = 0.25f; // Seconds between sending new points to the texture.
 
         // In TV_Player's _GRAPH_ order.
         private readonly string[] _NAMES = { "(KE + PE) / Mass", "IAS", "TAS", "Mach", "Altitude", "Vertical Speed", "AoA", "G", "Turn Rate", "Turn Radius", "KE", "PE", "SE", "Fuel", "HP", "Distance to Bandit" };
         private readonly string[] _UNITS = { "kJ/kg", "kn", "kn", "", "ft", "ft/min", "°", "g", "°/s", "ft", "ft", "ft", "ft", "%", "%", "nm" };
-        // A colour each, so two aircraft on the same side can be told apart. The aircraft list shows them.
+        private readonly string[] _FORMATS = { "0.0", "0", "0", "0.00", "0", "0", "0.0", "0.0", "0.0", "0", "0", "0", "0", "0", "0", "0.0" };
+
+        // A colour each, so two aircraft on the same side can be told apart. TV_Graph.shader has the same, and the aircraft list shows them.
         private readonly Color[] _PALETTE =
         {
             new Color(0.35f, 0.75f, 1f), new Color(1f, 0.45f, 0.35f), new Color(0.5f, 0.9f, 0.4f), new Color(1f, 0.8f, 0.25f),
@@ -64,22 +70,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             new Color(0.2f, 0.45f, 1f), new Color(0.9f, 0.25f, 0.2f), new Color(0.25f, 0.65f, 0.25f), new Color(0.85f, 0.6f, 0.1f),
             new Color(0.55f, 0.3f, 0.85f), new Color(0.15f, 0.7f, 0.65f), new Color(0.85f, 0.3f, 0.55f), new Color(0.6f, 0.6f, 0.6f),
         };
-        private readonly string[] _FORMATS = { "0.0", "0", "0", "0.00", "0", "0", "0.0", "0.0", "0.0", "0", "0", "0", "0", "0", "0", "0.0" };
 
         private int _value = TV_Player._GRAPH_ENERGY;
         private bool[] _selected = new bool[0];
-        private LineRenderer[] _lines = new LineRenderer[0];
-        private float[] _values = new float[0]; // A row of _SAMPLES per vehicle.
-        private int[] _frames = new int[_SAMPLES]; // Which frame each sample is.
-        private int _sampleCount;
+        private float[] _values = new float[_PLANES * _SAMPLES]; // A row of _SAMPLES per vehicle.
+        private Color[] _pixels = new Color[_SAMPLES * _ROWS];
+        private Texture2D _texture;
         private int _vehicles;
-        private int _frameCount; // What the values were worked out for.
-        private float _firstTime;
-        private float _lastTime;
-        private int _next = -1; // The next vehicle to work out, or -1 when they're all done.
-        private float _checkWait;
-        private float _low;
-        private float _high;
+        private float _start; // The first point's time.
+        private float _step; // Seconds between points.
+        private int _count; // Points worked out for every selected aircraft.
+        private int _next = -1; // The next vehicle to work out when starting over, or -1.
+        private float _low = float.PositiveInfinity; // What the lines reach.
+        private float _high = float.NegativeInfinity;
+        private bool _changed; // Points that aren't in the texture yet.
+        private float _uploadWait;
+        private bool _live;
+        private int _frames; // The recording's, as last looked at, to tell another one apart from live growing.
+        private float _first;
 
         #endregion // PRIVATE FIELDS
 
@@ -95,12 +103,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return;
             }
             if (_next >= 0) WorkOutNext();
-            _checkWait -= Time.deltaTime;
-            if (_checkWait <= 0f)
-            {
-                _checkWait = _CHECK_INTERVAL;
-                if (player._GetFrameCount() != _frameCount || player._GetVehicleCount() != _vehicles) Refresh();
-            }
+            else Follow();
+            _uploadWait -= Time.deltaTime;
+            if (_changed && _uploadWait <= 0f) Upload();
             PlaceCursor();
         }
 
@@ -126,8 +131,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public for a UI slider. Don't call this.</remarks>
         public void _OnSeek()
         {
-            if (!seekSlider || _frameCount == 0) return;
-            controls.Seek(Mathf.Lerp(_firstTime, _lastTime, seekSlider.value));
+            if (!seekSlider || _count < 2) return;
+            controls.Seek(Mathf.Lerp(_start, LastTime(), seekSlider.value));
         }
 
         private void ChooseValue(int value)
@@ -135,7 +140,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (value == _value) return;
             _value = value;
             UpdateChecks();
-            StartWorkingOut();
+            StartOver();
         }
 
         private void TogglePlane(int vehicle)
@@ -143,18 +148,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (vehicle >= _selected.Length) return;
             _selected[vehicle] = !_selected[vehicle];
             UpdateChecks();
-            if (_selected[vehicle]) StartWorkingOut();
-            else Draw();
+            StartOver();
         }
 
         #endregion // UI EVENTS
 
         #region WORKING OUT
 
-        /// <summary>The recording changed, or the window opened: what's in it, and the values again.</summary>
+        /// <summary>Opened, or the recording changed: what's in it, and every point again.</summary>
         private void Refresh()
         {
-            int vehicles = player._GetVehicleCount();
+            int vehicles = Mathf.Min(player._GetVehicleCount(), _PLANES);
             if (vehicles != _vehicles || _selected.Length < vehicles)
             {
                 // Every aircraft, until some are turned off.
@@ -170,146 +174,193 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 planeRows[r].SetActive(shown);
                 if (!shown) continue;
                 if (r < planeTexts.Length && planeTexts[r]) planeTexts[r].text = "<noparse>" + player._TargetName(r) + "</noparse>";
-                if (r < planeSwatches.Length && planeSwatches[r]) planeSwatches[r].color = LineColor(r);
+                if (r < planeSwatches.Length && planeSwatches[r]) planeSwatches[r].color = _PALETTE[r];
             }
             UpdateChecks();
-            StartWorkingOut();
+            StartOver();
         }
 
-        private void StartWorkingOut()
+        /// <summary>Points evenly apart over what's recorded now, each worked out again, one aircraft a frame.</summary>
+        private void StartOver()
         {
-            _frameCount = player._GetFrameCount();
-            int samples = Mathf.Min(_frameCount, _SAMPLES);
-            _sampleCount = samples;
-            if (samples < 2)
+            _frames = player._GetFrameCount();
+            _live = player._IsLive();
+            _count = 0;
+            _low = float.PositiveInfinity;
+            _high = float.NegativeInfinity;
+            if (_frames < 2)
             {
                 _next = -1;
-                Draw();
+                _changed = true;
                 return;
             }
-            _firstTime = player._GetFrameTime(0);
-            _lastTime = player._GetFrameTime(_frameCount - 1);
-            for (int k = 0; k < samples; k++) _frames[k] = Mathf.RoundToInt((float)k * (_frameCount - 1) / (samples - 1));
-            if (_values.Length < _vehicles * _SAMPLES) _values = new float[_vehicles * _SAMPLES];
+            _first = player._GetFrameTime(0);
+            _start = _first;
+            float span = player._GetFrameTime(_frames - 1) - _start;
+            _step = Mathf.Max(span / (_SAMPLES - 1), _LEAST_STEP);
             if (titleText) titleText.text = _NAMES[_value] + (_UNITS[_value] != "" ? " (" + _UNITS[_value] + ")" : "");
-            if (startText) startText.text = TV_Utils.FormatTime(_firstTime);
-            if (endText) endText.text = TV_Utils.FormatTime(_lastTime);
             _next = 0;
-            _checkWait = _CHECK_INTERVAL;
             enabled = true;
             WorkOutNext();
         }
 
-        /// <summary>One selected vehicle's values, then the lines once they're all done.</summary>
+        /// <summary>One selected vehicle's points, then the lines once they're all done.</summary>
         private void WorkOutNext()
         {
             while (_next < _vehicles && !_selected[_next]) _next++;
+            int points = PointsUpTo(player._GetFrameTime(_frames - 1));
             if (_next >= _vehicles)
             {
                 _next = -1;
-                Draw();
+                _count = points;
+                _changed = true;
+                _uploadWait = 0f;
                 return;
             }
-            int row = _next * _SAMPLES;
-            int samples = _sampleCount;
-            for (int k = 0; k < samples; k++) _values[row + k] = player._GraphValue(_value, _next, _frames[k]);
+            for (int k = 0; k < points; k++) Work(_next, k);
             _next++;
+        }
+
+        /// <summary>How many points there are from the start up to a time, as many as fit.</summary>
+        private int PointsUpTo(float time) => Mathf.Clamp(Mathf.FloorToInt((time - _start) / _step + 1e-4f) + 1, 0, _SAMPLES);
+
+        private void Work(int vehicle, int point)
+        {
+            float value = player._GraphValue(_value, vehicle, player._FrameAt(_start + point * _step));
+            _values[vehicle * _SAMPLES + point] = value;
+            if (float.IsNaN(value) || float.IsInfinity(value)) return;
+            if (value < _low) _low = value;
+            if (value > _high) _high = value;
+        }
+
+        /// <summary>
+        /// Keeps up with the recording: another one starts over, and live's growing adds points, a few a frame, and drops the
+        /// oldest as the capture does.
+        /// </summary>
+        private void Follow()
+        {
+            int frames = player._GetFrameCount();
+            int vehicles = Mathf.Min(player._GetVehicleCount(), _PLANES);
+            bool live = player._IsLive();
+            if (vehicles != _vehicles || live != _live)
+            {
+                Refresh();
+                return;
+            }
+            if (frames == _frames && (frames < 2 || player._GetFrameTime(0) == _first)) return;
+            if (!live || frames < 2)
+            {
+                Refresh();
+                return;
+            }
+            _frames = frames;
+            _first = player._GetFrameTime(0);
+            if (_count < 2)
+            {
+                StartOver();
+                return;
+            }
+            // The capture dropped its oldest part.
+            int dropped = Mathf.FloorToInt((_first - _start) / _step);
+            if (dropped > 0) Drop(Mathf.Min(dropped, _count));
+            float last = player._GetFrameTime(frames - 1);
+            for (int added = 0; added < _APPEND_MOST; added++)
+            {
+                if (_start + _count * _step > last) break;
+                if (_count == _SAMPLES) Halve();
+                for (int v = 0; v < _vehicles; v++)
+                    if (_selected[v]) Work(v, _count);
+                _count++;
+                _changed = true;
+            }
+        }
+
+        /// <summary>Every other point goes, so the rest are twice as far apart and there's room for as many again.</summary>
+        private void Halve()
+        {
+            int kept = (_count + 1) / 2;
+            for (int v = 0; v < _vehicles; v++)
+            {
+                int row = v * _SAMPLES;
+                for (int k = 1; k < kept; k++) _values[row + k] = _values[row + k * 2];
+            }
+            _count = kept;
+            _step *= 2f;
+        }
+
+        private void Drop(int count)
+        {
+            for (int v = 0; v < _vehicles; v++)
+            {
+                int row = v * _SAMPLES;
+                System.Array.Copy(_values, row + count, _values, row, _count - count);
+            }
+            _count -= count;
+            _start += count * _step;
+            _changed = true;
         }
 
         #endregion // WORKING OUT
 
         #region DRAWING
 
-        /// <summary>Each selected vehicle's line, all to the same scale, which fits them with a little room above and below.</summary>
-        private void Draw()
+        /// <summary>The points, the range with a little room above and below, and which aircraft have a line, into the texture.</summary>
+        private void Upload()
         {
-            int vehicles = _vehicles;
-            int samples = _sampleCount;
-            float low = float.PositiveInfinity;
-            float high = float.NegativeInfinity;
-            for (int v = 0; v < vehicles; v++)
+            _changed = false;
+            _uploadWait = _UPLOAD_INTERVAL;
+            if (!_texture)
             {
-                if (!_selected[v] || samples < 2) continue;
+                _texture = new Texture2D(_SAMPLES, _ROWS, TextureFormat.RGBAFloat, false, true);
+                _texture.filterMode = FilterMode.Point;
+                _texture.wrapMode = TextureWrapMode.Clamp;
+                if (plot) plot.texture = _texture;
+            }
+            int count = _count;
+            int mask = 0;
+            for (int v = 0; v < _vehicles; v++)
+            {
+                if (!_selected[v]) continue;
+                mask |= 1 << v;
                 int row = v * _SAMPLES;
-                for (int k = 0; k < samples; k++)
+                int channel = v % 4;
+                int pixelRow = (v / 4) * _SAMPLES;
+                for (int k = 0; k < count; k++)
                 {
+                    Color pixel = _pixels[pixelRow + k];
                     float value = _values[row + k];
-                    if (float.IsNaN(value) || float.IsInfinity(value)) continue;
-                    if (value < low) low = value;
-                    if (value > high) high = value;
+                    if (channel == 0) pixel.r = value;
+                    else if (channel == 1) pixel.g = value;
+                    else if (channel == 2) pixel.b = value;
+                    else pixel.a = value;
+                    _pixels[pixelRow + k] = pixel;
                 }
             }
-            bool any = low <= high;
-            if (!any)
-            {
-                low = 0f;
-                high = 1f;
-            }
+            bool any = _low <= _high && count >= 2;
+            float low = any ? _low : 0f;
+            float high = any ? _high : 1f;
             float room = Mathf.Max((high - low) * _MARGIN, 1e-3f);
-            _low = low - room;
-            _high = high + room;
-            if (topText) topText.text = any ? _high.ToString(_FORMATS[_value]) : "";
-            if (bottomText) bottomText.text = any ? _low.ToString(_FORMATS[_value]) : "";
+            low -= room;
+            high += room;
+            _pixels[4 * _SAMPLES] = new Color(any ? count : 0, low, high, mask);
+            _texture.SetPixels(_pixels);
+            _texture.Apply(false);
 
-            EnsureLines(vehicles);
-            Rect rect = chart.rect;
-            float span = Mathf.Max(_lastTime - _firstTime, 1e-3f);
-            int lineCount = _lines.Length;
-            for (int v = 0; v < lineCount; v++)
-            {
-                LineRenderer line = _lines[v];
-                if (!line) continue;
-                bool shown = v < vehicles && _selected[v] && samples >= 2;
-                line.gameObject.SetActive(shown);
-                if (!shown) continue;
-                int row = v * _SAMPLES;
-                int count = 0;
-                for (int k = 0; k < samples; k++)
-                    if (!float.IsNaN(_values[row + k]) && !float.IsInfinity(_values[row + k])) count++;
-                var points = new Vector3[count];
-                int p = 0;
-                for (int k = 0; k < samples; k++)
-                {
-                    float value = _values[row + k];
-                    if (float.IsNaN(value) || float.IsInfinity(value)) continue;
-                    float x = rect.xMin + rect.width * (player._GetFrameTime(_frames[k]) - _firstTime) / span;
-                    float y = rect.yMin + rect.height * (value - _low) / (_high - _low);
-                    points[p++] = new Vector3(x, y, 0f);
-                }
-                line.positionCount = count;
-                line.SetPositions(points);
-                Color color = LineColor(v);
-                line.startColor = color;
-                line.endColor = color;
-            }
-            PlaceCursor();
+            if (topText) topText.text = any ? high.ToString(_FORMATS[_value]) : "";
+            if (bottomText) bottomText.text = any ? low.ToString(_FORMATS[_value]) : "";
+            if (startText) startText.text = count >= 2 ? TV_Utils.FormatTime(_start) : "";
+            if (endText) endText.text = count >= 2 ? TV_Utils.FormatTime(LastTime()) : "";
         }
 
-        /// <summary>A line per vehicle, copied from the template as they're needed, and kept.</summary>
-        private void EnsureLines(int count)
-        {
-            if (_lines.Length >= count || !lineTemplate) return;
-            var lines = new LineRenderer[count];
-            _lines.CopyTo(lines, 0);
-            for (int v = _lines.Length; v < count; v++)
-            {
-                GameObject copy = Instantiate(lineTemplate.gameObject);
-                copy.name = "Graph Line " + v;
-                copy.transform.SetParent(chart, false);
-                lines[v] = copy.GetComponent<LineRenderer>();
-            }
-            _lines = lines;
-        }
-
-        private Color LineColor(int vehicle) => _PALETTE[vehicle % _PALETTE.Length];
+        private float LastTime() => _start + Mathf.Max(_count - 1, 1) * _step;
 
         private void PlaceCursor()
         {
-            if (!cursor || _frameCount == 0) return;
-            float share = Mathf.Clamp01((player.CurrentTime - _firstTime) / Mathf.Max(_lastTime - _firstTime, 1e-3f));
-            Rect rect = chart.rect;
+            if (!cursor || _count < 2) return;
+            float share = Mathf.Clamp01((player.CurrentTime - _start) / Mathf.Max(LastTime() - _start, 1e-3f));
+            Rect rect = ((RectTransform)plot.transform).rect;
             Vector2 at = cursor.anchoredPosition;
-            at.x = rect.xMin + rect.width * share;
+            at.x = rect.width * (share - 0.5f);
             cursor.anchoredPosition = at;
             if (seekSlider) seekSlider.SetValueWithoutNotify(share);
         }
