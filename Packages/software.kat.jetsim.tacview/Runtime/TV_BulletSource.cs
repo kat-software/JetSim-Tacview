@@ -77,6 +77,65 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             OnRecordingStopped();
         }
 
+        private object[] _kept; // The last recording, while another is captured to be watched live.
+        private object[] _spare; // The other one's arrays, between times.
+
+        /// <remarks>Public so TV_Recorder can call it. Don't call this.</remarks>
+        public void _KeepRecording()
+        {
+            _kept = Pack();
+            if (_spare != null)
+            {
+                Unpack(_spare);
+                _spare = null;
+                return;
+            }
+            _spawnSampleTimes = new float[_INITIAL_CAPACITY];
+            _spawnTimes = new float[_INITIAL_CAPACITY];
+            _deathTimes = new float[_INITIAL_CAPACITY];
+            _spawnIds = new uint[_INITIAL_CAPACITY];
+            _spawnPositions = new Vector3[_INITIAL_CAPACITY];
+            _spawnVelocities = new Vector3[_INITIAL_CAPACITY];
+            _spawnGravityScales = new float[_INITIAL_CAPACITY];
+            _spawnGuns = new int[_INITIAL_CAPACITY];
+            _hitTimes = new float[_INITIAL_CAPACITY];
+            _hitPositions = new Vector3[_INITIAL_CAPACITY];
+            _hitRadii = new float[_INITIAL_CAPACITY];
+        }
+
+        /// <remarks>Public so TV_Recorder can call it. Don't call this.</remarks>
+        public void _RestoreRecording()
+        {
+            _spare = Pack();
+            Unpack(_kept);
+            _kept = null;
+        }
+
+        private object[] Pack() => new object[]
+        {
+            _spawnCount, _spawnSampleTimes, _spawnTimes, _deathTimes, _spawnIds, _spawnPositions, _spawnVelocities, _spawnGravityScales, _spawnGuns, _gunCount,
+            _hitCount, _hitTimes, _hitPositions, _hitRadii, _vehicleIndex,
+        };
+
+        private void Unpack(object[] packed)
+        {
+            _spawnCount = (int)packed[0];
+            _spawnSampleTimes = (float[])packed[1];
+            _spawnTimes = (float[])packed[2];
+            _deathTimes = (float[])packed[3];
+            _spawnIds = (uint[])packed[4];
+            _spawnPositions = (Vector3[])packed[5];
+            _spawnVelocities = (Vector3[])packed[6];
+            _spawnGravityScales = (float[])packed[7];
+            _spawnGuns = (int[])packed[8];
+            _gunCount = (int)packed[9];
+            _hitCount = (int)packed[10];
+            _hitTimes = (float[])packed[11];
+            _hitPositions = (Vector3[])packed[12];
+            _hitRadii = (float[])packed[13];
+            _vehicleIndex = (int)packed[14];
+        }
+
         public int SpawnCount => _spawnCount;
         public float[] SpawnSampleTimes => _spawnSampleTimes;
         public float[] SpawnTimes => _spawnTimes;
