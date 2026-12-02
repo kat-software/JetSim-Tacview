@@ -65,7 +65,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _SAVE = 15;
         private const int _PREFERENCES = 16;
         private const int _TABLET = 17;
-        private const float _JUMP = 5f; // Seconds.
+        private const int _LIVE = 18;
         private const float _ZOOM_RATE = 0.35f; // Of the slider a second.
         private const float _RESET_WAIT = 4f; // For the second click.
 
@@ -161,11 +161,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return;
             }
             if (!controls._IsNear()) return; // The replay isn't running.
-            if (action == _BACK || action == _FORWARD)
-            {
-                controls.Seek(Mathf.Clamp(player.CurrentTime + (action == _BACK ? -_JUMP : _JUMP), player.TrimStart, player.TrimEnd));
-                return;
-            }
             controls.SendCustomEvent(EventOf(action));
         }
 
@@ -198,10 +193,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 case 3: return "_Faster";
                 case 4: return "_PreviousKill";
                 case 5: return "_NextKill";
+                case _BACK: return "_Back10";
+                case _FORWARD: return "_Forward10";
                 case 10: return "_ToggleShown";
                 case 11: return "_ToggleLock";
                 case 12: return "_TogglePreview";
                 case 13: return "_ToggleFollowHeight";
+                case _LIVE: return "_ToggleLive";
                 default: return "";
             }
         }
@@ -472,6 +470,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _Unbind16() => Unbind(16);
         public void _Bind17() => Bind(17);
         public void _Unbind17() => Unbind(17);
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _Bind18() => Bind(18);
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _Unbind18() => Unbind(18);
 
         #endregion // UI EVENTS
     }
