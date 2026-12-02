@@ -147,8 +147,38 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _focusPair = pair;
         }
 
-        /// <summary>The world point that goes in the table's middle at a frame: the middle of the aircraft, with followHeight from a little under the lowest.</summary>
+        /// <summary>
+        /// The world point that goes in the table's middle at a frame: the middle of what's in the focus slots, or of the
+        /// aircraft, with followHeight from a little under the lowest.
+        /// </summary>
         private Vector3 FocusAt(int frame)
+        {
+            bool slots = HasSlots();
+            Vector3 focus;
+            float slotsLowest = 0f;
+            if (slots)
+            {
+                focus = SlotsAt(frame, out slotsLowest) - _worldCentre;
+                slotsLowest -= _worldCentre.y;
+            }
+            else focus = AircraftMiddle(frame);
+            if (float.IsNaN(focus.x)) return _worldCentre;
+
+            // From the map's middle, the further in it's zoomed the further it goes.
+            float share = 1f - 1f / _zoom;
+            float viewRange = _viewRadius / _inverseScale;
+            focus.x = Mathf.Clamp(focus.x, -_mapHalfSize.x * share, _mapHalfSize.x * share);
+            focus.z = Mathf.Clamp(focus.z, -_mapHalfSize.y * share, _mapHalfSize.y * share);
+
+            if (!followHeight) return _worldCentre + new Vector3(focus.x, 0f, focus.z);
+
+            float lowest = slots ? slotsLowest : LowestInView(frame, focus, viewRange);
+            focus.y = lowest - Mathf.Max(lowest / _tableScale, _ZOOM_LIFT * share) / _inverseScale;
+            return _worldCentre + focus;
+        }
+
+        /// <summary>The middle of the aircraft at a frame, from the world centre, slower ones counting less. NaN without any.</summary>
+        private Vector3 AircraftMiddle(int frame)
         {
             int n = _vehicleCount;
             int last = _frameCount - 1;
@@ -169,19 +199,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 sum += (_positions[row + i] - _worldCentre) * weight;
                 total += weight;
             }
-            if (total <= 0f) return _worldCentre;
+            return total > 0f ? sum / total : new Vector3(float.NaN, 0f, 0f);
+        }
 
-            // From the map's middle, the further in it's zoomed the further it goes.
-            Vector3 focus = sum / total;
-            float share = 1f - 1f / _zoom;
-            float viewRange = _viewRadius / _inverseScale;
-            focus.x = Mathf.Clamp(focus.x, -_mapHalfSize.x * share, _mapHalfSize.x * share);
-            focus.z = Mathf.Clamp(focus.z, -_mapHalfSize.y * share, _mapHalfSize.y * share);
-
-            if (!followHeight) return _worldCentre + new Vector3(focus.x, 0f, focus.z);
-
-            // The lowest one in view and flying stays above the table, as high as without the zoom, or a little lift. One that's
-            // slow, or leaving the view, counts less and less, so this moves smoothly.
+        /// <summary>
+        /// The lowest aircraft in view and flying, from the world centre, which stays above the table, as high as without the
+        /// zoom, or a little lift. One that's slow, or leaving the view, counts less and less, so this moves smoothly. It uses
+        /// the weights AircraftMiddle just worked out.
+        /// </summary>
+        private float LowestInView(int frame, Vector3 focus, float viewRange)
+        {
+            int n = _vehicleCount;
+            int row = frame * n;
             float lowest = focus.y;
             for (int i = 0; i < n; i++)
             {
@@ -191,8 +220,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 float counts = Mathf.Clamp01(_focusWeights[i]) * Mathf.Clamp01(3f - 2f * outside); // All of it inside, none from 1.5 on.
                 lowest = Mathf.Min(lowest, Mathf.Lerp(focus.y, place.y, counts));
             }
-            focus.y = lowest - Mathf.Max(lowest / _tableScale, _ZOOM_LIFT * share) / _inverseScale;
-            return _worldCentre + focus;
+            return lowest;
         }
 
         /// <summary>Whether a place in map units is in view.</summary>

@@ -103,6 +103,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void SetFollowHeight(bool follow) => SetFollowHeight_Internal(follow);
 
+        /// <summary>
+        /// What's in a focus slot: an aircraft's index, <see cref="_WEAPON_TARGET"/> plus a weapon's track, or
+        /// <see cref="_NO_TARGET"/>. Zoomed in, the table follows what's in the slots, or all the aircraft when both are empty.
+        /// </summary>
+        /// <param name="slot">0 or 1.</param>
+        [PublicAPI]
+        public int GetSlot(int slot) => slot == 0 ? _slot0 : _slot1;
+
+        /// <summary>Puts aircraft or weapons in both focus slots. Only for the local player; see <see cref="GetSlot"/>.</summary>
+        [PublicAPI]
+        public void SetSlots(int first, int second) => SetSlots_Internal(first, second);
+
         /// <param name="speed">How many recorded seconds play per second, from -8, backwards, to 8. At 0 it stands still.</param>
         [PublicAPI]
         public void SetSpeed(float speed) => SetSpeed_Internal(speed);

@@ -231,6 +231,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 enabled = false;
                 return;
             }
+            if (_fitPending) ApplyFit();
             if (_live) LiveStep();
             if (_preparing) Prepare();
             if (_ribbonWait > 0f) _ribbonWait -= Time.deltaTime;
@@ -751,6 +752,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void SetPair(int pair)
         {
             _pair = pair;
+            if (_fitSlots) WantFit();
             int last = _frameCount - 1;
             int before = pair > 0 ? pair - 1 : 0;
             int next = pair < last ? pair + 1 : last;
