@@ -87,11 +87,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _SPEED_SHIFT = 24;
         private const int _USUAL_SPEED = 4;
         private const int _OWN_VIEW = 1 << 19; // Turned the table's view off.
-        private const int _NO_FIT = 1 << 28; // Doesn't zoom to fit both focus slots. The other way round, so saves from before have it on.
+        private const int _FIT_SLOTS = 1 << 28; // Zooms to fit both focus slots.
         // What everyone at the table sees the same, of the display and the looks. The rest is each player's own.
         private const int _DISPLAY_VIEW = _OUTLINED | _ENLARGED | _STEP_MASK << _TEXT_SHIFT | _STEP_MASK << _SCALE_SHIFT | _STEP_MASK << _THICKNESS_SHIFT | _STEP_MASK << _OPACITY_SHIFT;
         private const int _LOOKS_VIEW = _STEP_MASK << _LABEL_OPACITY_SHIFT | _STEP_MASK << _TEXT_OPACITY_SHIFT | _STEP_MASK << _LINE_SHIFT | _STEP_MASK << _RADIUS_SHIFT
-            | _TEXT_MATCHES | _HEALTH_BAR | _FUEL_BAR | _NO_FIT;
+            | _TEXT_MATCHES | _HEALTH_BAR | _FUEL_BAR | _FIT_SLOTS;
         private readonly float[] _labelOpacities = { 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.65f, 0.7f, 0.8f, 0.9f, 1f };
         private readonly float[] _textOpacities = { 0.01f, 0.05f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1f };
         private readonly float[] _lineThicknesses = { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f, 6f, 8f };
@@ -136,10 +136,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private float defaultLabelTextOpacity = 100f;
         [Tooltip("Labels' text has their outlines' colour.")]
         [SerializeField] private bool defaultTextMatchesOutline;
-        [SerializeField] private bool defaultHealthBar;
-        [SerializeField] private bool defaultFuelBar;
+        [SerializeField] private bool defaultHealthBar = true;
+        [SerializeField] private bool defaultFuelBar = true;
         [Tooltip("With two aircraft or weapons in the focus slots, the zoom changes by itself so both stay on the table.")]
-        [SerializeField] private bool defaultFitSlots = true;
+        [SerializeField] private bool defaultFitSlots;
         [Tooltip("The lift vector's, 3-9 line's and waterline's, in percent: 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 600 or 800.")]
         [SerializeField] private float defaultLineThickness = 100f;
         [Tooltip("How far from its middle the table shows things, and works from, in metres: 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8 or 10.")]
@@ -378,7 +378,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 | Nearest(_sizes, 1, defaultTabletSize / 100f) << _SIZE_SHIFT
                 | Nearest(_speedSteps, 1, defaultSpeedStep / 100f) << _SPEED_SHIFT
                 | (defaultTextMatchesOutline ? _TEXT_MATCHES : 0) | (defaultHealthBar ? _HEALTH_BAR : 0) | (defaultFuelBar ? _FUEL_BAR : 0)
-                | (defaultTableView ? 0 : _OWN_VIEW) | (defaultFitSlots ? 0 : _NO_FIT);
+                | (defaultTableView ? 0 : _OWN_VIEW) | (defaultFitSlots ? _FIT_SLOTS : 0);
             _level = _defaultLevel;
             _settings = _defaultSettings;
             _display = _defaultDisplay;
@@ -635,7 +635,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool textMatches = (looks & _TEXT_MATCHES) != 0;
             bool healthBar = (looks & _HEALTH_BAR) != 0;
             bool fuelBar = (looks & _FUEL_BAR) != 0;
-            bool fit = (looks & _NO_FIT) == 0;
+            bool fit = (looks & _FIT_SLOTS) != 0;
             player._SetFitSlots(fit);
             player._SetLabelLook(labelOpacity, textOpacity, textMatches, healthBar, fuelBar);
             player._SetLineThickness(line);
@@ -822,12 +822,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _ToggleHealthBar() => ToggleLook(_HEALTH_BAR);
         public void _ToggleFuelBar() => ToggleLook(_FUEL_BAR);
 
-        public void _ToggleFitSlots()
-        {
-            int looks = Looks() ^ _NO_FIT;
-            if (feedback) feedback._Toggled((looks & _NO_FIT) == 0);
-            WriteLooks(looks);
-        }
+        public void _ToggleFitSlots() => ToggleLook(_FIT_SLOTS);
         public void _LabelsFainter() => StepLook(_LABEL_OPACITY_SHIFT, _labelOpacities, 0, -1);
         public void _LabelsStronger() => StepLook(_LABEL_OPACITY_SHIFT, _labelOpacities, 0, 1);
         public void _TextFainter() => StepLook(_TEXT_OPACITY_SHIFT, _textOpacities, 0, -1);
