@@ -55,12 +55,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public const int _ALTITUDE = 1 << 21;
         private const int _ALL = (1 << 22) - 1;
 
-        public const int _DEFAULT = _PILOT | _CALLSIGN | _IAS | _ANGLE_OF_ATTACK | _G_FORCE | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _FUEL_PERCENT | _HEALTH | _BANDIT_DISTANCE | _LIFT_LINE | _WATERLINE;
+        public const int _DEFAULT = _PILOT | _CALLSIGN | _IAS | _ALTITUDE | _G_FORCE | _FUEL_PERCENT | _HEALTH;
+        /// <summary>For going over a fight afterwards.</summary>
+        public const int _DEBRIEF = _PILOT | _CALLSIGN | _IAS | _MACH | _ANGLE_OF_ATTACK | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _BANDIT_DISTANCE | _LIFT_LINE | _WATERLINE;
 
         private const int _LEVEL_NONE = 0;
         private const int _LEVEL_NAMES = 1;
         private const int _LEVEL_DEFAULT = 2;
         private const int _LEVEL_CUSTOM = 3;
+        private const int _LEVEL_DEBRIEF = 4; // After Custom, which was saved as 3 before there was one.
+        private const int _LEVEL_MOST = _LEVEL_DEBRIEF;
 
         // How things look: two bits, then 4 bits for each step.
         private const int _OUTLINED = 1;
@@ -332,7 +336,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!PlayerData.TryGetInt(from, _KEY, out int saved)) return;
             if (saved >> _VERSION_SHIFT != _VERSION) return;
             int settings = saved & _ALL;
-            int level = Mathf.Clamp((saved >> _LEVEL_SHIFT) & 15, _LEVEL_NONE, _LEVEL_CUSTOM);
+            int level = Mathf.Clamp((saved >> _LEVEL_SHIFT) & 15, _LEVEL_NONE, _LEVEL_MOST);
             // A profile is what it is now, also if it was something else when it was saved.
             if (level != _LEVEL_CUSTOM) settings = Profile(level);
             if (settings == _settings && level == _level) return;
@@ -429,7 +433,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 ShowShare(_SHARE_BAD);
                 return;
             }
-            int level = Mathf.Clamp(ReadShared(data, "level", _level), _LEVEL_NONE, _LEVEL_CUSTOM);
+            int level = Mathf.Clamp(ReadShared(data, "level", _level), _LEVEL_NONE, _LEVEL_MOST);
             int settings = ReadShared(data, "labels", _settings) & _ALL;
             _settings = level == _LEVEL_CUSTOM ? settings : Profile(level);
             _level = level;
@@ -504,7 +508,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         // What shows: the table's view, with the player's own for what's theirs.
         private int Settings() => TableView() ? TableLabels() & _ALL : _settings;
-        private int Level() => TableView() ? Mathf.Clamp((TableLabels() >> _LEVEL_SHIFT) & 15, _LEVEL_NONE, _LEVEL_CUSTOM) : _level;
+        private int Level() => TableView() ? Mathf.Clamp((TableLabels() >> _LEVEL_SHIFT) & 15, _LEVEL_NONE, _LEVEL_MOST) : _level;
         private int Display() => TableView() ? (_display & ~_DISPLAY_VIEW) | (TableDisplay() & _DISPLAY_VIEW) : _display;
         private int Looks() => TableView() ? (_looks & ~_LOOKS_VIEW) | (TableLooks() & _LOOKS_VIEW) : _looks;
 
@@ -613,7 +617,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private static int FeedbackStep(float percent) => Mathf.Clamp(Mathf.RoundToInt(percent / 25f) + 1, 1, _MOST_FEEDBACK);
 
-        private static int Profile(int level) => level == _LEVEL_NONE ? 0 : level == _LEVEL_NAMES ? _PILOT : _DEFAULT;
+        private static int Profile(int level) => level == _LEVEL_NONE ? 0 : level == _LEVEL_NAMES ? _PILOT : level == _LEVEL_DEBRIEF ? _DEBRIEF : _DEFAULT;
 
         private void SetLevel(int level)
         {
@@ -641,7 +645,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < count; i++) checks[i].SetActive((settings & 1 << i) != 0);
             int levels = levelChecks.Length;
             for (int i = 0; i < levels; i++) levelChecks[i].SetActive(i == level);
-            if (levelText) levelText.text = level == _LEVEL_NONE ? "No Labels" : level == _LEVEL_NAMES ? "Names Only" : level == _LEVEL_DEFAULT ? "Default" : "Custom";
+            if (levelText) levelText.text = level == _LEVEL_NONE ? "No Labels" : level == _LEVEL_NAMES ? "Names Only" : level == _LEVEL_DEFAULT ? "Default" : level == _LEVEL_DEBRIEF ? "Debrief" : "Custom";
             if (speedText) speedText.text = Chosen(_IAS, "IAS", _CAS, "CAS", _TAS, "TAS");
             if (energyText) energyText.text = Chosen(_KINETIC_ENERGY, "KE", _POTENTIAL_ENERGY, "PE", _SPECIFIC_ENERGY, "SE");
             if (fuelText) fuelText.text = Chosen(_FUEL_PERCENT, "Percent", _FUEL_POUNDS, "Pounds", 0, "");
@@ -890,6 +894,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _LevelNames() => SetLevel(_LEVEL_NAMES);
         public void _LevelDefault() => SetLevel(_LEVEL_DEFAULT);
         public void _LevelCustom() => SetLevel(_LEVEL_CUSTOM);
+        public void _LevelDebrief() => SetLevel(_LEVEL_DEBRIEF);
 
         public void _TogglePilot() => Toggle(_PILOT);
         public void _ToggleCallsign() => Toggle(_CALLSIGN);

@@ -25,7 +25,33 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     {
         NoLabels,
         NamesOnly,
-        Default
+        Default,
+        Debrief = 4, // 3 is Custom.
+    }
+
+    /// <summary>What a live label says, a line each. The same bits as TV_Preferences' settings.</summary>
+    [System.Flags]
+    public enum TV_LabelLines
+    {
+        PilotName = 1,
+        CallsignAndType = 1 << 1,
+        IndicatedAirspeed = 1 << 2,
+        CalibratedAirspeed = 1 << 3,
+        TrueAirspeed = 1 << 4,
+        Mach = 1 << 5,
+        VerticalSpeed = 1 << 6,
+        AngleOfAttack = 1 << 7,
+        GForce = 1 << 8,
+        TurnRate = 1 << 9,
+        TurnRadius = 1 << 10,
+        KineticEnergy = 1 << 11,
+        PotentialEnergy = 1 << 12,
+        SpecificEnergy = 1 << 13,
+        BanditDistance = 1 << 14,
+        FuelPercent = 1 << 18,
+        Health = 1 << 19,
+        FuelPounds = 1 << 20,
+        Altitude = 1 << 21,
     }
 
     /// <summary>Which pack a UI's icons are from.</summary>
