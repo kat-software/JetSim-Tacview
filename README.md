@@ -54,7 +54,7 @@ The VCC *should* install the dependencies for you as long as all the listings we
 
 ## Recording
 
-The recorder works with any flight system. The `Tacview` prefab has a `TV_Recorder` and a recording panel, and the table has a panel too. A panel starts, stops and saves recordings, shows how long it's been recording out of the longest it can be, and asks before replacing a recording that isn't saved or exported. From your own UI, call `StartNewRecording` and `StopRecording` on the recorder, which don't ask. A recording also stops by itself after **Max Recording Minutes**.
+The recorder works with any flight system. The `Tacview` prefab has a `TV_Recorder` and a recording panel, and the table has a panel too. A panel starts, stops, saves and exports recordings, shows how long it's been recording out of the longest it can be, and asks before replacing a recording that isn't saved or exported. From your own UI, call `StartNewRecording` and `StopRecording` on the recorder, which don't ask. A recording also stops by itself after **Max Recording Minutes**.
 
 Every vehicle needs a vehicle recorder:
 
@@ -156,6 +156,7 @@ A `TV_SavedRecordings` keeps a named list of each player's saved recordings, so 
 * **Save** writes what's on the table over your recording it was loaded from, such as a trimmed version of it. For anything else, it's Save As.
 * **Save As** asks for a name, up to 32 characters, and saves what's in the preview, trimmed. Without a preview, it's your new recording, whole, as soon as you've stopped it, or else the recording shared with everyone. The window says which, and has a button for the other. If you already have a recording with that name, it asks before replacing it. Recordings are saved in the compact format, about 27 KB per 10 minutes of 4 jets.
 * **Save on a recording panel** saves your new recording, as soon as you've stopped it. The table's panel opens Save As with it. A panel without **Asks For Name**, such as the one in the `Tacview` prefab, saves it whole straight away, named after the date. The panel says so if it doesn't fit.
+* **Export on a recording panel** writes your last recording, whole, to the log for the converter, saved or not. An export counts as saving it, so recording over it doesn't ask.
 * **Load** opens the selected recording, yours or another player's, in the preview, where it can be trimmed, played for everyone, exported, or saved again.
 * **Delete** removes your selected recording. It asks first.
 * **Copy to Mine** adds another player's selected recording to your list, byte for byte, still naming who recorded it, with a number after its name if you have one called that. It works while they're in the instance.

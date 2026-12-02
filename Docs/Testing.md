@@ -46,6 +46,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 16. Build a world with the table and no `Tacview Player Object`. The build adds one, and saving works.
 
 - **Save** on the table's recording panel, after stopping a recording, opens **Save As** with it. **Save** on the `Tacview` prefab's panel saves it whole straight away, named after the date, also with another recording in the table's preview and far from the table. Both are grey while recording and once it's saved. With no room left, the panel says it's too big.
+- **Export** next to it, on either panel, writes the last recording to the log, and the converter turns it into the whole recording. It's grey while recording and while exporting, and Save goes grey once it's done.
 - A recording saved before the first release isn't read. It stays in the list and can be deleted.
 
 ## Preferences
