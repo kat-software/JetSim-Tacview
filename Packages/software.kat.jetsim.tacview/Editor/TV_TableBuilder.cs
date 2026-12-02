@@ -208,12 +208,12 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Slider trimEnd = TrimSlider(trimBar.transform, "Trim End", playback, false);
             TextMeshProUGUI trimText = MakeText(trimHandles.transform, "Trim Text", "", 20f, 144f, 740f, 30f, 22f);
 
-            string[] firstRow = { "Restart", "Play / Pause", "Slower", "Faster", "Previous Kill", "Next Kill" };
-            string[] firstEvents = { "_Restart", "_TogglePlay", "_Slower", "_Faster", "_PreviousKill", "_NextKill" };
-            for (int i = 0; i < firstRow.Length; i++) _locked.Add(MakeButton(c, firstRow[i], 20f + i * 125f, 210f, 115f, 56f, playback, firstEvents[i]));
+            string[] firstRow = { "Restart", "-10", "Play / Pause", "+10", "Slower", "Faster", "Previous Kill", "Next Kill" };
+            string[] firstEvents = { "_Restart", "_Back10", "_TogglePlay", "_Forward10", "_Slower", "_Faster", "_PreviousKill", "_NextKill" };
+            for (int i = 0; i < firstRow.Length; i++) _locked.Add(MakeButton(c, firstRow[i], 20f + i * (654f / 7f), 210f, 86f, 56f, playback, firstEvents[i]));
             Button shown = MakeButton(c, "Show / Hide", 20f, 280f, 115f, 56f, playback, "_ToggleShown");
             Button lockButton = MakeButton(c, "Lock / Unlock", 145f, 280f, 115f, 56f, playback, "_ToggleLock");
-            MakeButton(c, "Live", 270f, 280f, 115f, 56f, playback, "_ToggleLive");
+            Button live = MakeButton(c, "Live", 270f, 280f, 115f, 56f, playback, "_ToggleLive");
             Button preview = MakeButton(c, "Preview", 395f, 280f, 115f, 56f, playback, "_TogglePreview");
             Button playForEveryone = MakeButton(c, "Play for Everyone", 520f, 280f, 115f, 56f, playback, "_PlayForEveryone");
             Button export = MakeButton(c, "Export to Log", 645f, 280f, 115f, 56f, playback, "_ExportToLog");
@@ -232,7 +232,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Button followHeight = MakeButton(c, "Follow Height", 570f, 476f, 190f, 48f, playback, "_ToggleFollowHeight");
 
             Set(controls, ("timeline", timeline), ("timeText", time), ("speedText", speed), ("zoomSlider", zoom), ("zoomText", zoomText), ("followHeightText", followHeight.GetComponentInChildren<TextMeshProUGUI>()), ("lockedIndicator", lockedText), ("unlockedIndicator", unlockedText),
-                ("lockButton", lockButton), ("previewIndicator", previewText), ("liveIndicator", liveText), ("previewButton", preview), ("trimStartSlider", trimStart), ("trimEndSlider", trimEnd),
+                ("lockButton", lockButton), ("previewIndicator", previewText), ("liveIndicator", liveText), ("liveText", live.GetComponentInChildren<TextMeshProUGUI>()), ("previewButton", preview), ("trimStartSlider", trimStart), ("trimEndSlider", trimEnd),
                 ("trimHandles", trimHandles), ("trimKept", kept.rectTransform), ("trimText", trimText), ("playForEveryoneButton", playForEveryone), ("statusText", status),
                 ("marksRoot", marks), ("killMark", killMark), ("takeOffMark", takeOffMark), ("landingMark", landingMark), ("exportButton", export),
                 ("progressBar", progressBar), ("progressRoot", progress), ("progressText", progressText));
@@ -900,7 +900,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                     case "_NextKill": IconBeside(button, TV_UIIcons._NEXT, "Kill", right: true); break;
                     case "_ToggleShown": IconBeside(button, TV_UIIcons._SHOW, "Show", widest: "Show"); break;
                     case "_ToggleLock": IconBeside(button, TV_UIIcons._LOCK, "Lock", widest: "Unlock"); break;
-                    case "_ToggleLive": IconBeside(button, TV_UIIcons._RECORD); break;
+                    case "_ToggleLive": IconBeside(button, TV_UIIcons._RECORD, widest: "Exit Live"); break;
                     case "_TogglePreview": IconBeside(button, TV_UIIcons._PREVIEW); break;
                     case "_PlayForEveryone": IconBeside(button, TV_UIIcons._EVERYONE); break;
                     case "_ExportToLog": IconBeside(button, TV_UIIcons._EXPORT); break;
@@ -984,7 +984,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
         public static void AddDimming(GameObject canvas)
         {
             foreach (Button button in canvas.GetComponentsInChildren<Button>(true))
-                if (button.transform.Find("Icon") && button.name != "Less" && button.name != "More" && !button.GetComponent<CanvasGroup>())
+                if ((button.transform.Find("Icon") || button.name == "-10" || button.name == "+10") && button.name != "Less" && button.name != "More" && !button.GetComponent<CanvasGroup>())
                     button.gameObject.AddComponent<CanvasGroup>();
         }
 

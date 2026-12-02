@@ -89,6 +89,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private Selectable previewButton;
         [Tooltip("Shown while you're watching live, which only you can see.")]
         [SerializeField] private GameObject liveIndicator;
+        [Tooltip("The Live button's text: Live, Go Live while behind, or Exit Live.")]
+        [SerializeField] private TextMeshProUGUI liveText;
 
         [Header("Trim (preview only)")]
         [Tooltip("Where the kept part starts, from 0 to 1 like the timeline. Point its On Value Changed at _OnTrimChanged.")]
@@ -154,6 +156,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _loadedShareId; // The share the player last loaded, to catch new ones.
         private bool _previewing;
         private bool _live; // Watching what's happening now, just for the local player.
+        private const float _SKIP = 10f; // Seconds the skip buttons go.
+        private const float _CLIP = 30f; // Seconds a clip is at first.
+        private const float _LIVE_TICK = 0.1f;
+        private float _clipStart; // The part of the live capture to save, export or play for everyone.
+        private float _clipEnd;
+        private bool _clipSet; // Once the viewer moves a handle. Until then it's the last 30 seconds watched.
+        private float[] _markTimes = new float[0];
+        private int _markedEvents = -1; // What the marks were made of, in live.
+        private int _markedWeapons = -1;
         private bool _sharing; // Encoding the preview to play it for everyone.
         private bool _previewSaved; // The preview shows a saved recording, from _previewReader, rather than the local player's last.
         private TV_CompactReader _previewReader;
@@ -280,8 +291,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void TogglePlay_Internal()
         {
-            if (_live) return;
-            if (_previewing)
+            if (IsLocal())
             {
                 if (player.Speed == 0f)
                 {
@@ -320,8 +330,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void Seek_Internal(float time)
         {
-            if (_live) return;
-            if (_previewing)
+            if (IsLocal())
             {
                 player.Seek(time);
                 StartTimers();
@@ -336,8 +345,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void SetSpeed_Internal(float speed)
         {
-            if (_live) return;
-            if (_previewing)
+            if (IsLocal())
             {
                 player.SetSpeed(ClampSpeed(speed));
                 StartTimers();
@@ -402,6 +410,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region PREVIEW
 
+        /// <summary>The preview or live, which only the local player sees, and drives without syncing anything.</summary>
+        private bool IsLocal() => _previewing || _live;
+
         private bool CanPreview() => recorder_Singleton.HasRecording && !recorder_Singleton.IsRecording;
 
         /// <summary>Puts the local player's last recording on the table, just for them, paused at the start.</summary>
@@ -422,6 +433,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Sets the part of the preview to keep, at least a second long.</summary>
         private void SetTrim_Internal(float start, float end)
         {
+            if (_live)
+            {
+                SetClip(start, end);
+                return;
+            }
             if (!_previewing) return;
             float duration = player.Duration;
             float least = Mathf.Min(_MIN_TRIM, duration);
@@ -449,7 +465,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// </summary>
         private void PlayForEveryone_Internal()
         {
-            if (!_previewing || !CanControl() || _sharing) return;
+            if (!IsLocal() || !CanControl() || _sharing) return;
             // Set first: an untrimmed saved recording needs no encoding, so the listener runs straight away.
             _sharing = true;
             _status = "Getting the recording ready to send…";
@@ -468,6 +484,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _sharing = false;
             if (!CanControl()) return; // Locked while it encoded.
+            EndLive(); // A clip from it.
 
             byte[] data = _tableEncoded;
             int shareId = share._Send(data);
@@ -497,7 +514,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (!CanExport()) return;
             bool started;
-            if (_previewing && !_previewSaved) started = recorder_Singleton.ExportLastRecording(player.TrimStart, player.TrimEnd);
+            if (_live) started = _StartTableEncode(this, nameof(_OnClipEncoded));
+            else if (_previewing && !_previewSaved) started = recorder_Singleton.ExportLastRecording(player.TrimStart, player.TrimEnd);
             else if (_previewing) started = _StartTableEncode(this, nameof(_OnExportEncoded)); // A saved recording, trimmed.
             else if (HasShared())
             {
@@ -512,6 +530,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _OnExportEncoded()
         {
             string id = _previewReader.StartUtc.AddSeconds(player.TrimStart).ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture) + "-saved";
+            if (recorder_Singleton.ExportCompact(_tableEncoded, id)) StartProgress();
+        }
+
+        /// <remarks>Public due to the table encode's listener event. Don't call this.</remarks>
+        public void _OnClipEncoded()
+        {
+            string id = recorder_Singleton.StartUtc.AddSeconds(_encodedStart).ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture) + "-clip";
             if (recorder_Singleton.ExportCompact(_tableEncoded, id)) StartProgress();
         }
 
@@ -553,11 +578,50 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _previewing = false;
             _previewSaved = false;
             _live = true;
+            _clipSet = false;
+            _markedEvents = -1;
             player._SetLive(true);
             StartTimers();
             UpdatePermissionUI();
             UpdateTrimUI();
             ClearMarks();
+        }
+
+        /// <summary>The part of the live capture a clip is of, at least a second long, inside what can be watched.</summary>
+        private void SetClip(float start, float end)
+        {
+            float first = player.FirstTime;
+            float last = player._GetLiveTime();
+            float least = Mathf.Min(_MIN_TRIM, last - first);
+            start = Mathf.Clamp(start, first, last - least);
+            end = Mathf.Clamp(end, start + least, last);
+            _clipStart = start;
+            _clipEnd = end;
+            _clipSet = true;
+            UpdateTrimUI();
+        }
+
+        /// <summary>Ten times a second in live: the timeline, the clip and the marks follow the capture as it grows.</summary>
+        private void LiveTick()
+        {
+            float first = player.FirstTime;
+            float last = player._GetLiveTime();
+            if (!_clipSet)
+            {
+                _clipEnd = Mathf.Max(player.CurrentTime, first);
+                _clipStart = Mathf.Max(_clipEnd - _CLIP, first);
+            }
+            else
+            {
+                // The capture drops its oldest part now and then.
+                _clipStart = Mathf.Clamp(_clipStart, first, last);
+                _clipEnd = Mathf.Clamp(_clipEnd, _clipStart, last);
+            }
+            UpdateTimeUI();
+            UpdateTrimUI();
+            if (player.EventCount != _markedEvents || player._GetWeaponCount() != _markedWeapons) _marksVersion = -1;
+            UpdateMarks();
+            PlaceMarks();
         }
 
         /// <summary>Back to the shared replay, at the synced time.</summary>
@@ -587,7 +651,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _savesNewWhole; // The new recording, whole, whatever is in the preview.
 
         /// <summary>Whether there's a recording on the table to share, save or export: the preview, or a decoded shared recording.</summary>
-        private bool HasTable() => _previewing || HasShared();
+        private bool HasTable() => IsLocal() || HasShared();
 
         private bool HasShared() => !_live && _syncedShown && share._IsDecoded(_syncedShareId);
 
@@ -597,7 +661,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private bool HasNew() => recorder_Singleton.HasUnsavedRecording && CanPreview();
 
-        private bool SavesNew() => (_previewing ? _savesNewWhole : !_savesShared) && HasNew();
+        private bool SavesNew() => (IsLocal() ? _savesNewWhole : !_savesShared) && HasNew();
 
         /// <summary>Whether there's something to save: a new recording, or what's on the table.</summary>
         /// <remarks>Called by TV_SavedRecordings.</remarks>
@@ -605,7 +669,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <summary>Whether it's either a new recording or the shared one that can be saved. The preview is neither.</summary>
         /// <remarks>Called by TV_SavedRecordings.</remarks>
-        internal bool _CanChooseShared() => !_previewing && HasNew() && HasShared();
+        internal bool _CanChooseShared() => !IsLocal() && HasNew() && HasShared();
 
         /// <remarks>Called by TV_SavedRecordings.</remarks>
         internal void _ChooseShared(bool shared)
@@ -626,13 +690,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         internal void _EndNewWhole() => _savesNewWhole = false;
 
         /// <remarks>Called by TV_SavedRecordings.</remarks>
-        internal bool _SavesShared() => !_previewing && !SavesNew();
+        internal bool _SavesShared() => !IsLocal() && !SavesNew();
 
         /// <summary>What would be saved, in words.</summary>
         /// <remarks>Called by TV_SavedRecordings.</remarks>
         internal string _DescribeSave()
         {
             if (SavesNew()) return "Your new recording, " + TV_Utils.FormatTime(recorder_Singleton.RecordingSeconds);
+            if (_live) return "A clip from live, " + TV_Utils.FormatTime(_clipEnd - _clipStart);
             if (!_previewing) return "The shared recording, " + TV_Utils.FormatTime(player.Duration);
             return (_previewSaved ? "The recording in the preview, " : "Your new recording, ") + TV_Utils.FormatTime(player.TrimEnd - player.TrimStart);
         }
@@ -649,6 +714,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_tableEncoding || compactWriter_Singleton.IsEncoding) return false;
             bool savesNew = SavesNew();
             if (!savesNew && (_savesNewWhole || !HasTable())) return false;
+            if (!savesNew && _live)
+            {
+                // From the capture as it goes on, which leaves the last recording alone.
+                if (!compactWriter_Singleton._StartEncodeLive(_clipStart, _clipEnd, this, nameof(_OnTableEncoded))) return false;
+                _tableEncoding = true;
+                _encodedStart = _clipStart;
+                _encodedEnd = _clipEnd;
+                _tableListener = listener;
+                _tableEvent = doneEvent;
+                StartProgress();
+                return true;
+            }
             if (!savesNew && (!_previewing || (_previewSaved && !IsTrimmed())))
             {
                 _tableEncoded = _previewing ? _previewBytes : share._GetDecodedData();
@@ -754,21 +831,28 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Puts a mark on the timeline for each kill, take-off, landing, missile, bomb and burst of shooting, when the player's recording changes.</summary>
         private void UpdateMarks()
         {
-            if (!marksRoot || _live) return;
+            if (!marksRoot) return;
             int version = player._GetMarksVersion();
             if (version == _marksVersion) return;
             _marksVersion = version;
             float duration = player.IsLoaded ? player.Duration : 0f;
             int events = player.EventCount;
+            _markedEvents = events;
+            _markedWeapons = player._GetWeaponCount();
 
             ClearMarks();
             if (duration <= 0f) return;
+            if (_live) duration = float.MaxValue; // It grows, so they're all kept, and placed as it does.
 
             float[] times = player.EventTimes;
             int[] kinds = player.EventKinds;
             int weapons = player._GetWeaponCount();
             int bursts = player._GetBurstCount();
-            if (_marks.Length < events + weapons + bursts) _marks = new GameObject[events + weapons + bursts];
+            if (_marks.Length < events + weapons + bursts)
+            {
+                _marks = new GameObject[events + weapons + bursts];
+                _markTimes = new float[events + weapons + bursts];
+            }
             // The kills last, so they're over the others.
             if (gunMark)
             {
@@ -798,11 +882,27 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             mark.SetActive(true);
             var rect = (RectTransform)mark.transform;
             rect.SetParent(marksRoot, false);
-            float x = time / duration;
+            rect.anchoredPosition = new Vector2(0f, rect.anchoredPosition.y);
+            _markTimes[_markCount] = time;
+            _marks[_markCount++] = mark;
+            PlaceMark(_markCount - 1);
+        }
+
+        /// <summary>Where a mark is along the timeline, from its first frame to its end, or to live.</summary>
+        private void PlaceMark(int i)
+        {
+            float first = player.FirstTime;
+            float span = (_live ? player._GetLiveTime() : player.Duration) - first;
+            var rect = (RectTransform)_marks[i].transform;
+            float x = span > 0f ? Mathf.Clamp01((_markTimes[i] - first) / span) : 0f;
+            _marks[i].SetActive(_markTimes[i] >= first && _markTimes[i] <= first + span);
             rect.anchorMin = new Vector2(x, rect.anchorMin.y);
             rect.anchorMax = new Vector2(x, rect.anchorMax.y);
-            rect.anchoredPosition = new Vector2(0f, rect.anchoredPosition.y);
-            _marks[_markCount++] = mark;
+        }
+
+        private void PlaceMarks()
+        {
+            for (int i = 0; i < _markCount; i++) PlaceMark(i);
         }
 
         /// <remarks>Called by TV_Player once it knows when there was shooting.</remarks>
@@ -975,7 +1075,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _timelineTween.Kill();
             if (!_IsNear()) return;
             UpdateTimeUI();
-            if (_live || !player.IsPlaying) return;
+            if (_live)
+            {
+                LiveTick();
+                _tick = VRCTween.DelayedCall(this, nameof(_Tick), _LIVE_TICK);
+                return;
+            }
+            if (!player.IsPlaying) return;
 
             _tick = VRCTween.DelayedCall(this, nameof(_Tick), _TICK_INTERVAL);
             StartTimelineTween();
@@ -1008,7 +1114,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public due to VRCTween.DelayedCall. Don't call this.</remarks>
         public void _Tick()
         {
-            if (_live || !player.IsPlaying)
+            if (_live)
+            {
+                LiveTick();
+                _tick = VRCTween.DelayedCall(this, nameof(_Tick), _LIVE_TICK);
+                return;
+            }
+            if (!player.IsPlaying)
             {
                 UpdateTimeUI();
                 return;
@@ -1048,12 +1160,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void UpdateTimeUI()
         {
+            if (liveText) liveText.text = !_live ? "Live" : player._IsFollowingLive() ? "Exit Live" : "Go Live";
             if (_live)
             {
-                if (timeline) timeline.SetValueWithoutNotify(1f);
-                if (playIcon) playIcon.uvRect = TV_Utils.IconRect(TV_UIIcons._PAUSE);
-                if (timeText) timeText.text = "Live";
-                if (speedText) speedText.text = "100%";
+                float first = player.FirstTime;
+                float edge = player._GetLiveTime();
+                bool following = player._IsFollowingLive();
+                if (timeline) timeline.SetValueWithoutNotify(edge > first ? (player.CurrentTime - first) / (edge - first) : 1f);
+                if (playIcon) playIcon.uvRect = TV_Utils.IconRect(player.IsPlaying && player.Speed != 0f ? TV_UIIcons._PAUSE : TV_UIIcons._PLAY);
+                if (timeText) timeText.text = following ? "<color=#FF5A4D>Live</color>" : "-" + TV_Utils.FormatTime(edge - player.CurrentTime);
+                if (speedText) speedText.text = (player.Speed * 100f).ToString("0") + "%";
                 return;
             }
             float duration = player.IsLoaded ? player.Duration : 0f;
@@ -1068,13 +1184,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float duration = player.IsLoaded ? player.Duration : 0f;
             float time = player.IsLoaded ? player.CurrentTime : 0f;
             if (timeText) timeText.text = TV_Utils.FormatTime(time) + " / " + TV_Utils.FormatTime(duration);
-            if (speedText) speedText.text = ((_previewing ? player.Speed : _syncedSpeed) * 100f).ToString("0") + "%";
+            if (speedText) speedText.text = ((IsLocal() ? player.Speed : _syncedSpeed) * 100f).ToString("0") + "%";
         }
 
         private void UpdatePermissionUI()
         {
             if (!_IsNear()) return;
-            bool canControl = !_live && (_previewing || CanControl());
+            bool canControl = IsLocal() || CanControl();
             foreach (Selectable selectable in lockedSelectables)
                 TV_Utils.SetInteractable(selectable, canControl);
             if (lockButton) TV_Utils.SetInteractable(lockButton, !_previewing && !_live && IsPrivileged(_localPlayer));
@@ -1094,7 +1210,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void UpdateStatusUI()
         {
-            if (playForEveryoneButton) TV_Utils.SetInteractable(playForEveryoneButton, _previewing && !_sharing && CanControl());
+            if (playForEveryoneButton) TV_Utils.SetInteractable(playForEveryoneButton, IsLocal() && !_sharing && CanControl());
             if (!statusText) return;
 
             string status = _status;
@@ -1108,13 +1224,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void UpdateTrimUI()
         {
-            if (trimHandles) trimHandles.SetActive(_previewing);
-            float duration = _previewing ? player.Duration : 0f;
-            float start = duration > 0f ? player.TrimStart / duration : 0f;
-            float end = duration > 0f ? player.TrimEnd / duration : 1f;
+            if (trimHandles) trimHandles.SetActive(IsLocal());
+            // Shares of the timeline, which goes from the first frame to the end, or to live.
+            float first = _live ? player.FirstTime : 0f;
+            float span = IsLocal() ? (_live ? player._GetLiveTime() : player.Duration) - first : 0f;
+            float keptStart = _live ? _clipStart : player.TrimStart;
+            float keptEnd = _live ? _clipEnd : player.TrimEnd;
+            float start = span > 0f ? Mathf.Clamp01((keptStart - first) / span) : 0f;
+            float end = span > 0f ? Mathf.Clamp01((keptEnd - first) / span) : 1f;
             foreach (RectTransform shade in trimShadesBefore) shade.anchorMax = new Vector2(start, 1f);
             foreach (RectTransform shade in trimShadesAfter) shade.anchorMin = new Vector2(end, 0f);
-            if (!_previewing) return;
+            if (!IsLocal()) return;
 
             if (trimStartSlider) trimStartSlider.SetValueWithoutNotify(start);
             if (trimEndSlider) trimEndSlider.SetValueWithoutNotify(end);
@@ -1122,6 +1242,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 trimKept.anchorMin = new Vector2(start, 0f);
                 trimKept.anchorMax = new Vector2(end, 1f);
+            }
+            if (_live)
+            {
+                if (trimText) trimText.text = "Clip: " + TV_Utils.FormatTime(keptEnd - keptStart) + ", to save, export or play for everyone";
+                return;
             }
             if (trimText) trimText.text = "Keeping " + TV_Utils.FormatTime(player.TrimStart) + " to " + TV_Utils.FormatTime(player.TrimEnd) + " (" + TV_Utils.FormatTime(player.TrimEnd - player.TrimStart) + ")";
         }
@@ -1136,12 +1261,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!timeline) return;
             // The timeline tween sets the value with a notify, which isn't a seek.
             if (IsTweenedValue()) return;
-            if (_live || !(_previewing || CanControl()) || !player.IsLoaded)
+            if (!(IsLocal() || CanControl()) || !player.IsLoaded)
             {
                 UpdateTimeUI();
                 return;
             }
-            Seek_Internal(timeline.value * player.Duration);
+            float first = player.FirstTime;
+            Seek_Internal(first + timeline.value * ((_live ? player._GetLiveTime() : player.Duration) - first));
         }
 
         /// <remarks>Public for a UI slider. Don't call this.</remarks>
@@ -1201,9 +1327,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public for the trim sliders' On Value Changed. Don't call this.</remarks>
         public void _OnTrimChanged()
         {
-            if (!_previewing || !trimStartSlider || !trimEndSlider)
+            if (!IsLocal() || !trimStartSlider || !trimEndSlider)
             {
                 UpdateTrimUI();
+                return;
+            }
+
+            if (_live)
+            {
+                float first = player.FirstTime;
+                float span = player._GetLiveTime() - first;
+                float from = first + trimStartSlider.value * span;
+                float to = first + trimEndSlider.value * span;
+                float shortest = Mathf.Min(_MIN_TRIM, span);
+                if (!Mathf.Approximately(from, _clipStart)) from = Mathf.Min(from, to - shortest);
+                else to = Mathf.Max(to, from + shortest);
+                SetClip(from, to);
                 return;
             }
 
@@ -1239,11 +1378,31 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _ToggleLive()
         {
-            if (_live) CloseLive_Internal();
-            else OpenLive_Internal();
+            if (!_live) OpenLive_Internal();
+            else if (player._IsFollowingLive()) CloseLive_Internal();
+            else GoLive_Internal();
         }
 
-        private float CurrentSpeed() => _previewing ? player.Speed : _syncedSpeed;
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _Back10() => Skip(-_SKIP);
+
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _Forward10() => Skip(_SKIP);
+
+        private void Skip(float seconds)
+        {
+            if (!player.IsLoaded) return;
+            Seek_Internal((IsLocal() ? player.CurrentTime : ExpectedTime()) + seconds);
+        }
+
+        private void GoLive_Internal()
+        {
+            if (!_live) return;
+            player._GoLive();
+            StartTimers();
+        }
+
+        private float CurrentSpeed() => IsLocal() ? player.Speed : _syncedSpeed;
 
         #endregion // UI EVENTS
     }

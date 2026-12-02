@@ -98,6 +98,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public bool IsLive => _live;
 
+        /// <summary>In live, back to where it's happening now, after going back in it.</summary>
+        [PublicAPI]
+        public void GoLive() => GoLive_Internal();
+
+        /// <summary>Ten seconds back, or on. Past the end of live, it goes live.</summary>
+        [PublicAPI]
+        public void SkipBack() => Skip(-_SKIP);
+
+        [PublicAPI]
+        public void SkipForward() => Skip(_SKIP);
+
         /// <summary>Shows the shared recording for everyone, paused at the start.</summary>
         [PublicAPI]
         public void Show() => Show_Internal();
