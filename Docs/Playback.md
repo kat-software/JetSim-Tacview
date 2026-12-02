@@ -275,6 +275,26 @@ On the shared replay, everything the table shows is the same for everyone who ha
 - **The preview and live** only show to one player, so in them the view is always the player's own. Coming back to the shared replay, the table's view comes back.
 - **Tested headless:** zooming and a preference change the table's and not the player's own; a change from someone else applies without seeking the replay; turning it off brings back the player's own zoom and labels, and zooming is then only theirs; live shows the player's own, and the table's comes back after it. Two players, and the lock refusing a player who can't use the controls, need the client.
 
+## Graph
+
+`TV_Graph` is a window on the table over the whole UI, opened by its own button, that plots one value over the recording, a line per aircraft.
+
+- **Values:** anything a label shows, worked out the same way at each frame by `TV_Player._GraphValue` (the same motion over the frames a second either side as labels, through `MotionAt`), and (KE + PE) / mass in kJ/kg, which is ½v² + gh: the mass cancels out, so it needs nothing recorded and is right while the mass changes. Fuel and HP are NaN where they aren't known, and a line goes straight across a gap.
+- **Working it out:** up to 400 points a line, at frames spread evenly over the recording, one aircraft a frame, about 6 ms each headless. It does it again when the value or the aircraft change, and when the recording changes or grows, looked at every 2 seconds while it's open. Closed, the behaviour is off.
+- **Drawing:** a `LineRenderer` per aircraft in the chart's local space, lying in its plane, with `Sprites/Default` at render queue 3100, after the UI. All the lines share a scale, the lowest and highest values with 5% to spare. Each has a colour from a palette of 16, so two aircraft on the same side differ, and the aircraft list shows it.
+- **Time:** a line marks the clock's time. A see-through slider over the chart seeks through the controls, so it seeks the shared replay for everyone, as the timeline does.
+- **Tested headless:** a line per aircraft, every point inside the chart; (KE + PE) / mass against ½v² + gh from the recorded speed and height; another value; an aircraft turned off loses its line; clicking the middle of the chart seeks to the middle; closed, it stops.
+
+## Live label
+
+`TV_LiveLabel` is the label's lines for one vehicle recorder, live, on a canvas of its own (`Tacview Live Label.prefab`, which `TV_TableBuilder.BuildLiveLabel` makes).
+
+- **Nothing else:** it reads the vehicle recorder only: its pilot, callsign, type, true airspeed and telemetry (vertical g, fuel and health), and where its centre is. A vehicle recorder's events go nowhere without a `TV_Recorder`, so it works in a world without one.
+- **Motion:** it keeps the last two seconds of places, ten a second. The velocity is over the last half second and the acceleration is the change from the half second before, so it's a quarter of a second behind. The formulas are `TV_Flight`'s, which the table's labels use too.
+- **Lines:** a `TV_LabelLines` flags field, the same bits as the preferences' settings. The distance to the nearest bandit is to the nearest other active vehicle recorder in the world, which VRRefAssist finds on build.
+- **Cost:** it runs while it's enabled, so turn it off when nobody can see it.
+- **Tested headless:** on a jet flying a circle 3 km across at 600 m/s, 1500 m up, with no recording, its ALT, turn rate and distance to the next jet are what the circle gives.
+
 ## Focus slots
 
 Like Tacview's two slots: each holds an aircraft or a weapon, and zoomed in, the table's middle follows them instead of all the aircraft.

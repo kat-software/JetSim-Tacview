@@ -80,6 +80,7 @@ Drop the `Tacview Table` prefab into the world, next to the `Tacview` prefab. It
 
 * **The map:** set the `TV_Table`'s **World Centre** (its height should be the ground's), **Scale** (world metres per map unit, 12,500 by default, so the 1.6 m table shows 20 km) and **Map Half Size**. The terrain is made from the world's colliders and a picture from above, on build if there's none yet; press **Bake Terrain** on the `TV_Table` after changing the world. Anything else for the map goes under **Table/Map/Map Content** in world coordinates at its real size, with the `KatSoftware/JetSim/Tacview/Map` shader, which cuts it off at the table's edges. Turn off **Bake Terrain** if you bring your own terrain.
 * **The zoom:** the **Zoom** slider goes from the whole map, 100%, to 10,000%, only for whoever moves it. The map, the aircraft and everything else get bigger together, and the view follows the middle of the moving aircraft sideways. **Follow Height** keeps the lowest aircraft just over the table too, so the ground sinks under it.
+* **Graph:** the **Graph** button, by **Preferences**, opens a graph of one value over the whole recording, a line per aircraft, each in a colour of its own. It starts with (KE + PE) / mass, the energy each aircraft has for its mass, which is ½v² + gh, so it compares two aircraft's energy through a fight whatever they weigh, even as their mass changes. Pick any other value a label can show on the right, and tick the aircraft to show. A line marks the time, and clicking the graph seeks there. It's only yours, and works it out again as a live recording grows.
 * **Focus slots:** **Slot 1** and **Slot 2**, beside the zoom, each hold an aircraft or a weapon, like Tacview's two slots. Click one to pick from every aircraft and the weapons in the air at that moment. Zoomed in, the view follows what's in the slots instead of all the aircraft: the one, or the middle of the two. A weapon stays where it was launched before then, and where it ended after. With both full, **Zoom to Fit Both Focus Slots** in the preferences, off at first, zooms by itself so both stay on the table. **All Aircraft** and **None** empty them again.
 * **Models:** give each vehicle recorder a **Table Model** at its real size in metres; the table scales it with the map. The missile, AGM and bomb models are from SaccFlightAndVehicles (MIT), and so is the SF-1 that vehicles without one use, simplified. Its pivot goes where the tracked transform's is. That fallback model is under **Player/Templates**, where the label, line, outline, trail, explosion, tracer, flare, missile and bomb templates are too. At 1× a 15 m aircraft is 1.2 mm on the table, so **Model Scale** on the player can make them bigger than real. The main directional light, vertex lights and light probes light the models and terrain; other realtime lights don't. Models, trails and label borders have the vehicle recorder's colour. Building makes a mesh for each model's outline, in `Assets/KatSoftware/JetSim/Tacview/Outlines`; it's drawn along the model's edges. Models' materials are drawn at a render queue of 2995 at least, so opaque ones don't receive shadows on the table.
 * **Preferences:** a window with what each player's own labels and lines show. See below.
@@ -100,7 +101,8 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 
 * **No Labels:** no labels and no lines.
 * **Names Only:** the pilot's name, and no lines.
-* **Default:** the pilot's name, callsign and type, IAS, AoA, G, turn rate, turn radius, specific energy, fuel in percent and HP, with the distance to the nearest bandit and the lift vector and waterline lines.
+* **Default:** the pilot's name, callsign and type, IAS, ALT, G, and fuel and HP in percent, as bars at first, and no lines.
+* **Debrief:** for going over a fight: the pilot's name, callsign and type, IAS, Mach, AoA, turn rate, turn radius, specific energy and the distance to the nearest bandit, with the lift vector and waterline lines.
 * **Custom:** keeps everything as it is.
 
 | Setting | In the label | |
@@ -124,9 +126,9 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 
 The rest has nothing to do with the declutter level:
 
-* **Text Size:** the labels', 50% to 400% of the prefab's, 100% at first.
+* **Text Size:** the labels', 50% to 400% of the prefab's, 100% at first. Labels also grow with **Scale**, below, as the aircraft do.
 * **Trail Opacity:** next to the aircraft, from where trails fade with age. Off, or 10% to 100%, 20% at first. Missiles and bombs have a thin line behind them, as in Tacview, which is always as strong. Off turns it off too.
-* **Scale:** how much bigger than real the aircraft and weapons are, 50% to 1,000%, 100% at first, with their explosions, trails and lines. It's on top of the player's **Model Scale**.
+* **Scale:** how much bigger than real the aircraft and weapons are, 50% to 1,000%, 100% at first, with their explosions, trails, lines, labels, tracers, flares and chaff. It's on top of the player's **Model Scale**.
 * **Enlarge When Zoomed Out:** keeps them at least 1:600, so a 15 m jet is at least 25 mm on the table. Zoomed in past that, they're at the scale above. Off at first.
 * **White Outline:** around each aircraft, as Tacview's selected objects, and around missiles and bombs, where it's always as thick, so they show however small they are.
 * **Label Opacity** and **Label Text Opacity:** how see-through labels' backgrounds and outlines are, from off to 100%, and their text, from 1 to 100%. The background is 10% at first. **Text in the Outline's Color** gives the text its side's color, and is on at first.
@@ -150,6 +152,10 @@ A UI of your own gets sounds and haptics from a `TV_UIFeedback` on its canvas. I
 **Credits** in the preferences says who made what's in the package. Please keep it, or put the same credits somewhere else in the world.
 
 ---
+
+### Live label
+
+The `Tacview Live Label` prefab shows what a table's label would say about one aircraft, live, without a table or a `TV_Recorder`: put it in a cockpit, on a wall or on a HUD. Give it the aircraft's vehicle recorder as **Target**, pick its **Lines**, and set **Sea Level** to the world height altitude is from. It looks at the aircraft ten times a second, and its turn rate, G and the like are a quarter of a second behind, as it can't look ahead the way a replay does. The distance to the nearest bandit is to the nearest other vehicle recorder in the world. Fuel and HP are lines, not bars.
 
 ## Saving recordings
 
