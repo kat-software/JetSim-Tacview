@@ -56,14 +56,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region RECORDER
 
         /// <remarks>Public so TV_Recorder can call it. Don't call this.</remarks>
-        public void _StartRecording(double recordingStartTime, Transform originAnchor)
+        /// <param name="goOn">Going on from what's in the arrays already, rather than from nothing.</param>
+        public void _StartRecording(double recordingStartTime, Transform originAnchor, bool goOn)
         {
             _recordingStartTime = recordingStartTime;
             _originAnchor = originAnchor;
             _vehicleIndex = vehicle ? vehicle.RecordingIndex : -1;
-            _gunCount = 0;
-            _spawnCount = 0;
-            _hitCount = 0;
+            if (!goOn)
+            {
+                _gunCount = 0;
+                _spawnCount = 0;
+                _hitCount = 0;
+            }
             _isRecording = true;
             foreach (TV_BulletHitRelay relay in hitRelays) relay._SetRecording(true);
             OnRecordingStarted();
@@ -134,6 +138,39 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _hitPositions = (Vector3[])packed[12];
             _hitRadii = (float[])packed[13];
             _vehicleIndex = (int)packed[14];
+        }
+
+        /// <summary>The bullets and hits of the recording set aside from a time on, for a live capture that goes on from it.</summary>
+        /// <remarks>Public so TV_Recorder can call it. Don't call this.</remarks>
+        public void _CopyEnd(float time)
+        {
+            int spawns = (int)_kept[0];
+            float[] samples = (float[])_kept[1];
+            int cut = 0;
+            while (cut < spawns && samples[cut] < time) cut++;
+            int keep = spawns - cut;
+            while (_spawnTimes.Length < keep) GrowSpawns();
+            System.Array.Copy(samples, cut, _spawnSampleTimes, 0, keep);
+            System.Array.Copy((float[])_kept[2], cut, _spawnTimes, 0, keep);
+            System.Array.Copy((float[])_kept[3], cut, _deathTimes, 0, keep);
+            System.Array.Copy((uint[])_kept[4], cut, _spawnIds, 0, keep);
+            System.Array.Copy((Vector3[])_kept[5], cut, _spawnPositions, 0, keep);
+            System.Array.Copy((Vector3[])_kept[6], cut, _spawnVelocities, 0, keep);
+            System.Array.Copy((float[])_kept[7], cut, _spawnGravityScales, 0, keep);
+            System.Array.Copy((int[])_kept[8], cut, _spawnGuns, 0, keep);
+            _spawnCount = keep;
+            _gunCount = (int)_kept[9];
+
+            int hits = (int)_kept[10];
+            float[] hitTimes = (float[])_kept[11];
+            cut = 0;
+            while (cut < hits && hitTimes[cut] < time) cut++;
+            keep = hits - cut;
+            while (_hitTimes.Length < keep) GrowHits();
+            System.Array.Copy(hitTimes, cut, _hitTimes, 0, keep);
+            System.Array.Copy((Vector3[])_kept[12], cut, _hitPositions, 0, keep);
+            System.Array.Copy((float[])_kept[13], cut, _hitRadii, 0, keep);
+            _hitCount = keep;
         }
 
         /// <summary>Forgets the bullets sampled and the hits before a time, for a live capture that's full.</summary>

@@ -16,7 +16,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _LIVE_ROOM = 1.5f; // The buffer, of what's kept.
         private const float _BULLET_LIFE = 10f; // Seconds. Bullets sampled this long before the oldest frame may still fly.
 
+        private const double _GO_ON_WITHIN = 1d; // Seconds after a recording stops that live goes on from it.
+
         private bool _isLive; // Capturing only to be watched.
+        private double _stoppedAt = double.NegativeInfinity; // When the last recording stopped.
         private System.DateTime _liveStartUtc;
         private string _liveBy = "";
         private int _capture; // Counts up whenever a capture starts over, so a table knows to load it again.
@@ -73,10 +76,104 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _spare = null;
 
             _isLive = true;
-            _liveStartUtc = System.DateTime.UtcNow;
-            VRC.SDKBase.VRCPlayerApi local = VRC.SDKBase.Networking.LocalPlayer;
-            _liveBy = VRC.SDKBase.Utilities.IsValid(local) ? local.displayName : "";
-            StartCapture();
+            // Right after a recording that was being watched, the buffer goes on from its end, so it can still be gone back in.
+            bool goOn = Time.timeAsDouble - _stoppedAt < _GO_ON_WITHIN && (int)_kept[0] > 1 && (int)_kept[16] == _vehicleCount;
+            if (goOn)
+            {
+                CopyEnd(_kept);
+                _liveStartUtc = _recordingStartUtc;
+                _liveBy = _recordedBy;
+            }
+            else
+            {
+                _liveStartUtc = System.DateTime.UtcNow;
+                VRC.SDKBase.VRCPlayerApi local = VRC.SDKBase.Networking.LocalPlayer;
+                _liveBy = VRC.SDKBase.Utilities.IsValid(local) ? local.displayName : "";
+            }
+            _stoppedAt = double.NegativeInfinity;
+            StartCapture(goOn);
+        }
+
+        /// <summary>
+        /// The last liveBufferMinutes of a recording, into the live arrays, at the same times: the frames, then what
+        /// happened, as when the buffer drops its oldest part. The bullet sources do the same with theirs.
+        /// </summary>
+        private void CopyEnd(object[] recording)
+        {
+            int frames = (int)recording[0];
+            int n = _vehicleCount;
+            int keep = Mathf.Min(frames, Mathf.Min(Mathf.CeilToInt(liveBufferMinutes * 60f * framesPerSecond), _maxFrames - 1));
+            int cut = frames - keep;
+            float[] times = (float[])recording[1];
+            float cutTime = times[cut];
+            System.Array.Copy(times, cut, _frameTimes, 0, keep);
+            int from = cut * n;
+            int slots = keep * n;
+            System.Array.Copy((Vector3[])recording[2], from, _positions, 0, slots);
+            System.Array.Copy((Quaternion[])recording[3], from, _rotations, 0, slots);
+            System.Array.Copy((float[])recording[4], from, _speeds, 0, slots);
+            System.Array.Copy((float[])recording[5], from, _verticalGs, 0, slots);
+            System.Array.Copy((float[])recording[6], from, _throttles, 0, slots);
+            System.Array.Copy((float[])recording[7], from, _healths, 0, slots);
+            System.Array.Copy((float[])recording[8], from, _fuels, 0, slots);
+            _frameCount = keep;
+            System.Array.Copy((float[])recording[14], _lastTelemetry, _lastTelemetry.Length);
+            System.Array.Copy((bool[])recording[30], _vehicleActive, n);
+
+            int changes = (int)recording[9];
+            int[] changeFrames = (int[])recording[10];
+            int[] changeVehicles = (int[])recording[11];
+            int[] changeIndices = (int[])recording[12];
+            float[] changeValues = (float[])recording[13];
+            _changeCount = 0;
+            for (int i = 0; i < changes; i++)
+            {
+                if (changeFrames[i] < cut) continue;
+                if (_changeCount == _changeFrames.Length) GrowChanges();
+                _changeFrames[_changeCount] = changeFrames[i] - cut;
+                _changeVehicles[_changeCount] = changeVehicles[i];
+                _changeIndices[_changeCount] = changeIndices[i];
+                _changeValues[_changeCount] = changeValues[i];
+                _changeCount++;
+            }
+
+            // All of them, then the old ones go.
+            int events = (int)recording[33];
+            while (_eventTimes.Length < events) GrowEvents();
+            System.Array.Copy((float[])recording[34], _eventTimes, events);
+            System.Array.Copy((int[])recording[35], _eventKinds, events);
+            System.Array.Copy((int[])recording[36], _eventVehicles, events);
+            System.Array.Copy((int[])recording[37], _eventOthers, events);
+            System.Array.Copy((string[])recording[38], _eventTexts, events);
+            _eventCount = events;
+            DropOldEvents(cutTime);
+
+            int tracks = (int)recording[39];
+            while (_trackKinds.Length < tracks) GrowTracks();
+            System.Array.Copy((int[])recording[40], _trackKinds, tracks);
+            System.Array.Copy((string[])recording[41], _trackNames, tracks);
+            System.Array.Copy((int[])recording[42], _trackLaunchers, tracks);
+            System.Array.Copy((float[])recording[43], _trackStarts, tracks);
+            System.Array.Copy((float[])recording[44], _trackEnds, tracks);
+            System.Array.Copy((bool[])recording[45], _trackExploded, tracks);
+            System.Array.Copy((Vector3[])recording[46], _trackEndPositions, tracks);
+            System.Array.Copy((float[])recording[47], _trackReleaseTimes, tracks);
+            System.Array.Copy((Vector3[])recording[48], _trackReleasePositions, tracks);
+            System.Array.Copy((Vector3[])recording[49], _trackReleaseVelocities, tracks);
+            System.Array.Copy((float[])recording[50], _trackDrags, tracks);
+            System.Array.Copy((float[])recording[51], _trackFixedSteps, tracks);
+            _trackCount = tracks;
+            int samples = (int)recording[52];
+            while (_weaponSampleTimes.Length < samples) GrowWeaponSamples();
+            System.Array.Copy((float[])recording[53], _weaponSampleTimes, samples);
+            System.Array.Copy((int[])recording[54], _weaponSampleTracks, samples);
+            System.Array.Copy((Vector3[])recording[55], _weaponSamplePositions, samples);
+            System.Array.Copy((Quaternion[])recording[56], _weaponSampleRotations, samples);
+            _weaponSampleCount = samples;
+            _flyingCount = 0;
+            DropOldWeapons(cutTime);
+
+            foreach (TV_BulletSource source in bulletSources) source._CopyEnd(cutTime - _BULLET_LIFE);
         }
 
         /// <summary>

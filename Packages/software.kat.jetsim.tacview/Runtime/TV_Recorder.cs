@@ -237,7 +237,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             VRCPlayerApi local = Networking.LocalPlayer;
             _recordedBy = Utilities.IsValid(local) ? local.displayName : "";
             _recordingId = _recordingStartUtc.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
-            StartCapture();
+            StartCapture(false);
 
             // A new recording writes over the arrays a preview of the last one reads.
             foreach (TV_PlaybackControls controls in playbackControls)
@@ -246,20 +246,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>Starts over, for a recording or to be watched live.</summary>
-        private void StartCapture()
+        /// <param name="goOn">Going on from what's in the arrays already, at the same times, rather than from nothing.</param>
+        private void StartCapture(bool goOn)
         {
             _capture++;
             enabled = true;
             _recordingTimer = 0f;
             _framePending = false;
-            _lastRenderTime = 0f;
-            _frameCount = 0;
-            _eventCount = 0;
-            _changeCount = 0;
-            int telemetrySlots = _lastTelemetry.Length;
-            for (int i = 0; i < telemetrySlots; i++) _lastTelemetry[i] = float.NaN;
-            ResetWeapons();
-            _recordingStartTime = Time.timeAsDouble;
+            if (!goOn)
+            {
+                _frameCount = 0;
+                _eventCount = 0;
+                _changeCount = 0;
+                int telemetrySlots = _lastTelemetry.Length;
+                for (int i = 0; i < telemetrySlots; i++) _lastTelemetry[i] = float.NaN;
+                ResetWeapons();
+                _recordingStartTime = Time.timeAsDouble;
+            }
+            _lastRenderTime = Now();
 
             // The static info only needs to be stored once per recording.
             for (int i = 0; i < _vehicleCount; i++)
@@ -278,18 +282,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _vehicleCentres[i] = vehicleCentreOffsets[i];
                 descriptor._SetRecordingIndex(i);
 
-                // A vehicle that's turned off at the start isn't in the recording until it turns on.
+                // A vehicle that's turned off at the start isn't in the recording until it turns on. Going on, the next
+                // frame sees what changed.
+                if (goOn) continue;
                 _vehicleActive[i] = vehicleTransforms[i].gameObject.activeInHierarchy;
                 if (!_vehicleActive[i]) AddEvent(_EVENT_LEFT, i, -1, "", 0f);
             }
 
             foreach (TV_BulletSource source in bulletSources)
-                source._StartRecording(_recordingStartTime, originAnchor);
+                source._StartRecording(_recordingStartTime, originAnchor, goOn);
 
             // The first frame, where everything is now.
+            float now = Now();
             BeginFrame();
-            _pendingTime = 0f;
-            FinishFrame(0f);
+            _pendingTime = now;
+            FinishFrame(now);
         }
 
         private void StopRecording_Internal()
@@ -299,6 +306,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             StopCapture();
             _isRecording = false;
             _unsaved = true;
+            _stoppedAt = Time.timeAsDouble;
 
             foreach (TV_PlaybackControls controls in playbackControls)
                 controls._OnRecordingStopped();
@@ -429,27 +437,29 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void AddChange(int vehicle, int index, float value)
         {
-            if (_changeCount == _changeFrames.Length)
-            {
-                int capacity = _changeCount * 2;
-                var frames = new int[capacity];
-                var vehicles = new int[capacity];
-                var indices = new int[capacity];
-                var values = new float[capacity];
-                _changeFrames.CopyTo(frames, 0);
-                _changeVehicles.CopyTo(vehicles, 0);
-                _changeIndices.CopyTo(indices, 0);
-                _changeValues.CopyTo(values, 0);
-                _changeFrames = frames;
-                _changeVehicles = vehicles;
-                _changeIndices = indices;
-                _changeValues = values;
-            }
+            if (_changeCount == _changeFrames.Length) GrowChanges();
             _changeFrames[_changeCount] = _frameCount;
             _changeVehicles[_changeCount] = vehicle;
             _changeIndices[_changeCount] = index;
             _changeValues[_changeCount] = value;
             _changeCount++;
+        }
+
+        private void GrowChanges()
+        {
+            int capacity = _changeFrames.Length * 2;
+            var frames = new int[capacity];
+            var vehicles = new int[capacity];
+            var indices = new int[capacity];
+            var values = new float[capacity];
+            _changeFrames.CopyTo(frames, 0);
+            _changeVehicles.CopyTo(vehicles, 0);
+            _changeIndices.CopyTo(indices, 0);
+            _changeValues.CopyTo(values, 0);
+            _changeFrames = frames;
+            _changeVehicles = vehicles;
+            _changeIndices = indices;
+            _changeValues = values;
         }
 
         /// <summary>Where the starting world origin is right now. Subtracting it gives positions that don't jump when the origin moves.</summary>
