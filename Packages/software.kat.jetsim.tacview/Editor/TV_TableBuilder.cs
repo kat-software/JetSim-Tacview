@@ -1107,18 +1107,18 @@ namespace KatSoftware.JetSim.Tacview.Editor
             time.alignment = TextAlignmentOptions.MidlineRight;
             Slider bar = MakeSlider(p, "Time Bar", 14f, 56f, _PANEL_WIDTH - 28f, 14f, null, null, false);
             bar.fillRect.GetComponent<Image>().color = new Color(0.95f, 0.2f, 0.15f, 1f);
-            TextMeshProUGUI last = MakeText(p, "Last Recording", "", 16f, 78f, 316f, 64f, 22f);
+            TextMeshProUGUI last = MakeText(p, "Last Recording", "", 16f, 78f, 240f, 64f, 22f);
             last.enableWordWrapping = true;
             last.enableAutoSizing = true; // Why it couldn't be saved can be long.
             last.fontSizeMin = 14f;
             last.fontSizeMax = 22f;
-            Button record = MakeButton(p, "Record", 344f, 82f, 88f, 56f, udon, "_Record");
+            Button record = MakeButton(p, "Record", 272f, 82f, 106f, 56f, udon, "_Record");
             record.GetComponent<Image>().color = new Color(0.55f, 0.16f, 0.14f, 1f);
-            Button stop = MakeButton(p, "Stop", 442f, 82f, 88f, 56f, udon, "_Stop");
-            Button save = MakeButton(p, "Save", 540f, 82f, 88f, 56f, udon, "_Save");
+            Button stop = MakeButton(p, "Stop", 388f, 82f, 106f, 56f, udon, "_Stop");
+            Button save = MakeButton(p, "Save", 504f, 82f, 106f, 56f, udon, "_Save");
             save.name = "Save Recording"; // The saved recordings have a Save too.
             save.GetComponent<Image>().color = new Color(0.22f, 0.42f, 0.62f, 1f);
-            Button export = MakeButton(p, "Export", 638f, 82f, 88f, 56f, udon, "_Export");
+            Button export = MakeButton(p, "Export", 620f, 82f, 106f, 56f, udon, "_Export");
             export.name = "Export Recording"; // The table has an Export to Log too.
 
             Image warning = MakeImage(p, "Warning", 0f, 0f, _PANEL_WIDTH, _PANEL_HEIGHT, new Color(0.2f, 0.12f, 0.06f, 1f)); // Blocks clicks behind it.
