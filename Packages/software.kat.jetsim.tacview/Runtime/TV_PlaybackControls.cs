@@ -463,6 +463,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _previewing = true;
             _previewSaved = false;
             player.LoadLastRecording();
+            // A lead-in from live before the recording isn't part of it.
+            if (player.FirstTime < 0f) player.SetTrim(0f, player.Duration);
             player.SetSpeed(1f);
             StartTimers();
             UpdatePermissionUI();
