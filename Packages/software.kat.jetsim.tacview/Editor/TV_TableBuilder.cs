@@ -714,9 +714,10 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 CheckRow(list, "HP Bar", "Health as a Bar", 0f, udon, "_ToggleHealthBar", checks),
                 CheckRow(list, "Fuel Bar", "Fuel as a Bar", 0f, udon, "_ToggleFuelBar", checks),
                 CheckRow(list, "Labels Right", "Labels at the Top Right, Like Tacview", 0f, udon, "_ToggleLabelsRight", checks),
+                CheckRow(list, "Text Left", "Label Text on the Left", 0f, udon, "_ToggleTextLeft", checks),
             };
             Set(preferences, ("labelOpacityText", labels), ("textOpacityText", text), ("textMatchesCheck", checks[0]), ("healthBarCheck", checks[1]), ("fuelBarCheck", checks[2]),
-                ("labelsRightCheck", checks[3]));
+                ("labelsRightCheck", checks[3]), ("textLeftCheck", checks[4]));
             return rows;
         }
 
@@ -768,15 +769,19 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Place((RectTransform)window.transform, 0f, 0f, width, height);
             MakeOutside(window.transform, width, height, udon, "_Close");
             Image panel = MakeImage(window.transform, "Graph Panel", 20f, 20f, width - 40f, height - 40f, new Color(0.14f, 0.15f, 0.17f, 1f)); // Blocks clicks behind it.
-            TextMeshProUGUI title = MakeText(panel.transform, "Title", "(KE + PE) / Mass (kJ/kg)", 30f, 14f, 900f, 44f, 30f);
+            TextMeshProUGUI title = MakeText(panel.transform, "Title", "(KE + PE) / Mass (kJ/kg)", 30f, 14f, 1000f, 44f, 30f);
             OneLine(title);
-            MakeButton(panel.transform, "Close", width - 40f - 150f, 14f, 130f, 44f, udon, "_Close").name = "Close Graph"; // The preferences have a Close.
+            float right = width - 40f - 20f; // The panel's inside right edge.
+            MakeButton(panel.transform, "Close", right - 130f, 14f, 130f, 44f, udon, "_Close").name = "Close Graph"; // The preferences have a Close.
+            MakeButton(panel.transform, "Values and Aircraft", right - 130f - 10f - 260f, 14f, 260f, 44f, udon, "_Menu");
 
-            // The chart, with the highest value at its top left, the lowest at its bottom left, and the times under it.
-            // The plot, on a darker back, with the highest value at its top left, the lowest at its bottom left, and the times under it.
-            MakeImage(panel.transform, "Chart Back", 80f, 80f, 660f, 500f, new Color(0.09f, 0.1f, 0.11f, 1f)).raycastTarget = false;
+            // The plot across the whole panel, on a darker back, with the highest value at its top left, the lowest at its
+            // bottom left, the times under it, and which line is which under those.
+            const float plotX = 80f, plotY = 80f, plotHeight = 480f;
+            float plotWidth = right - plotX;
+            MakeImage(panel.transform, "Chart Back", plotX, plotY, plotWidth, plotHeight, new Color(0.09f, 0.1f, 0.11f, 1f)).raycastTarget = false;
             GameObject plotObject = Make("Chart", panel.transform, typeof(RectTransform), typeof(RawImage));
-            Place((RectTransform)plotObject.transform, 80f, 80f, 660f, 500f);
+            Place((RectTransform)plotObject.transform, plotX, plotY, plotWidth, plotHeight);
             var plot = plotObject.GetComponent<RawImage>();
             Material lines = MakeMaterial("TV_Graph", "KatSoftware/JetSim/Tacview/Graph", Color.white);
             lines.shader = Shader.Find("KatSoftware/JetSim/Tacview/Graph"); // It had Sprites/Default before.
@@ -784,26 +789,34 @@ namespace KatSoftware.JetSim.Tacview.Editor
             plot.material = lines;
             plot.raycastTarget = false;
             RectTransform chart = plot.rectTransform;
-            TextMeshProUGUI top = MakeText(panel.transform, "Top", "", 0f, 70f, 74f, 30f, 18f);
+            TextMeshProUGUI top = MakeText(panel.transform, "Top", "", 0f, plotY - 10f, 74f, 30f, 18f);
             top.alignment = TextAlignmentOptions.Right;
-            TextMeshProUGUI bottom = MakeText(panel.transform, "Bottom", "", 0f, 560f, 74f, 30f, 18f);
+            TextMeshProUGUI bottom = MakeText(panel.transform, "Bottom", "", 0f, plotY + plotHeight - 20f, 74f, 30f, 18f);
             bottom.alignment = TextAlignmentOptions.Right;
-            TextMeshProUGUI start = MakeText(panel.transform, "Start", "", 80f, 584f, 200f, 30f, 18f);
-            TextMeshProUGUI end = MakeText(panel.transform, "End", "", 540f, 584f, 200f, 30f, 18f);
+            TextMeshProUGUI start = MakeText(panel.transform, "Start", "", plotX, plotY + plotHeight + 4f, 200f, 30f, 18f);
+            TextMeshProUGUI end = MakeText(panel.transform, "End", "", right - 200f, plotY + plotHeight + 4f, 200f, 30f, 18f);
             end.alignment = TextAlignmentOptions.Right;
-            Image cursor = MakeImage(chart, "Cursor", 0f, 0f, 2f, 500f, new Color(1f, 1f, 1f, 0.5f));
+            TextMeshProUGUI legend = MakeText(panel.transform, "Legend", "", plotX, plotY + plotHeight + 40f, plotWidth, 40f, 22f);
+            legend.alignment = TextAlignmentOptions.Center;
+            OneLine(legend);
+            Image cursor = MakeImage(chart, "Cursor", 0f, 0f, 2f, plotHeight, new Color(1f, 1f, 1f, 0.5f));
             cursor.raycastTarget = false;
             cursor.rectTransform.anchorMin = new Vector2(0.5f, 0f);
             cursor.rectTransform.anchorMax = new Vector2(0.5f, 1f);
             cursor.rectTransform.pivot = new Vector2(0.5f, 0.5f);
             cursor.rectTransform.sizeDelta = new Vector2(2f, 0f);
             cursor.rectTransform.anchoredPosition = Vector2.zero;
-            Slider seek = MakeSlider(chart, "Seek", 0f, 0f, 660f, 500f, udon, "_OnSeek", true);
+            Slider seek = MakeSlider(chart, "Seek", 0f, 0f, plotWidth, plotHeight, udon, "_OnSeek", true);
             foreach (Graphic g in seek.GetComponentsInChildren<Graphic>(true)) g.color = Color.clear; // Only there to be clicked and dragged.
             seek.transition = Selectable.Transition.None;
 
-            // What it plots, and which aircraft.
-            RectTransform list = MakeList(panel.transform, "Graph List", 760f, 80f, 700f, 540f); // As wide as a preferences row, for the checks.
+            // What it plots, and which aircraft: a dropdown under its button, over the plot, which a click beside closes.
+            Vector2 panelSize = panel.rectTransform.sizeDelta;
+            GameObject menu = Make("Graph Menu", panel.transform, typeof(RectTransform));
+            Place((RectTransform)menu.transform, 0f, 0f, panelSize.x, panelSize.y);
+            MakeOutside(menu.transform, panelSize.x, panelSize.y, udon, "_Menu");
+            const float menuWidth = 720f; // As wide as the preferences', for the checks beside the scroll bar.
+            RectTransform list = MakeList(menu.transform, "Graph List", right - menuWidth, 64f, menuWidth, 520f);
             var valueChecks = new List<GameObject>();
             HeadingRow(list, "Value");
             for (int i = 0; i < _graphValues.Length; i++) CheckRow(list, "Value " + i, _graphValues[i], 0f, udon, "_Value" + i, valueChecks);
@@ -823,9 +836,10 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 planeTexts.Add(label);
                 swatches.Add(swatch);
             }
+            menu.SetActive(false);
             window.SetActive(false);
             Set(graph, ("player", player), ("controls", controls), ("window", window), ("plot", plot), ("cursor", cursor.rectTransform), ("seekSlider", seek),
-                ("titleText", title), ("topText", top), ("bottomText", bottom), ("startText", start), ("endText", end));
+                ("titleText", title), ("topText", top), ("bottomText", bottom), ("startText", start), ("endText", end), ("legendText", legend), ("menu", menu));
             SetArray(graph, "valueChecks", valueChecks);
             SetArray(graph, "planeRows", planeRows);
             SetArray(graph, "planeTexts", planeTexts);
@@ -1044,6 +1058,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                     return "_Back";
                 case "_Open":
                 case "_OpenGraph":
+                case "_Menu":
                 case "_OpenSlot0":
                 case "_OpenSlot1":
                 case "_SaveAs":
@@ -1147,6 +1162,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                     case "_Export":
                     case "_ExportPreferences": IconBeside(button, TV_UIIcons._EXPORT); break;
                     case "_ImportPreferences": IconBeside(button, TV_UIIcons._DOWNLOAD); break;
+                    case "_Menu": IconBeside(button, TV_UIIcons._DOWN, right: true); break;
                     case "_ToggleFollowHeight": IconBeside(button, TV_UIIcons._HEIGHT, widest: "Following Height"); break;
                     case "_Open": IconBeside(button, TV_UIIcons._PREFERENCES); break;
                     case "_PreviousOwner": IconBeside(button, TV_UIIcons._LEFT, "Player"); break;
