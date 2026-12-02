@@ -38,14 +38,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <summary>Clears the table.</summary>
         [PublicAPI]
-        public void Unload() => Unload_Internal();
+        public void Unload()
+        {
+            if (!_live) Unload_Internal();
+        }
 
         /// <summary>Plays from the current time, or from the start if it's at the end.</summary>
         [PublicAPI]
         public void Play() => Play_Internal();
 
         [PublicAPI]
-        public void Pause() => SetPlaying(false);
+        public void Pause()
+        {
+            if (!_live) SetPlaying(false);
+        }
 
         /// <param name="time">Seconds since the recording started. Clamped to the recording.</param>
         [PublicAPI]

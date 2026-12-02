@@ -42,6 +42,39 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             ApplyZoom();
         }
 
+        private const int _FIT_FRAMES = 32; // Frames looked at.
+        private const int _FIT_STEPS = 64; // How far out, in steps,
+        private const int _FIT_DOUBLING = 4; // this many to twice as far.
+        private const float _FIT_SHARE = 0.95f; // Of the aircraft there that have to fit.
+        private const float _FIT_FROM = 6f; // How many times the map's size a recording has to reach to count as bigger than it, more than a world's own flying reaches past its map.
+
+        /// <summary>A recording from a much bigger world, such as another game's, makes the map smaller, so it fits where the map does.</summary>
+        private void FitRecording()
+        {
+            int frames = _frameCount < _FIT_FRAMES ? _frameCount : _FIT_FRAMES;
+            int n = _vehicleCount;
+            var counts = new int[_FIT_STEPS]; // How many are this far out.
+            float perX = 1f / Mathf.Max(_mapHalfSize.x, 1f);
+            float perZ = 1f / Mathf.Max(_mapHalfSize.y, 1f);
+            for (int f = 0; f < frames; f++)
+            {
+                int row = (frames > 1 ? f * (_frameCount - 1) / (frames - 1) : 0) * n;
+                for (int i = 0; i < n; i++)
+                {
+                    Vector3 place = _positions[row + i] - _worldCentre;
+                    float far = Mathf.Max(Mathf.Abs(place.x) * perX, Mathf.Abs(place.z) * perZ);
+                    counts[Mathf.Clamp(Mathf.CeilToInt(Mathf.Log(Mathf.Max(far, 1f), 2f) * _FIT_DOUBLING), 0, _FIT_STEPS - 1)]++;
+                }
+            }
+            int step = -1;
+            for (int fits = 0; fits < frames * n * _FIT_SHARE; fits += counts[step]) step++;
+            float reach = Mathf.Pow(2f, (float)step / _FIT_DOUBLING);
+            if (reach < _FIT_FROM) return;
+            _tableScale *= reach;
+            _mapHalfSize *= reach;
+            ApplyZoom();
+        }
+
         private void FindCutMaterials()
         {
             _cutMaterials = new Material[0];

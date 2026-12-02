@@ -38,9 +38,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_flareSystem) _flareSystem.Clear();
             if (_chaffSystem) _chaffSystem.Clear();
 
+            AddDecoys(0);
+        }
+
+        /// <summary>The flares and chaff from an event on.</summary>
+        private void AddDecoys(int from)
+        {
             int eventCount = _eventCount;
-            if (_decoyEvents.Length < eventCount) _decoyEvents = new int[eventCount];
-            for (int e = 0; e < eventCount; e++)
+            if (_decoyEvents.Length < eventCount) _decoyEvents = GrownInts(_decoyEvents, eventCount * 2);
+            for (int e = from; e < eventCount; e++)
             {
                 int kind = _eventKinds[e];
                 if (kind != _EVENT_FLARES && kind != _EVENT_CHAFF) continue;

@@ -137,7 +137,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             var places = new Vector3[rows];
             var times = new float[rows];
             float start = bomb ? _trackReleaseTimes[track] : 0f;
-            float step = bomb ? (_trackEnds[track] - start) / (rows - 1) : 0f;
+            float end = _live ? Mathf.Min(_trackEnds[track], Mathf.Max(_frameTimes[_frameCount - 1], start) + _LIVE_AHEAD) : _trackEnds[track]; // One still in the air falls on.
+            float step = bomb ? (end - start) / (rows - 1) : 0f;
             int sampled = toEnd ? rows - 1 : rows;
             for (int i = 0; i < sampled; i++)
             {

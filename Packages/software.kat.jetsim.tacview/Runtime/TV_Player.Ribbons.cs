@@ -51,6 +51,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Vector2[] _ribbonTimes; // With the bottom colour, negative where the aircraft flies backwards.
         private int[] _ribbonJumps = new int[16];
         private int _ribbonJumpCount;
+        private int _ribbonMade = -1; // The piece the arrays are of, and how many of its gaps they have, while watching live.
+        private int _ribbonMadeGaps;
         private Matrix4x4 _ribbonBasis; // For the frame gap being done.
 
         private void PrepareRibbonObjects()
@@ -91,6 +93,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!_ribbonRoot) return;
             HideRibbons();
             _ribbonSlot = -1;
+            _ribbonMade = -1;
             for (int i = 0; i < _ribbonPieceCount; i++) _ribbonPieces[i] = -1;
 
             int n = _vehicleCount;
@@ -137,7 +140,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 int piece = _ribbonPieces[i];
                 bool wanted = piece >= first && piece <= last;
-                _ribbonRenderers[i].enabled = wanted && i != _ribbonSlot;
+                _ribbonRenderers[i].enabled = wanted && (i != _ribbonSlot || piece == _ribbonMade); // One that only gets longer still shows.
                 if (!wanted && i == _ribbonSlot) _ribbonSlot = -1; // Seeked away.
                 if (!wanted) _ribbonPieces[i] = -1;
             }
@@ -153,9 +156,30 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _ribbonSlot = slot;
                 _ribbonCursor = 0;
                 _ribbonJumpCount = 0;
+                _ribbonMade = -1;
                 enabled = true;
                 return;
             }
+        }
+
+        /// <summary>Makes the newest piece longer, as far as there are frames, while watching live.</summary>
+        private void LengthenRibbon()
+        {
+            if (!_ribbonRoot || _pair < 0 || _trailOpacity <= 0f || _ribbonSlot >= 0) return;
+            int piece = _pair / _RIBBON_SEGMENTS;
+            int slot = System.Array.IndexOf(_ribbonPieces, piece);
+            if (slot < 0) return;
+            int gaps = Mathf.Min(_RIBBON_SEGMENTS, _frameCount - 1 - piece * _RIBBON_SEGMENTS);
+            if (_ribbonMade == piece && _ribbonMadeGaps >= gaps) return;
+            _ribbonSlot = slot;
+            if (_ribbonMade == piece) _ribbonCursor = Mathf.Max(_ribbonMadeGaps - 1, 0) * _vehicleCount; // The last one didn't know the frame after it.
+            else
+            {
+                // The arrays have another piece in them.
+                _ribbonCursor = 0;
+                _ribbonJumpCount = 0;
+            }
+            enabled = true;
         }
 
         private void MakeRibbon()
@@ -248,20 +272,30 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 }
                 if (gap + 1 < gaps) continue;
 
-                // The last frame ends it, and after it every row is that one again, so it has no size.
-                Vector4 lastTangent = curve * new Vector4(1f, 2f, 3f, 0f);
-                for (int row = gaps * _RIBBON_STEPS; row < _RIBBON_ROWS; row++)
-                {
-                    _ribbonVertices[slot] = p1;
-                    _ribbonTangents[slot] = lastTangent;
-                    _ribbonNormals[slot] = -lastRight;
-                    _ribbonNormals[half + slot] = lastRight;
-                    _ribbonTimes[slot] = new Vector2(t0 + length, bottom);
-                    slot += n;
-                }
+                // The last frame ends it.
+                _ribbonVertices[slot] = p1;
+                _ribbonTangents[slot] = curve * new Vector4(1f, 2f, 3f, 0f);
+                _ribbonNormals[slot] = -lastRight;
+                _ribbonNormals[half + slot] = lastRight;
+                _ribbonTimes[slot] = new Vector2(t0 + length, bottom);
             }
             _ribbonCursor = end;
             if (end < count) return;
+
+            // After it every row is that one again, so it has no size: doubled until it fills them.
+            int lastRow = gaps * _RIBBON_STEPS * n;
+            int room = half - lastRow;
+            for (int filled = n; filled < room; filled *= 2)
+            {
+                int more = Mathf.Min(filled, room - filled);
+                System.Array.Copy(_ribbonVertices, lastRow, _ribbonVertices, lastRow + filled, more);
+                System.Array.Copy(_ribbonTangents, lastRow, _ribbonTangents, lastRow + filled, more);
+                System.Array.Copy(_ribbonTimes, lastRow, _ribbonTimes, lastRow + filled, more);
+                System.Array.Copy(_ribbonNormals, lastRow, _ribbonNormals, lastRow + filled, more);
+                System.Array.Copy(_ribbonNormals, half + lastRow, _ribbonNormals, half + lastRow + filled, more);
+            }
+            _ribbonMade = _ribbonPieces[_ribbonSlot];
+            _ribbonMadeGaps = gaps;
 
             System.Array.Copy(_ribbonVertices, 0, _ribbonVertices, half, half);
             System.Array.Copy(_ribbonTimes, 0, _ribbonTimes, half, half);

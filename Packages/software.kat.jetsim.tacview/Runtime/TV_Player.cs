@@ -231,14 +231,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 enabled = false;
                 return;
             }
+            if (_live) LiveStep();
             if (_preparing) Prepare();
             if (_ribbonWait > 0f) _ribbonWait -= Time.deltaTime;
             else
             {
                 if (_ribbonSlot >= 0) MakeRibbon();
                 if (_weaponTrailWanted >= 0) MakeNextWeaponTrail();
+                else if (_live) RefreshLiveTrail();
             }
-            if (_isPlaying)
+            if (_live)
+            {
+                if (!_isPlaying) return;
+                _time = LiveTime();
+                ApplyTime();
+            }
+            else if (_isPlaying)
             {
                 _time += Time.deltaTime * _speed;
                 if (_speed > 0f && _time >= _trimEnd)
@@ -272,12 +280,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void LoadLastRecording_Internal()
         {
+            if (_live) return;
+            recorder_Singleton._StopLive(); // Another table's. It goes on after this.
             if (!recorder_Singleton.HasRecording)
             {
                 Unload_Internal();
                 return;
             }
 
+            ReadRecorder();
+            GatherRecorderBullets();
+            GatherRecorderWeapons();
+            Load();
+        }
+
+        /// <summary>Everything of the recorder's but its bullets and weapons.</summary>
+        private void ReadRecorder()
+        {
             _vehicleCount = recorder_Singleton.VehicleCount;
             _frameCount = recorder_Singleton.FrameCount;
             _frameTimes = recorder_Singleton.FrameTimes;
@@ -300,15 +319,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _eventVehicles = recorder_Singleton.EventVehicles;
             _eventOthers = recorder_Singleton.EventOthers;
             _eventTexts = recorder_Singleton.EventTexts;
-            GatherRecorderBullets();
-            GatherRecorderWeapons();
-            Load();
         }
 
         /// <summary>Puts a decoded compact recording on the table, such as one shared with everyone, paused at the start.</summary>
         /// <remarks>Called by TV_PlaybackControls.</remarks>
         internal void _LoadDecoded(TV_CompactReader reader)
         {
+            if (_live) return;
             if (!reader.HasRecording || reader.FrameCount == 0)
             {
                 Unload_Internal();
@@ -346,6 +363,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_propertyBlock == null) _propertyBlock = new MaterialPropertyBlock(); // Loading can come before Start.
             PrepareMap();
+            if (!_live) FitRecording();
 
             _duration = _frameTimes[_frameCount - 1];
             _trimStart = 0f;
@@ -543,6 +561,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _awake = awake;
             SetTracersAwake(awake);
             SetDecoysAwake(awake);
+            if (_live) WatchLive(awake);
             if (awake)
             {
                 _pair = -1;
@@ -579,12 +598,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Update runs while playing, while getting missiles and bullets ready, or while paused with labels to turn.</summary>
         private void UpdateEnabled()
         {
-            if (_awake && (_isPlaying || _preparing || _ribbonSlot >= 0 || _weaponTrailWanted >= 0 || (_isLoaded && FacesViewer()))) enabled = true;
+            if (_awake && (_live || _isPlaying || _preparing || _ribbonSlot >= 0 || _weaponTrailWanted >= 0 || (_isLoaded && FacesViewer()))) enabled = true;
         }
 
         private void Play_Internal()
         {
-            if (!_isLoaded) return;
+            if (!_isLoaded || _live) return;
             if (_speed > 0f && _time >= _trimEnd) Seek_Internal(_trimStart);
             else if (_speed < 0f && _time <= _trimStart) Seek_Internal(_trimEnd);
             SetPlaying(true);
@@ -592,7 +611,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void Seek_Internal(float time)
         {
-            if (!_isLoaded) return;
+            if (!_isLoaded || _live) return;
             if (_zoomed)
             {
                 _focusPair = -1; // The view starts again where it should be.
@@ -608,7 +627,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void SetTrim_Internal(float start, float end)
         {
-            if (!_isLoaded) return;
+            if (!_isLoaded || _live) return;
             _trimStart = Mathf.Clamp(start, 0f, _duration);
             _trimEnd = Mathf.Clamp(end, _trimStart, _duration);
             if (_time < _trimStart || _time > _trimEnd) Seek_Internal(_time);
@@ -616,6 +635,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void SetSpeed_Internal(float speed)
         {
+            if (_live) return;
             speed = Mathf.Abs(speed) < _LEAST_SPEED ? 0f : Mathf.Clamp(speed, -_MAX_SPEED, _MAX_SPEED);
             bool turned = speed < 0f != _speed < 0f;
             _speed = speed;
