@@ -29,6 +29,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _LINE_HEIGHT = 0.0098f;
         private const float _PANEL_PADDING = 0.008f;
         private const int _LEAST_WIDTH = 8; // Characters.
+        private const float _RIGHT_GAP = 0.006f; // From the label's place to a top-right label's left edge, at the size of the prefab's text.
+
+        private bool _labelsRight; // To the top right of the aircraft, like Tacview's, with the text on the left.
+        private Vector2 _labelTextBox; // The prefab's text's size, for labels in the middle.
         private const float _SLOW = 15f; // m/s. Below it, angles mean nothing.
         private const float _STRAIGHT = 0.5f; // Degrees a second. Below it, there's no turn to have a radius.
         private const float _MAX_ACCELERATION = 400f; // m/s². Beyond it, it's a teleport.
@@ -139,7 +143,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             if ((_shown & TV_Preferences._CALLSIGN) != 0) AddLabelLine(_callsigns[vehicle] + "  " + _vehicleTypes[vehicle]);
             if (_pair >= 0 && (_shown & _ANY_DATA) != 0) AddFlightData(vehicle);
-            text.text = _labelText;
+            text.text = _labelsRight ? "<align=left>" + _labelText : _labelText;
             SetBars(vehicle);
 
             // The panel is about as big as the text needs. Udon can't ask the text itself.
@@ -147,7 +151,44 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector2 size = new Vector2(_labelWidest, _labelLines);
             if (!panel || _labelSizes[vehicle] == size) return;
             _labelSizes[vehicle] = size;
-            SizePanel(panel, _labelTextPlaces[vehicle], _labelWidest, _labelLines);
+            Transform place = _labelTextPlaces[vehicle];
+            if (_labelsRight) SizePanelRight(panel, place, _labelWidest, _labelLines);
+            else
+            {
+                SizePanel(panel, place, _labelWidest, _labelLines);
+                if (place) ((RectTransform)place).sizeDelta = _labelTextBox;
+            }
+        }
+
+        /// <summary>Labels to the top right of their aircraft, like Tacview's, or above them in the middle.</summary>
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal void _SetLabelsRight(bool right)
+        {
+            if (right == _labelsRight) return;
+            _labelsRight = right;
+            int count = _labelPairs.Length;
+            for (int i = 0; i < count; i++)
+            {
+                if (!_labels[i]) continue;
+                _labelPairs[i] = _UNWRITTEN;
+                _labelSizes[i] = Vector2.zero; // So it's laid out again.
+                if (_isLoaded && i < _vehicleCount && _visible[i] && ShowsLabels()) SetLabelText(i);
+            }
+        }
+
+        /// <summary>The panel and text with their bottom left a little right of the label's place, and the text as wide as the panel, so it lines up on the left.</summary>
+        private static void SizePanelRight(Transform panel, Transform text, int characters, int lines)
+        {
+            float height = lines * _LINE_HEIGHT + _PANEL_PADDING;
+            float width = characters * _CHARACTER_WIDTH + _PANEL_PADDING;
+            Vector3 middle = new Vector3(_RIGHT_GAP + width * 0.5f, height * 0.5f, 0f);
+            if (text)
+            {
+                text.localPosition = middle;
+                ((RectTransform)text).sizeDelta = new Vector2(width - _PANEL_PADDING, height);
+            }
+            panel.localScale = new Vector3(width, height, 1f);
+            panel.localPosition = middle + new Vector3(0f, 0f, 0.0005f);
         }
 
         /// <summary>The viewer's preferences for what labels look like.</summary>
@@ -185,7 +226,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _labelMaterial = panelRenderer.material;
                 _labelFill = _labelMaterial.GetColor("_Fill");
                 TextMeshPro text = labelPrefab.GetComponentInChildren<TextMeshPro>(true);
-                if (text) _labelTextColor = text.color;
+                if (text)
+                {
+                    _labelTextColor = text.color;
+                    Transform place = labelPrefab.transform.Find("Text");
+                    if (place) _labelTextBox = ((RectTransform)place).sizeDelta;
+                }
                 ApplyLabelMaterial();
             }
             panelRenderer.sharedMaterial = _labelMaterial;

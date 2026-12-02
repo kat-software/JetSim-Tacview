@@ -3,6 +3,7 @@ using TMPro;
 using UdonSharp;
 using UnityEngine;
 using VRC.SDK3.Components;
+using VRC.SDK3.Data;
 using VRC.SDK3.Persistence;
 using VRC.SDKBase;
 
@@ -221,6 +222,35 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!PlayerData.TryGetBytes(Networking.LocalPlayer, _KEY, out byte[] saved) || saved == null) return;
             int count = Mathf.Min(_bound.Length, saved.Length / 2);
             for (int i = 0; i < count; i++) _bound[i] = IndexOf(saved[i * 2] | saved[i * 2 + 1] << 8);
+        }
+
+        /// <summary>Each action's key code by the action's name, 0 for none, as preferences export them.</summary>
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal DataDictionary _ExportKeys()
+        {
+            Prepare();
+            var data = new DataDictionary();
+            int count = Mathf.Min(_bound.Length, actionNames.Length);
+            for (int i = 0; i < count; i++) data[actionNames[i]] = _bound[i] == _NONE ? 0 : keys[_bound[i]];
+            return data;
+        }
+
+        /// <summary>The keys an export had, by action name. A key that's there twice stays with the first action.</summary>
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal void _ImportKeys(DataDictionary data)
+        {
+            Prepare();
+            int count = Mathf.Min(_bound.Length, actionNames.Length);
+            for (int i = 0; i < count; i++)
+            {
+                if (!data.TryGetValue(actionNames[i], TokenType.Double, out DataToken code)) continue;
+                int key = (int)code.Double == 0 ? _NONE : IndexOf((int)code.Double);
+                for (int j = 0; j < i && key != _NONE; j++)
+                    if (_bound[j] == key) key = _NONE;
+                _bound[i] = key;
+            }
+            Save();
+            Apply();
         }
 
         private int IndexOf(int code)

@@ -3,6 +3,7 @@ using TMPro;
 using UdonSharp;
 using UnityEngine;
 using VRC.SDK3.Components;
+using VRC.SDK3.Data;
 using VRC.SDK3.Persistence;
 using VRC.SDKBase;
 
@@ -64,6 +65,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // How things look: two bits, then 4 bits for each step.
         private const int _OUTLINED = 1;
         private const int _ENLARGED = 2;
+        private const int _FIT_SLOTS = 4; // Zooms to fit both focus slots.
+        private const int _LABELS_RIGHT = 8; // Labels to the top right of their aircraft, like Tacview's.
         private const int _STEP_MASK = 15;
         private const int _TEXT_SHIFT = 4;
         private const int _SCALE_SHIFT = 8;
@@ -87,11 +90,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _SPEED_SHIFT = 24;
         private const int _USUAL_SPEED = 4;
         private const int _OWN_VIEW = 1 << 19; // Turned the table's view off.
-        private const int _FIT_SLOTS = 1 << 28; // Zooms to fit both focus slots.
         // What everyone at the table sees the same, of the display and the looks. The rest is each player's own.
-        private const int _DISPLAY_VIEW = _OUTLINED | _ENLARGED | _STEP_MASK << _TEXT_SHIFT | _STEP_MASK << _SCALE_SHIFT | _STEP_MASK << _THICKNESS_SHIFT | _STEP_MASK << _OPACITY_SHIFT;
+        private const int _DISPLAY_VIEW = _OUTLINED | _ENLARGED | _FIT_SLOTS | _LABELS_RIGHT | _STEP_MASK << _TEXT_SHIFT | _STEP_MASK << _SCALE_SHIFT | _STEP_MASK << _THICKNESS_SHIFT | _STEP_MASK << _OPACITY_SHIFT;
         private const int _LOOKS_VIEW = _STEP_MASK << _LABEL_OPACITY_SHIFT | _STEP_MASK << _TEXT_OPACITY_SHIFT | _STEP_MASK << _LINE_SHIFT | _STEP_MASK << _RADIUS_SHIFT
-            | _TEXT_MATCHES | _HEALTH_BAR | _FUEL_BAR | _FIT_SLOTS;
+            | _TEXT_MATCHES | _HEALTH_BAR | _FUEL_BAR;
         private readonly float[] _labelOpacities = { 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.65f, 0.7f, 0.8f, 0.9f, 1f };
         private readonly float[] _textOpacities = { 0.01f, 0.05f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1f };
         private readonly float[] _lineThicknesses = { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f, 6f, 8f };
@@ -121,21 +123,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("What players have until they change it, and what Reset goes back to.")]
         [SerializeField] private TV_DeclutterLevel defaultLevel = TV_DeclutterLevel.Default;
         [Tooltip("In percent: 50, 75, 100, 125, 150, 175, 200, 250, 300 or 400. Another value is the nearest of those, as with the ones below.")]
-        [SerializeField] private float defaultTextSize = 200f;
+        [SerializeField] private float defaultTextSize = 100f;
         [Tooltip("Off, 0, or 10 to 100 percent.")]
         [SerializeField] private float defaultTrailOpacity = 20f;
         [Tooltip("In percent: 50, 75, 100, 150, 200, 300, 400, 500, 750 or 1000.")]
-        [SerializeField] private float defaultScale = 200f;
+        [SerializeField] private float defaultScale = 100f;
         [SerializeField] private bool defaultEnlarge;
         [SerializeField] private bool defaultOutline = true;
         [Tooltip("In pixels: 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8.")]
         [SerializeField] private float defaultOutlineThickness = 2f;
         [Tooltip("How see-through labels' backgrounds and outlines are, in percent: 0 to 100 in steps of 10, or 65.")]
-        [SerializeField] private float defaultLabelOpacity = 65f;
+        [SerializeField] private float defaultLabelOpacity = 10f;
         [Tooltip("In percent: 1, 5, or 10 to 100 in steps of 10.")]
         [SerializeField] private float defaultLabelTextOpacity = 100f;
         [Tooltip("Labels' text has their outlines' colour.")]
-        [SerializeField] private bool defaultTextMatchesOutline;
+        [SerializeField] private bool defaultTextMatchesOutline = true;
+        [Tooltip("Labels to the top right of their aircraft, like Tacview's, instead of above them in the middle.")]
+        [SerializeField] private bool defaultLabelsRight;
         [SerializeField] private bool defaultHealthBar = true;
         [SerializeField] private bool defaultFuelBar = true;
         [Tooltip("With two aircraft or weapons in the focus slots, the zoom changes by itself so both stay on the table.")]
@@ -193,6 +197,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject healthBarCheck;
         [SerializeField] private GameObject fuelBarCheck;
         [SerializeField] private GameObject fitSlotsCheck;
+        [SerializeField] private GameObject labelsRightCheck;
+        [Tooltip("Where the preferences are shown as JSON to copy, and pasted to bring them in.")]
+        [SerializeField] private TMP_InputField shareField;
+        [Tooltip("What exporting or importing did.")]
+        [SerializeField] private TextMeshProUGUI shareText;
         [Tooltip("The chosen icons.")]
         [SerializeField] private TextMeshProUGUI iconsText;
         [SerializeField] private GameObject[] iconOptions = new GameObject[0];
@@ -291,10 +300,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             LoadLooks(from);
             if (!PlayerData.TryGetInt(from, _DISPLAY_KEY, out int display)) return;
             if (display >> _VERSION_SHIFT != _VERSION) return;
-            display &= (1 << _VERSION_SHIFT) - 1;
-            if (((display >> _OPACITY_SHIFT) & _STEP_MASK) == 0) display |= _USUAL_OPACITY << _OPACITY_SHIFT;
-            if (((display >> _SOUNDS_SHIFT) & _STEP_MASK) == 0) display |= _USUAL_FEEDBACK << _SOUNDS_SHIFT;
-            if (((display >> _HAPTICS_SHIFT) & _STEP_MASK) == 0) display |= _USUAL_FEEDBACK << _HAPTICS_SHIFT;
+            display = DisplayOf(display);
             if (display == _display) return;
             _display = display;
             ApplyDisplay();
@@ -303,10 +309,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void LoadLooks(VRCPlayerApi from)
         {
             if (!PlayerData.TryGetInt(from, _LOOKS_KEY, out int looks)) return;
-            if (looks >> _VERSION_SHIFT != _VERSION) return;
-            looks &= (1 << _VERSION_SHIFT) - 1;
-            if (((looks >> _SIZE_SHIFT) & _STEP_MASK) == 0) looks |= _USUAL_SIZE << _SIZE_SHIFT;
-            if (((looks >> _SPEED_SHIFT) & _STEP_MASK) == 0) looks |= _USUAL_SPEED << _SPEED_SHIFT;
+            // Fitting the focus slots was briefly bit 28 here, which the version is in, so those saves read as version 2.
+            if (looks >> _VERSION_SHIFT != _VERSION && looks >> _VERSION_SHIFT != _VERSION + 1) return;
+            looks = LooksOf(looks);
             if (looks == _looks) return;
             bool wanted = _WantsTableView();
             _looks = looks;
@@ -336,6 +341,25 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Apply();
         }
 
+        /// <summary>Saved display bits as they are now: steps saved as 0 from before they were there are the usual ones.</summary>
+        private int DisplayOf(int display)
+        {
+            display &= (1 << _VERSION_SHIFT) - 1;
+            if (((display >> _OPACITY_SHIFT) & _STEP_MASK) == 0) display |= _USUAL_OPACITY << _OPACITY_SHIFT;
+            if (((display >> _SOUNDS_SHIFT) & _STEP_MASK) == 0) display |= _USUAL_FEEDBACK << _SOUNDS_SHIFT;
+            if (((display >> _HAPTICS_SHIFT) & _STEP_MASK) == 0) display |= _USUAL_FEEDBACK << _HAPTICS_SHIFT;
+            return display;
+        }
+
+        /// <summary>Saved looks bits as they are now, likewise.</summary>
+        private int LooksOf(int looks)
+        {
+            looks &= (1 << _VERSION_SHIFT) - 1;
+            if (((looks >> _SIZE_SHIFT) & _STEP_MASK) == 0) looks |= _USUAL_SIZE << _SIZE_SHIFT;
+            if (((looks >> _SPEED_SHIFT) & _STEP_MASK) == 0) looks |= _USUAL_SPEED << _SPEED_SHIFT;
+            return looks;
+        }
+
         private void SaveSoon()
         {
             _unsaved = true;
@@ -357,6 +381,82 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #endregion // SAVING
 
+        #region SHARING
+
+        private const string _SHARE_FORMAT = "JetSim Tacview preferences";
+        private const int _SHARE_VERSION = 1;
+        private const string _SHARE_BAD = "That isn't preferences text from a Tacview table.";
+
+        /// <summary>
+        /// Puts the local player's own preferences and keybinds in the share field as JSON, to copy. They're the numbers
+        /// they're saved as, so a later version reads them as the saves from before it.
+        /// </summary>
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _ExportPreferences()
+        {
+            if (!shareField) return;
+            var data = new DataDictionary();
+            data["format"] = _SHARE_FORMAT;
+            data["version"] = _SHARE_VERSION;
+            data["level"] = _level;
+            data["labels"] = _settings;
+            data["display"] = _display;
+            data["looks"] = _looks & ~_OWN_VIEW; // Whether they see the table's view is theirs to choose.
+            data["icons"] = _icons;
+            if (keybinds) data["keys"] = keybinds._ExportKeys();
+            if (!VRCJson.TrySerializeToJson(data, JsonExportType.Minify, out DataToken json))
+            {
+                ShowShare("Couldn't put them into text.");
+                return;
+            }
+            shareField.text = json.String;
+            ShowShare("Copy the text above to keep your preferences, or give it to someone. Import puts it back.");
+        }
+
+        /// <summary>Reads preferences and keybinds from JSON that export made, and saves them as the local player's own.</summary>
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _ImportPreferences()
+        {
+            if (!shareField) return;
+            if (!VRCJson.TryDeserializeFromJson(shareField.text, out DataToken token) || token.TokenType != TokenType.DataDictionary)
+            {
+                ShowShare(_SHARE_BAD);
+                return;
+            }
+            DataDictionary data = token.DataDictionary;
+            if (!data.TryGetValue("format", TokenType.String, out DataToken format) || format.String != _SHARE_FORMAT)
+            {
+                ShowShare(_SHARE_BAD);
+                return;
+            }
+            int level = Mathf.Clamp(ReadShared(data, "level", _level), _LEVEL_NONE, _LEVEL_CUSTOM);
+            int settings = ReadShared(data, "labels", _settings) & _ALL;
+            _settings = level == _LEVEL_CUSTOM ? settings : Profile(level);
+            _level = level;
+            _display = DisplayOf(ReadShared(data, "display", _display));
+            _looks = (LooksOf(ReadShared(data, "looks", _looks)) & ~_OWN_VIEW) | (_looks & _OWN_VIEW);
+            int icons = ReadShared(data, "icons", _icons);
+            if (icons >= 0 && icons < iconNames.Length) _icons = icons;
+            if (keybinds && data.TryGetValue("keys", TokenType.DataDictionary, out DataToken keys)) keybinds._ImportKeys(keys.DataDictionary);
+            Apply();
+            ApplyDisplay();
+            ApplyLooks();
+            ApplyIcons();
+            SaveSoon();
+            ShowShare("Imported, and saved as yours.");
+        }
+
+        /// <summary>A whole number from the JSON, which has them as doubles, or what it is now.</summary>
+        private int ReadShared(DataDictionary data, string name, int now) =>
+            data.TryGetValue(name, TokenType.Double, out DataToken value) ? (int)value.Double : now;
+
+        private void ShowShare(string text)
+        {
+            if (shareText) shareText.text = text;
+        }
+
+        #endregion // SHARING
+
         #region DEFAULTS
 
         /// <summary>What the world has, for a player who hasn't changed anything.</summary>
@@ -365,6 +465,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _defaultLevel = (int)defaultLevel;
             _defaultSettings = Profile(_defaultLevel);
             _defaultDisplay = (defaultOutline ? _OUTLINED : 0) | (defaultEnlarge ? _ENLARGED : 0)
+                | (defaultFitSlots ? _FIT_SLOTS : 0) | (defaultLabelsRight ? _LABELS_RIGHT : 0)
                 | Nearest(_textSizes, 0, defaultTextSize / 100f) << _TEXT_SHIFT
                 | Nearest(_scales, 0, defaultScale / 100f) << _SCALE_SHIFT
                 | Nearest(_thicknesses, 0, defaultOutlineThickness) << _THICKNESS_SHIFT
@@ -378,7 +479,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 | Nearest(_sizes, 1, defaultTabletSize / 100f) << _SIZE_SHIFT
                 | Nearest(_speedSteps, 1, defaultSpeedStep / 100f) << _SPEED_SHIFT
                 | (defaultTextMatchesOutline ? _TEXT_MATCHES : 0) | (defaultHealthBar ? _HEALTH_BAR : 0) | (defaultFuelBar ? _FUEL_BAR : 0)
-                | (defaultTableView ? 0 : _OWN_VIEW) | (defaultFitSlots ? _FIT_SLOTS : 0);
+                | (defaultTableView ? 0 : _OWN_VIEW);
             _level = _defaultLevel;
             _settings = _defaultSettings;
             _display = _defaultDisplay;
@@ -591,6 +692,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool enlarged = (shown & _ENLARGED) != 0;
             float opacity = _opacities[StepOf(_OPACITY_SHIFT, _opacities)];
             player._SetDisplay(outlined, thickness, scale, enlarged, textSize, opacity);
+            bool fit = (shown & _FIT_SLOTS) != 0;
+            bool right = (shown & _LABELS_RIGHT) != 0;
+            player._SetFitSlots(fit);
+            player._SetLabelsRight(right);
+            if (fitSlotsCheck) fitSlotsCheck.SetActive(fit);
+            if (labelsRightCheck) labelsRightCheck.SetActive(right);
             float sounds = TV_Utils.FeedbackStrength(_display, _SOUNDS_SHIFT); // Always the player's own.
             float haptics = TV_Utils.FeedbackStrength(_display, _HAPTICS_SHIFT);
             if (feedback) feedback._SetStrengths(sounds, haptics);
@@ -635,8 +742,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool textMatches = (looks & _TEXT_MATCHES) != 0;
             bool healthBar = (looks & _HEALTH_BAR) != 0;
             bool fuelBar = (looks & _FUEL_BAR) != 0;
-            bool fit = (looks & _FIT_SLOTS) != 0;
-            player._SetFitSlots(fit);
+
             player._SetLabelLook(labelOpacity, textOpacity, textMatches, healthBar, fuelBar);
             player._SetLineThickness(line);
             player._SetViewRadius(radius);
@@ -659,7 +765,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (textMatchesCheck) textMatchesCheck.SetActive(textMatches);
             if (healthBarCheck) healthBarCheck.SetActive(healthBar);
             if (fuelBarCheck) fuelBarCheck.SetActive(fuelBar);
-            if (fitSlotsCheck) fitSlotsCheck.SetActive(fit);
+
         }
 
         private void SetIcons(int pack)
@@ -822,7 +928,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _ToggleHealthBar() => ToggleLook(_HEALTH_BAR);
         public void _ToggleFuelBar() => ToggleLook(_FUEL_BAR);
 
-        public void _ToggleFitSlots() => ToggleLook(_FIT_SLOTS);
+        public void _ToggleFitSlots() => ToggleDisplay(_FIT_SLOTS);
+        public void _ToggleLabelsRight() => ToggleDisplay(_LABELS_RIGHT);
         public void _LabelsFainter() => StepLook(_LABEL_OPACITY_SHIFT, _labelOpacities, 0, -1);
         public void _LabelsStronger() => StepLook(_LABEL_OPACITY_SHIFT, _labelOpacities, 0, 1);
         public void _TextFainter() => StepLook(_TEXT_OPACITY_SHIFT, _textOpacities, 0, -1);
