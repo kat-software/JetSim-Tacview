@@ -67,7 +67,9 @@ namespace KatSoftware.JetSim.Tacview.Editor
         private static GameObject[] Models(SerializedObject player)
         {
             var own = new[] { "fallbackModel", "missileModel", "groundMissileModel", "bombModel" }.Select(field => (GameObject)player.FindProperty(field).objectReferenceValue);
-            return Object.FindObjectsOfType<TV_VehicleRecorder>(true).Select(vehicle => vehicle.TableModel).Concat(own).Where(model => model).Distinct().ToArray();
+            SerializedProperty named = player.FindProperty("namedModels");
+            var byName = Enumerable.Range(0, named.arraySize).Select(i => (GameObject)named.GetArrayElementAtIndex(i).objectReferenceValue);
+            return Object.FindObjectsOfType<TV_VehicleRecorder>(true).Select(vehicle => vehicle.TableModel).Concat(own).Concat(byName).Where(model => model).Distinct().ToArray();
         }
 
         /// <remarks>
