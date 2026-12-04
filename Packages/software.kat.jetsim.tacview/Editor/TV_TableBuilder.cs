@@ -716,9 +716,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 CheckRow(list, "Text Left", "Label Text on the Left", 0f, udon, "_ToggleTextLeft", checks),
                 CheckRow(list, "Label Everything", "Labels on Ground Units and Ships", 0f, udon, "_ToggleLabelEverything", checks),
                 CheckRow(list, "Names Outside Focus", "Only Names Outside Focus", 0f, udon, "_ToggleNamesOutsideFocus", checks),
+                CheckRow(list, "Merge Labels", "Merge Overlapping Labels", 0f, udon, "_ToggleMergeLabels", checks),
             };
             Set(preferences, ("labelOpacityText", labels), ("textOpacityText", text), ("textMatchesCheck", checks[0]),
-                ("labelsRightCheck", checks[1]), ("textLeftCheck", checks[2]), ("labelEverythingCheck", checks[3]), ("namesOutsideFocusCheck", checks[4]));
+                ("labelsRightCheck", checks[1]), ("textLeftCheck", checks[2]), ("labelEverythingCheck", checks[3]), ("namesOutsideFocusCheck", checks[4]),
+                ("mergeLabelsCheck", checks[5]));
             return rows;
         }
 
