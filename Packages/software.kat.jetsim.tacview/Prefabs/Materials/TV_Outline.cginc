@@ -4,11 +4,13 @@
 #define TV_OUTLINE_INCLUDED
 
 #include "TV_Pixels.cginc"
+#include "TV_Placement.cginc"
 
 float _Pixels;
 float _Most;
 UNITY_INSTANCING_BUFFER_START(Props)
     UNITY_DEFINE_INSTANCED_PROP(fixed4, _Color)
+    UNITY_DEFINE_INSTANCED_PROP(float, _TVVehicle)
 UNITY_INSTANCING_BUFFER_END(Props)
 
 struct appdata
@@ -21,7 +23,13 @@ struct appdata
     UNITY_VERTEX_INPUT_INSTANCE_ID
 };
 
-// Half the model's length in the world.
+// The renderer's matrix where TV_Player's placement puts it, and how much of its vehicle shows.
+float4x4 OutlineObjectToWorld(out float share)
+{
+    return mul(TV_Placement(UNITY_ACCESS_INSTANCED_PROP(Props, _TVVehicle), share), unity_ObjectToWorld);
+}
+
+// Half the model's length in the world. Placing it only turns it.
 float HalfLength(appdata v) { return v.uv.x * length(unity_ObjectToWorld._m00_m10_m20); }
 
 // As wide in any resolution, at least a pixel and a half unless it's meant to be less, and never much of a small model.
@@ -32,12 +40,12 @@ float OutlinePixels(appdata v, float w)
 }
 
 // The smooth model's, that much bigger.
-float4 OutlinePosition(appdata v)
+float4 OutlinePosition(appdata v, float4x4 objectToWorld)
 {
-    float4 pos = UnityObjectToClipPos(v.vertex);
+    float4 pos = UnityWorldToClipPos(mul(objectToWorld, float4(v.vertex.xyz, 1)).xyz);
     // The normals are for the model as it's shown, so they only need turning.
-    float3 normal = v.normal.x * normalize(unity_ObjectToWorld._m00_m10_m20) + v.normal.y * normalize(unity_ObjectToWorld._m01_m11_m21)
-        + v.normal.z * normalize(unity_ObjectToWorld._m02_m12_m22);
+    float3 normal = v.normal.x * normalize(objectToWorld._m00_m10_m20) + v.normal.y * normalize(objectToWorld._m01_m11_m21)
+        + v.normal.z * normalize(objectToWorld._m02_m12_m22);
 
     // Which way that goes on the screen, in pixels.
     float4 along = mul(UNITY_MATRIX_VP, float4(normal, 0));

@@ -10,6 +10,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
         _Most ("Most of half the model's length", Float) = 0.12
         [HideInInspector] _On ("On", Float) = 1
         [HideInInspector] _TableView ("What the table shows; see TV_Pixels.cginc", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _TVVehicle ("The vehicle TV_Player places it as, or -1", Float) = -1
     }
 
     SubShader
@@ -32,6 +33,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
             float4x4 _WorldToTable;
             float4 _TableView;
             static const float _SHORT = 1.2; // How many lines over each other are as strong as one.
+            static const float _OUTLINE_FADE = 5; // Times as fast as its model, which it would show through. TV_Player's.
 
             struct v2f
             {
@@ -51,18 +53,22 @@ Shader "KatSoftware/JetSim/Tacview/Outline"
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
 
-                // Only weapons' have a view. Aircraft's fade with their models.
-                o.share = ViewShare(mul(_WorldToTable, mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1))).xyz, _TableView);
+                float placed;
+                float4x4 objectToWorld = OutlineObjectToWorld(placed);
+                float3 world = mul(objectToWorld, float4(v.vertex.xyz, 1)).xyz;
+                // Only weapons' have a view. Aircraft's fade with their models, faster.
+                o.share = ViewShare(mul(_WorldToTable, float4(world, 1)).xyz, _TableView) * max(1 - (1 - placed) * _OUTLINE_FADE, 0);
                 bool atEnd = abs(v.uv.y) > 1.5;
-                float4 here = UnityObjectToClipPos(v.vertex);
-                float4 there = UnityObjectToClipPos(float4(v.other, 1));
+                float4 here = UnityWorldToClipPos(world);
+                float4 there = UnityWorldToClipPos(mul(objectToWorld, float4(v.other, 1)).xyz);
                 float4 start = atEnd ? there : here;
                 float4 end = atEnd ? here : there;
                 // Not where both faces face the same way. An edge with only one face, or with several, is always drawn; what's
                 // inside the model is covered by it.
-                float3 view = mul(unity_WorldToObject, float4(_WorldSpaceCameraPos, 1)).xyz - v.vertex.xyz;
+                float4 camera = mul(TV_Unplacement(UNITY_ACCESS_INSTANCED_PROP(Props, _TVVehicle)), float4(_WorldSpaceCameraPos, 1));
+                float3 view = mul(unity_WorldToObject, camera).xyz - v.vertex.xyz;
                 bool hidden = v.tangent.w > 0.5 && dot(view, v.normal) * dot(view, v.tangent.xyz) > 0;
-                if (hidden || _On < 0.5 || min(start.w, end.w) < 1e-3)
+                if (hidden || _On < 0.5 || placed <= 0 || min(start.w, end.w) < 1e-3)
                 {
                     o.pos = float4(0, 0, 0, 1);
                     return o;

@@ -1,12 +1,13 @@
 // An aircraft or a weapon where the terrain is in front of it, in its side's colour, whatever the model's own shader is. It's
 // the outline mesh's second part, the whole model with smooth normals. Each pixel is only drawn once, so it's as see-through
-// everywhere. See TV_Pixels.cginc.
+// everywhere. See TV_Pixels.cginc, and TV_Placement.cginc for where TV_Player's aircraft are.
 Shader "KatSoftware/JetSim/Tacview/Behind"
 {
     Properties
     {
         _Side ("Color", Color) = (0.8, 0.8, 0.8, 1)
         [HideInInspector] _TableView ("What the table shows; see TV_Pixels.cginc", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _TVVehicle ("The vehicle TV_Player places it as, or -1", Float) = -1
     }
 
     SubShader
@@ -33,11 +34,13 @@ Shader "KatSoftware/JetSim/Tacview/Behind"
             #pragma fragment frag
             #pragma multi_compile_instancing
             #include "TV_Pixels.cginc"
+            #include "TV_Placement.cginc"
 
             float4x4 _WorldToTable;
             float4 _TableView;
             UNITY_INSTANCING_BUFFER_START(Props)
                 UNITY_DEFINE_INSTANCED_PROP(fixed4, _Side)
+                UNITY_DEFINE_INSTANCED_PROP(float, _TVVehicle)
             UNITY_INSTANCING_BUFFER_END(Props)
 
             struct appdata
@@ -52,6 +55,7 @@ Shader "KatSoftware/JetSim/Tacview/Behind"
                 float4 pos : SV_POSITION;
                 float3 normal : TEXCOORD0;
                 float3 world : TEXCOORD1;
+                nointerpolation float share : TEXCOORD2; // Of the vehicle that's in view.
                 UNITY_VERTEX_INPUT_INSTANCE_ID
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -63,11 +67,12 @@ Shader "KatSoftware/JetSim/Tacview/Behind"
                 UNITY_INITIALIZE_OUTPUT(v2f, o);
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                o.pos = UnityObjectToClipPos(v.vertex);
-                o.world = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1)).xyz;
+                float4x4 objectToWorld = mul(TV_Placement(UNITY_ACCESS_INSTANCED_PROP(Props, _TVVehicle), o.share), unity_ObjectToWorld);
+                o.world = mul(objectToWorld, float4(v.vertex.xyz, 1)).xyz;
+                o.pos = o.share > 0 ? UnityWorldToClipPos(o.world) : float4(0, 0, 0, 1);
                 // The normals are for the model as it's shown, so they only need turning.
-                o.normal = v.normal.x * normalize(unity_ObjectToWorld._m00_m10_m20) + v.normal.y * normalize(unity_ObjectToWorld._m01_m11_m21)
-                    + v.normal.z * normalize(unity_ObjectToWorld._m02_m12_m22);
+                o.normal = v.normal.x * normalize(objectToWorld._m00_m10_m20) + v.normal.y * normalize(objectToWorld._m01_m11_m21)
+                    + v.normal.z * normalize(objectToWorld._m02_m12_m22);
                 return o;
             }
 
@@ -77,7 +82,7 @@ Shader "KatSoftware/JetSim/Tacview/Behind"
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 fixed4 c = UNITY_ACCESS_INSTANCED_PROP(Props, _Side);
                 c.rgb *= 0.6 + 0.4 * saturate(dot(normalize(i.normal), normalize(_WorldSpaceCameraPos - i.world)));
-                c.a *= _BEHIND * ViewShare(mul(_WorldToTable, float4(i.world, 1)).xyz, _TableView);
+                c.a *= _BEHIND * i.share * ViewShare(mul(_WorldToTable, float4(i.world, 1)).xyz, _TableView);
                 clip(c.a - 0.002);
                 return c;
             }

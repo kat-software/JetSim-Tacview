@@ -9,6 +9,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline Depth"
         _Most ("Most of half the model's length", Float) = 0.12
         [HideInInspector] _On ("On", Float) = 1
         _Back ("How much further back, in half lengths", Range(0, 2)) = 1
+        [HideInInspector] _TVVehicle ("The vehicle TV_Player places it as, or -1", Float) = -1
     }
 
     SubShader
@@ -49,12 +50,14 @@ Shader "KatSoftware/JetSim/Tacview/Outline Depth"
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
 
-                o.pos = OutlinePosition(v);
-                float3 world = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1)).xyz;
+                float placed;
+                float4x4 objectToWorld = OutlineObjectToWorld(placed);
+                o.pos = OutlinePosition(v, objectToWorld);
+                float3 world = mul(objectToWorld, float4(v.vertex.xyz, 1)).xyz;
                 world += normalize(world - _WorldSpaceCameraPos) * (_Back * HalfLength(v));
                 float4 back = UnityWorldToClipPos(world);
                 o.pos.z = back.z / back.w * o.pos.w;
-                if (_On < 0.5) o.pos = float4(0, 0, 0, 1);
+                if (_On < 0.5 || placed <= 0) o.pos = float4(0, 0, 0, 1);
                 return o;
             }
 

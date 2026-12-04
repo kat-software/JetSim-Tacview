@@ -1,6 +1,7 @@
 // The lines out of an aircraft, like Tacview's: lift solid red, the nose dashed and the wings solid in the side's light
 // colour. Each is a quad between its ends that turns towards the viewer. Its normal is the way it goes, uv how far along
-// it and which side, and uv2 which line it is. See TV_Pixels.cginc for the anti-aliasing.
+// it and which side, and uv2 which line it is. See TV_Pixels.cginc for the anti-aliasing, and TV_Placement.cginc for where
+// the aircraft is.
 Shader "KatSoftware/JetSim/Tacview/Lines"
 {
     Properties
@@ -12,6 +13,7 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
         [HideInInspector] _Shown ("Which lines", Vector) = (1, 0, 1, 0)
         [HideInInspector] _Size ("Length of the lift line, in table units", Float) = 0.06
         [HideInInspector] _TableView ("What the table shows; see TV_Pixels.cginc", Vector) = (0, 0, 0, 0)
+        [HideInInspector] _TVVehicle ("The vehicle TV_Player places it as, or -1", Float) = -1
     }
 
     SubShader
@@ -24,6 +26,7 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
 
         CGINCLUDE
         #include "TV_Pixels.cginc"
+        #include "TV_Placement.cginc"
 
         fixed4 _LiftColor;
         float _Width;
@@ -35,6 +38,7 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
         float4 _TableView;
         UNITY_INSTANCING_BUFFER_START(Props)
             UNITY_DEFINE_INSTANCED_PROP(fixed4, _Color)
+            UNITY_DEFINE_INSTANCED_PROP(float, _TVVehicle)
         UNITY_INSTANCING_BUFFER_END(Props)
 
         struct appdata
@@ -65,8 +69,10 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
             UNITY_TRANSFER_INSTANCE_ID(v, o);
             UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
 
-            float3 world = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1)).xyz;
-            float3 along = mul((float3x3)unity_ObjectToWorld, v.normal);
+            float placed;
+            float4x4 objectToWorld = mul(TV_Placement(UNITY_ACCESS_INSTANCED_PROP(Props, _TVVehicle), placed), unity_ObjectToWorld);
+            float3 world = mul(objectToWorld, float4(v.vertex.xyz, 1)).xyz;
+            float3 along = mul((float3x3)objectToWorld, v.normal);
             float unit = max(length(along), 1e-9); // What uv.x's 1 is in the world.
             along /= unit;
             float3 side = cross(along, normalize(world - _WorldSpaceCameraPos));
@@ -86,7 +92,7 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
             if (nearer.w > 1e-3) o.pos.z = nearer.z / nearer.w * o.pos.w;
             // A line that's off has no size.
             float shown = v.which.x < 0.5 ? _Shown.x : v.which.x < 1.5 ? _Shown.y : _Shown.z;
-            if (shown < 0.5) o.pos = float4(0, 0, 0, 1);
+            if (shown < 0.5 || placed <= 0) o.pos = float4(0, 0, 0, 1);
             o.table = mul(_WorldToTable, float4(world, 1)).xyz;
             float at = v.uv.x * unit + grown;
             o.along = float3(at, total - at, alongPixel);

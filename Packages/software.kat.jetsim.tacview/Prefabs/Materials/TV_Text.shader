@@ -1,5 +1,5 @@
 // TextMeshPro's text for the table, from its distance field, also where the terrain or a label is in front of it. See
-// TV_Pixels.cginc.
+// TV_Pixels.cginc, and TV_Placement.cginc for where TV_Player's labels are.
 Shader "KatSoftware/JetSim/Tacview/Text"
 {
     Properties
@@ -18,6 +18,8 @@ Shader "KatSoftware/JetSim/Tacview/Text"
         _ScaleX ("Scale X", Float) = 1
         _ScaleY ("Scale Y", Float) = 1
         _Sharpness ("Sharpness", Range(-1, 1)) = 0
+        [HideInInspector] _TVVehicle ("The vehicle TV_Player places it over, or -1", Float) = -1
+        [HideInInspector] _TVRise ("How far over it, in map units", Float) = 0
     }
 
     SubShader
@@ -29,6 +31,7 @@ Shader "KatSoftware/JetSim/Tacview/Text"
 
         CGINCLUDE
         #include "TV_Pixels.cginc"
+        #include "TV_Placement.cginc"
 
         sampler2D _MainTex;
         fixed4 _FaceColor;
@@ -40,6 +43,8 @@ Shader "KatSoftware/JetSim/Tacview/Text"
         float _WeightBold;
         float _ScaleRatioA;
         float _Udon_TV_LabelSeeThrough; // How see-through labels are. TV_Player sets it.
+        float _TVVehicle; // Each label's own text, so not per instance.
+        float _TVRise;
 
         struct appdata
         {
@@ -64,8 +69,11 @@ Shader "KatSoftware/JetSim/Tacview/Text"
             UNITY_SETUP_INSTANCE_ID(v);
             UNITY_INITIALIZE_OUTPUT(v2f, o);
             UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-            o.pos = UnityObjectToClipPos(v.vertex);
+            float share;
+            float4x4 objectToWorld = mul(TV_LabelPlacement(_TVVehicle, _TVRise, share), unity_ObjectToWorld);
+            o.pos = share > 0 ? UnityWorldToClipPos(mul(objectToWorld, float4(v.vertex.xyz, 1)).xyz) : float4(0, 0, 0, 1);
             o.color = v.color * _FaceColor;
+            o.color.a *= share;
             // TextMeshPro says a letter is bold with a negative scale, which moved from one channel to another.
             float bold = min(v.uv1.y, v.uv.w) < 0;
             o.uv = float3(v.uv.xy, (lerp(_WeightNormal, _WeightBold, bold) / 4 + _FaceDilate) * _ScaleRatioA * 0.5);
