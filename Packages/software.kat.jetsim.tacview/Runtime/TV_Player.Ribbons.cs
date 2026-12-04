@@ -74,7 +74,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _ribbonTimesId = VRCShader.PropertyToID("_Times");
             _ribbonGapsId = VRCShader.PropertyToID("_Gaps");
             _ribbonCountId = VRCShader.PropertyToID("_VehicleCount");
-            _ribbonPieceCount = Mathf.CeilToInt(ribbonSeconds * 4f / _RIBBON_SEGMENTS) + 1;
+            _ribbonPieceCount = Mathf.CeilToInt(ribbonSeconds * 4f / _RIBBON_SEGMENTS) + 2; // And the next one, made ahead.
             _ribbonRenderers = new MeshRenderer[_ribbonPieceCount];
             _ribbonMeshes = new Mesh[_ribbonPieceCount];
             _ribbonShaped = new bool[_ribbonPieceCount];
@@ -153,28 +153,34 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Vertices of one edge: a block a step, each with a slot a gap and its end, each every vehicle.</summary>
         private static int RibbonHalf(int n) => _RIBBON_STEPS * _RIBBON_SLOTS * n;
 
-        /// <summary>Shows the pieces the trails reach into, and starts making the next one that's missing. Once per frame pair.</summary>
+        /// <summary>
+        /// Shows the pieces the trails reach into, and starts making the next one that's missing. Once per frame pair. The
+        /// piece after the aircraft's is made ahead too, so the trail doesn't leave it while that one's made; the shader hides
+        /// what's ahead of the time.
+        /// </summary>
         private void ChooseRibbons()
         {
             if (!_ribbonRoot || _pair < 0 || _trailOpacity <= 0f) return;
             int last = _pair / _RIBBON_SEGMENTS;
             int first = last;
             float from = _time - ribbonSeconds;
-            while (first > 0 && last - first < _ribbonPieceCount - 1 && _frameTimes[first * _RIBBON_SEGMENTS] > from) first--;
+            while (first > 0 && last - first < _ribbonPieceCount - 2 && _frameTimes[first * _RIBBON_SEGMENTS] > from) first--;
+            int ahead = (last + 1) * _RIBBON_SEGMENTS < _frameCount - 1 ? last + 1 : last; // Not while watching live, when it isn't there yet.
 
             for (int i = 0; i < _ribbonPieceCount; i++)
             {
                 int piece = _ribbonPieces[i];
-                bool wanted = piece >= first && piece <= last;
+                bool wanted = piece >= first && piece <= ahead;
                 _ribbonRenderers[i].enabled = wanted && (i != _ribbonSlot || piece == _ribbonMade); // One that only gets longer still shows.
                 if (!wanted && i == _ribbonSlot) _ribbonSlot = -1; // Seeked away.
                 if (!wanted) _ribbonPieces[i] = -1;
             }
             if (_ribbonSlot >= 0) return;
 
-            // The newest one first.
-            for (int piece = last; piece >= first; piece--)
+            // The newest one first, then the one ahead.
+            for (int k = last; k >= first - 1; k--)
             {
+                int piece = k < first ? ahead : k;
                 if (System.Array.IndexOf(_ribbonPieces, piece) >= 0) continue;
                 int slot = System.Array.IndexOf(_ribbonPieces, -1);
                 if (slot < 0) return;
