@@ -103,7 +103,7 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 
 * **No Labels:** no labels and no lines.
 * **Names Only:** the pilot's name, and no lines.
-* **Default:** the pilot's name, callsign and type, IAS, ALT, G, and fuel and HP in percent, as bars at first, and no lines.
+* **Default:** the pilot's name, callsign and type, IAS, ALT, G, and fuel and HP in percent, as bars, and no lines.
 * **Debrief:** for going over a fight: the pilot's name, callsign and type, IAS, Mach, AoA, turn rate, turn radius, specific energy, the distance to the nearest bandit and the advantage, with the lift vector and waterline lines.
 * **Custom:** keeps everything as it is.
 
@@ -119,10 +119,10 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 | Turn Rate | TRT | Degrees per second |
 | Turn Radius | TRD | Feet |
 | Energy | KE, PE, SE | Feet. Kinetic, potential and specific energy, any of the three |
-| Fuel | Fuel | Percent, pounds or both. Pounds are percent for a vehicle without **Full Fuel Kilograms**. Left out where the fuel isn't known |
-| HP | HP | Percent. Left out where the health isn't known |
+| Fuel | Fuel | A bar with percent, pounds or both in it, blue, then orange from 25% and red from 10%. Pounds are percent for a vehicle without **Full Fuel Kilograms**. Left out where the fuel isn't known |
+| HP | HP | A bar with the percent in it, green, then orange from 60% and red from 30%. Left out where the health isn't known |
 | Distance to Bandit | | On a line to the nearest living aircraft of another colour, in nautical miles. Two that are each other's nearest share one. Only between aircraft that are over the table |
-| Advantage | ADV | A bar from the middle, to the right in green when offensive and to the left in red when defensive, with how much in percent and OFF, NEU or DEF, as in ADV 5% (NEU), against the other focus slot's aircraft, or else the nearest of another colour. Offensive is behind it, pointing at its tail. Defensive is when it points at you: from behind, head-on, or at your side. Side by side or tail to tail is neutral |
+| Advantage | ADV | A bar from the middle, to the right in green when offensive and to the left in red when defensive, with how much in percent, below 0 when defensive, and Offensive, Neutral or Defensive, as in ADV -40% (Defensive), against the other focus slot's aircraft, or else the nearest of another colour. Offensive is behind it, pointing at its tail. Defensive is when it points at you: from behind, head-on, or at your side. Side by side or tail to tail is neutral |
 | Lift Vector Line | | Solid red, as in Tacview |
 | 3-9 Line | | Solid, in the aircraft's light colour. Tacview has none; it has this look for its course line |
 | Waterline | | Where the nose points: dashed, in the aircraft's light colour, as Tacview's heading line |
@@ -137,7 +137,6 @@ The rest has nothing to do with the declutter level:
 * **Label Opacity** and **Label Text Opacity:** how see-through labels' backgrounds and outlines are, from off to 100%, and their text, from 1 to 100%. The background is 10% at first. **Text in the Outline's Color** gives the text its side's color, and is on at first.
 * **Labels at the Top Right, Like Tacview:** each label starts just right of its aircraft and goes up and right from there, instead of sitting above it in the middle. Off at first.
 * **Label Text on the Left:** each line starts at the label's left edge, as Tacview's do, instead of in the middle, wherever the label is. Off at first.
-* **Health as a Bar** and **Fuel as a Bar:** a colored bar with white text in it, instead of the line in the label. On at first.
 * **Altitude (ALT):** above sea level, in feet. Off at first.
 * **Line Thickness:** the lift vector's, 3-9 line's and waterline's, from 25 to 800%.
 * **Playback Speed Step:** how much the speed buttons change the playback speed, 5, 10, 20, 25, 50 or 100%. 25% at first. The speed goes from -800%, backwards, through 0% to 800%. At 0% the replay stands still, and Play sets it to 100%.
