@@ -137,6 +137,9 @@ The rest has nothing to do with the declutter level:
 * **Label Opacity** and **Label Text Opacity:** how see-through labels' backgrounds and outlines are, from off to 100%, and their text, from 1 to 100%. The background is 10% at first. **Text in the Outline's Color** gives the text its side's color, and is on at first.
 * **Labels at the Top Right, Like Tacview:** each label starts just right of its aircraft and goes up and right from there, instead of sitting above it in the middle. Off at first.
 * **Label Text on the Left:** each line starts at the label's left edge, as Tacview's do, instead of in the middle, wherever the label is. Off at first.
+* **Labels on Ground Units and Ships:** labels everything on the table. Off at first, so only aircraft have one.
+* **Only Names Outside Focus:** with an aircraft in a focus slot, the others' labels show only the pilot and callsign, and the focused ones every line turned on. On at first.
+* **Merge Overlapping Labels:** labels that overlap from where you stand fold into one, the focused aircraft's or else the nearest, which ends with how many more there are, such as +3 more. Putting one of them in a focus slot gives it its own label again. On at first.
 * **Altitude (ALT):** above sea level, in feet. Off at first.
 * **Line Thickness:** the lift vector's, 3-9 line's and waterline's, from 25 to 800%.
 * **Playback Speed Step:** how much the speed buttons change the playback speed, 5, 10, 20, 25, 50 or 100%. 25% at first. The speed goes from -800%, backwards, through 0% to 800%. At 0% the replay stands still, and Play sets it to 100%.
