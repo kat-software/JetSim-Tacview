@@ -39,12 +39,21 @@ namespace KatSoftware.JetSim.Tacview.Editor
         private TV_ModelDatabase _database;
         private HashSet<string> _picked;
         private Vector2 _scroll;
+        private string _tacviewName;
 
         [MenuItem("KatSoftware/JetSim/Tacview/Table Models", priority = 300)]
         private static void Open() => GetWindow<TV_ModelImporter>(utility: false, title: "Table Models");
 
         [MenuItem("KatSoftware/JetSim/Tacview/Move Recorders' Table Models to the Database", priority = 301)]
         private static void MoveFromMenu() => MoveTableModels();
+
+        [MenuItem("KatSoftware/JetSim/Tacview/Make Tacview Installer", priority = 302)]
+        private static void MakeInstallerFromMenu()
+        {
+            TV_ModelDatabase database = LoadDatabase();
+            TV_ModelSettings settings = TV_ModelSettings.Find();
+            MakeInstaller(database, PickedGroups(database), settings ? settings.TacviewName : "", ask: false);
+        }
 
         /// <summary>Moves old table models into the database, then gives the players their models.</summary>
         [RunOnBuild(int.MinValue + 900)] // Before the outlines are baked for the models, and before the players work out their lists.
@@ -98,6 +107,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
         {
             _database = LoadDatabase();
             _picked = PickedGroups(_database);
+            TV_ModelSettings settings = TV_ModelSettings.Find();
+            _tacviewName = settings ? settings.TacviewName : "";
         }
 
         private void OnGUI()
@@ -138,9 +149,49 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 TV_ModelSettings.Save(_picked.OrderBy(g => g, System.StringComparer.Ordinal).ToArray());
                 Import(_database, _picked, force: true);
             }
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Tacview Installer", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox("A zip for players that installs this world's own models, from this package's database and the project's, " +
+                "into the real Tacview, so replays show them there too. Make it again when the database changes, and share the new one.", MessageType.Info);
+            _tacviewName = EditorGUILayout.TextField(new GUIContent("World Name", "Names the files it installs. Keep it the same, so a new install replaces the last."), _tacviewName);
+            if (GUILayout.Button("Make Tacview Installer"))
+                MakeInstaller(_database, _picked, _tacviewName, ask: true);
         }
 
         #endregion // WINDOW
+
+        #region TACVIEW INSTALLER
+
+        /// <summary>Makes the Tacview installer zip where it was made last, or asks where.</summary>
+        /// <param name="ask">Asks where even if it was made before.</param>
+        private static void MakeInstaller(TV_ModelDatabase database, ICollection<string> groups, string world, bool ask)
+        {
+            if (string.IsNullOrEmpty(world)) world = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+            if (TV_TacviewInstaller.FileName(world).Length == 0)
+            {
+                EditorUtility.DisplayDialog(title: "Tacview Installer", message: "The world needs a name with letters or digits in it.", ok: "OK");
+                return;
+            }
+            TV_ModelSettings settings = TV_ModelSettings.Find();
+            string path = settings ? settings.InstallerPath : "";
+            if (ask || string.IsNullOrEmpty(path))
+            {
+                string folder = string.IsNullOrEmpty(path) ? Directory.GetCurrentDirectory() : Path.GetDirectoryName(Path.GetFullPath(path));
+                path = EditorUtility.SaveFilePanel("Tacview Installer", folder, $"{world} Tacview Models.zip", "zip");
+                if (string.IsNullOrEmpty(path)) return;
+                string project = Directory.GetCurrentDirectory().Replace('\\', '/') + "/";
+                if (path.StartsWith(project)) path = path.Substring(project.Length);
+            }
+
+            TV_TacviewInstaller.Result result = TV_TacviewInstaller.Make(database, groups, world, path);
+            TV_ModelSettings.SaveInstaller(groups.OrderBy(g => g, System.StringComparer.Ordinal).ToArray(), world, path);
+            foreach (string warning in result.Warnings) Debug.LogWarning("[Tacview] Tacview installer: " + warning);
+            Debug.Log($"[Tacview] Made the Tacview installer {path}: {result.Models.Count} names, {result.Models.Select(m => m.file).Distinct().Count()} models.");
+            EditorUtility.RevealInFinder(path);
+        }
+
+        #endregion // TACVIEW INSTALLER
 
         #region IMPORT
 
