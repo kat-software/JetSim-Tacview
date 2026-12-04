@@ -73,7 +73,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return new Quaternion(turn.x, turn.y, turn.z, turn.w) * Vector3.forward;
         }
 
-        /// <summary>A label's advantage line: offensive, neutral or defensive, and how much.</summary>
+        /// <summary>
+        /// A label's advantage line, over a bar from its middle: how much, then offensive, neutral or defensive, as in
+        /// "ADV 5% (NEU)".
+        /// </summary>
         private void AddAdvantage(int vehicle)
         {
             float advantage = AdvantageAt(vehicle, AdversaryAt(vehicle, _pair), _pair);
@@ -82,8 +85,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 AddLabelLine("ADV –");
                 return;
             }
-            string percent = " " + (Mathf.Abs(advantage) * 100f).ToString("0") + "%";
-            AddLabelLine(advantage >= _CLEAR_ADVANTAGE ? "ADV OFF" + percent : advantage <= -_CLEAR_ADVANTAGE ? "ADV DEF" + percent : "ADV NEU");
+            string state = advantage >= _CLEAR_ADVANTAGE ? "OFF" : advantage <= -_CLEAR_ADVANTAGE ? "DEF" : "NEU";
+            _barAdvantage = Mathf.Clamp(advantage, -1f, 1f);
+            _barAdvantageLine = _labelLines;
+            AddBarLine("ADV " + (Mathf.Abs(advantage) * 100f).ToString("0") + "% (" + state + ")");
         }
 
         /// <summary>From here on, it's more than neutral.</summary>

@@ -569,6 +569,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 ScaleLabel(_labels[i]);
                 _labelPairs[i] = _UNWRITTEN; // So it's written once it shows.
                 _labelBars[i] = _NO_BARS;
+                _labelAdvantageBars[i] = _NO_ADVANTAGE_BAR;
                 PlaceLabel(i);
                 Park(i);
             }
@@ -618,6 +619,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _labelPairs = new int[_vehicleCount];
             _labelBars = new Vector4[_vehicleCount];
             _labelBarHalves = new float[_vehicleCount];
+            _labelAdvantageBars = new Vector4[_vehicleCount];
             _halfSpans = new float[_vehicleCount];
             _centreOffsets = new Vector3[_vehicleCount];
             _models = models;

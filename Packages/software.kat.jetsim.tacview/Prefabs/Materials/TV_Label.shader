@@ -1,4 +1,4 @@
-// The panel behind a label: see-through white with a border in the aircraft's colour, and bars for its health and fuel. A quad,
+// The panel behind a label: see-through white with a border in the aircraft's colour, and bars for its health, fuel and advantage. A quad,
 // 1 unit across, scaled to size. Its edges fade over a pixel; see TV_Pixels.cginc. TV_Player's labels are placed and turned
 // towards the viewer here; see TV_Placement.cginc.
 Shader "KatSoftware/JetSim/Tacview/Label"
@@ -12,6 +12,7 @@ Shader "KatSoftware/JetSim/Tacview/Label"
         [HideInInspector] _BarOpacity ("Bars' opacity", Float) = 1
         [HideInInspector] _Bars ("Health, its middle, fuel, its middle. Negative for none", Vector) = (-1, 0, -1, 0)
         [HideInInspector] _BarHalf ("Half a bar's height, of the panel's", Float) = 0
+        [HideInInspector] _AdvantageBar ("Advantage from -1 to 1, its middle. A negative middle for none", Vector) = (0, -1, 0, 0)
         [HideInInspector] _TVVehicle ("The vehicle TV_Player places it over, or -1", Float) = -1
         [HideInInspector] _TVRise ("How far over it, in map units", Float) = 0
         [HideInInspector] _TVOther ("Halfway to this vehicle, or -1", Float) = -1
@@ -39,6 +40,7 @@ Shader "KatSoftware/JetSim/Tacview/Label"
             UNITY_DEFINE_INSTANCED_PROP(fixed4, _Color)
             UNITY_DEFINE_INSTANCED_PROP(float4, _Bars)
             UNITY_DEFINE_INSTANCED_PROP(float, _BarHalf)
+            UNITY_DEFINE_INSTANCED_PROP(float4, _AdvantageBar)
             UNITY_DEFINE_INSTANCED_PROP(float, _TVVehicle)
             UNITY_DEFINE_INSTANCED_PROP(float, _TVRise)
             UNITY_DEFINE_INSTANCED_PROP(float, _TVOther)
@@ -102,6 +104,19 @@ Shader "KatSoftware/JetSim/Tacview/Label"
             c.a = alpha;
         }
 
+        // A bar over what's there so far, filled from one place across it to another, from -1 on its left to 1 on its right.
+        void FilledBar(inout fixed4 c, v2f i, float pixel, float from, float to, float middle, float halfHeight, fixed3 color, fixed3 empty)
+        {
+            float2 halfBar = float2(i.halfSize.x - _Corner, halfHeight * 2 * i.halfSize.y);
+            float2 place = float2(i.place.x, i.place.y - (middle * 2 - 1) * i.halfSize.y);
+            float there = saturate(Inside(place, halfBar, halfBar.y * 0.35) / pixel + 0.5) * _BarOpacity;
+            float filled = saturate((place.x - from * halfBar.x) / pixel + 0.5) * saturate((to * halfBar.x - place.x) / pixel + 0.5);
+            fixed3 bar = lerp(empty, color, filled);
+            float alpha = there + c.a * (1 - there);
+            c.rgb = alpha > 1e-4 ? (bar * there + c.rgb * c.a * (1 - there)) / alpha : bar;
+            c.a = alpha;
+        }
+
         fixed4 frag(v2f i) : SV_Target
         {
             UNITY_SETUP_INSTANCE_ID(i);
@@ -121,14 +136,20 @@ Shader "KatSoftware/JetSim/Tacview/Label"
             float barHalf = UNITY_ACCESS_INSTANCED_PROP(Props, _BarHalf);
             fixed3 health = bars.x > 0.6 ? fixed3(0.1, 0.5, 0.17) : bars.x > 0.3 ? fixed3(0.72, 0.45, 0) : fixed3(0.75, 0.1, 0.08);
             fixed3 fuel = bars.z > 0.25 ? fixed3(0.1, 0.36, 0.72) : bars.z > 0.1 ? fixed3(0.72, 0.45, 0) : fixed3(0.75, 0.1, 0.08);
+            float4 advantage = UNITY_ACCESS_INSTANCED_PROP(Props, _AdvantageBar);
+            // Green offensive, red defensive and grey neutral, as TV_Player._CLEAR_ADVANTAGE splits them.
+            fixed3 side = advantage.x >= 0.25 ? fixed3(0.1, 0.5, 0.17) : advantage.x <= -0.25 ? fixed3(0.75, 0.1, 0.08) : fixed3(0.42, 0.44, 0.48);
             fixed3 empty = fixed3(0.13, 0.14, 0.16);
             #ifndef UNITY_COLORSPACE_GAMMA
             empty = GammaToLinearSpace(empty);
             health = GammaToLinearSpace(health);
             fuel = GammaToLinearSpace(fuel);
+            side = GammaToLinearSpace(side);
             #endif
             Bar(c, i, flat_, bars.x, bars.y, barHalf, health, empty);
             Bar(c, i, flat_, bars.z, bars.w, barHalf, fuel, empty);
+            // From the middle, right when it's offensive and left when it's defensive.
+            if (advantage.y >= 0) FilledBar(c, i, flat_, min(advantage.x, 0), max(advantage.x, 0), advantage.y, barHalf, side, empty);
             c.a *= i.share;
             clip(c.a - 0.004);
             return c;

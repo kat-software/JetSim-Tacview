@@ -60,6 +60,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private readonly Vector4 _NO_BARS = new Vector4(-1f, 0f, -1f, 0f);
         private Vector4[] _labelBars = new Vector4[0]; // Each one's health and fuel, and where those bars are.
         private float[] _labelBarHalves = new float[0];
+        private readonly Vector4 _NO_ADVANTAGE_BAR = new Vector4(0f, -1f, 0f, 0f);
+        private Vector4[] _labelAdvantageBars = new Vector4[0]; // Each one's advantage from -1 to 1, and where its bar is.
         private Material _labelMaterial; // Every panel's.
         private Color _labelFill;
         private Color _labelTextColor = Color.black;
@@ -83,6 +85,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float _barFuel;
         private int _barHealthLine;
         private int _barFuelLine;
+        private float _barAdvantage;
+        private int _barAdvantageLine; // Or -1.
 
         /// <remarks>Called by TV_Preferences.</remarks>
         internal void _SetShown(int settings)
@@ -161,6 +165,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _labelWidest = _LEAST_WIDTH;
             _barHealth = -1f;
             _barFuel = -1f;
+            _barAdvantageLine = -1;
             if ((_shown & TV_Preferences._PILOT) != 0)
             {
                 string pilot = _currentPilots[vehicle];
@@ -295,6 +300,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _propertyBlock.SetColor("_Color", outline);
             _propertyBlock.SetVector("_Bars", _labelBars[vehicle]);
             _propertyBlock.SetFloat("_BarHalf", _labelBarHalves[vehicle]);
+            _propertyBlock.SetVector("_AdvantageBar", _labelAdvantageBars[vehicle]);
             _propertyBlock.SetFloat(_vehicleId, vehicle);
             _propertyBlock.SetFloat(_riseId, _labelRises[vehicle]);
             panelRenderer.SetPropertyBlock(_propertyBlock);
@@ -306,21 +312,25 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             Vector4 bars;
             float half;
-            ComposeBars(out bars, out half);
-            if (bars == _labelBars[vehicle] && half == _labelBarHalves[vehicle]) return;
+            Vector4 advantage;
+            ComposeBars(out bars, out half, out advantage);
+            if (bars == _labelBars[vehicle] && half == _labelBarHalves[vehicle] && advantage == _labelAdvantageBars[vehicle]) return;
             _labelBars[vehicle] = bars;
             _labelBarHalves[vehicle] = half;
+            _labelAdvantageBars[vehicle] = advantage;
             ApplyLabel(vehicle);
         }
 
-        private void ComposeBars(out Vector4 bars, out float half)
+        private void ComposeBars(out Vector4 bars, out float half, out Vector4 advantage)
         {
             bars = _NO_BARS;
             half = 0f;
-            if (_barHealth < 0f && _barFuel < 0f) return;
+            advantage = _NO_ADVANTAGE_BAR;
+            if (_barHealth < 0f && _barFuel < 0f && _barAdvantageLine < 0) return;
             float height = _labelLines * _LINE_HEIGHT + _PANEL_PADDING;
             half = _BAR_SHARE * _LINE_HEIGHT / height;
             bars = new Vector4(_barHealth, BarMiddle(_barHealthLine, height), _barFuel, BarMiddle(_barFuelLine, height));
+            if (_barAdvantageLine >= 0) advantage = new Vector4(_barAdvantage, BarMiddle(_barAdvantageLine, height), 0f, 0f);
         }
 
         /// <summary>The middle of a line, from the bottom, of the panel's height.</summary>
@@ -525,12 +535,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (panelRenderer.sharedMaterial != _labelMaterial) panelRenderer.sharedMaterial = _labelMaterial;
             Vector4 bars;
             float half;
-            ComposeBars(out bars, out half);
+            Vector4 advantage;
+            ComposeBars(out bars, out half, out advantage);
             outline.a = OutlineOpacity();
             _propertyBlock.Clear();
             _propertyBlock.SetColor("_Color", outline);
             _propertyBlock.SetVector("_Bars", bars);
             _propertyBlock.SetFloat("_BarHalf", half);
+            _propertyBlock.SetVector("_AdvantageBar", advantage);
             panelRenderer.SetPropertyBlock(_propertyBlock);
             _propertyBlock.Clear();
         }
