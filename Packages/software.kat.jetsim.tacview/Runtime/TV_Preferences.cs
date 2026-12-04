@@ -68,7 +68,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         // How things look: two bits, then 4 bits for each step.
         private const int _OUTLINED = 1;
-        private const int _ENLARGED = 2;
+        // 2 was Enlarge When Zoomed Out, before objects always kept a least size.
         private const int _FIT_SLOTS = 4; // Zooms to fit both focus slots.
         private const int _LABELS_RIGHT = 8; // Labels to the top right of their aircraft, like Tacview's.
         private const int _STEP_MASK = 15;
@@ -97,7 +97,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _USUAL_SPEED = 4;
         private const int _OWN_VIEW = 1 << 19; // Turned the table's view off.
         // What everyone at the table sees the same, of the display and the looks. The rest is each player's own.
-        private const int _DISPLAY_VIEW = _OUTLINED | _ENLARGED | _FIT_SLOTS | _LABELS_RIGHT | _STEP_MASK << _TEXT_SHIFT | _STEP_MASK << _SCALE_SHIFT | _STEP_MASK << _THICKNESS_SHIFT | _STEP_MASK << _OPACITY_SHIFT;
+        private const int _DISPLAY_VIEW = _OUTLINED | _FIT_SLOTS | _LABELS_RIGHT | _STEP_MASK << _TEXT_SHIFT | _STEP_MASK << _SCALE_SHIFT | _STEP_MASK << _THICKNESS_SHIFT | _STEP_MASK << _OPACITY_SHIFT;
         private const int _LOOKS_VIEW = _STEP_MASK << _LABEL_OPACITY_SHIFT | _STEP_MASK << _TEXT_OPACITY_SHIFT | _STEP_MASK << _LINE_SHIFT | _STEP_MASK << _RADIUS_SHIFT
             | _TEXT_MATCHES | _HEALTH_BAR | _FUEL_BAR | _TEXT_LEFT;
         private readonly float[] _labelOpacities = { 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.65f, 0.7f, 0.8f, 0.9f, 1f };
@@ -134,7 +134,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private float defaultTrailOpacity = 20f;
         [Tooltip("In percent: 50, 75, 100, 150, 200, 300, 400, 500, 750 or 1000.")]
         [SerializeField] private float defaultScale = 100f;
-        [SerializeField] private bool defaultEnlarge;
         [SerializeField] private bool defaultOutline = true;
         [Tooltip("In pixels: 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8.")]
         [SerializeField] private float defaultOutlineThickness = 2f;
@@ -191,7 +190,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject[] levelChecks = new GameObject[0];
         [SerializeField] private TextMeshProUGUI textSizeText;
         [SerializeField] private TextMeshProUGUI scaleText;
-        [SerializeField] private GameObject enlargeCheck;
         [SerializeField] private GameObject outlineCheck;
         [SerializeField] private TextMeshProUGUI thicknessText;
         [SerializeField] private TextMeshProUGUI opacityText;
@@ -473,7 +471,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _defaultLevel = (int)defaultLevel;
             _defaultSettings = Profile(_defaultLevel);
-            _defaultDisplay = (defaultOutline ? _OUTLINED : 0) | (defaultEnlarge ? _ENLARGED : 0)
+            _defaultDisplay = (defaultOutline ? _OUTLINED : 0)
                 | (defaultFitSlots ? _FIT_SLOTS : 0) | (defaultLabelsRight ? _LABELS_RIGHT : 0)
                 | Nearest(_textSizes, 0, defaultTextSize / 100f) << _TEXT_SHIFT
                 | Nearest(_scales, 0, defaultScale / 100f) << _SCALE_SHIFT
@@ -698,9 +696,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float scale = _scales[StepOf(_SCALE_SHIFT, _scales)];
             float thickness = _thicknesses[StepOf(_THICKNESS_SHIFT, _thicknesses)];
             bool outlined = (shown & _OUTLINED) != 0;
-            bool enlarged = (shown & _ENLARGED) != 0;
             float opacity = _opacities[StepOf(_OPACITY_SHIFT, _opacities)];
-            player._SetDisplay(outlined, thickness, scale, enlarged, textSize, opacity);
+            player._SetDisplay(outlined, thickness, scale, textSize, opacity);
             bool fit = (shown & _FIT_SLOTS) != 0;
             bool right = (shown & _LABELS_RIGHT) != 0;
             player._SetFitSlots(fit);
@@ -712,7 +709,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (feedback) feedback._SetStrengths(sounds, haptics);
 
             if (outlineCheck) outlineCheck.SetActive(outlined);
-            if (enlargeCheck) enlargeCheck.SetActive(enlarged);
             if (textSizeText) textSizeText.text = (textSize * 100f).ToString("0") + "%";
             if (scaleText) scaleText.text = (scale * 100f).ToString("0") + "%";
             if (thicknessText) thicknessText.text = thickness.ToString("0.#");
@@ -929,7 +925,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _ToggleWaterline() => Toggle(_WATERLINE);
 
         public void _ToggleOutline() => ToggleDisplay(_OUTLINED);
-        public void _ToggleEnlarge() => ToggleDisplay(_ENLARGED);
         public void _TextSmaller() => Step(_TEXT_SHIFT, _textSizes, 0, -1);
         public void _TextBigger() => Step(_TEXT_SHIFT, _textSizes, 0, 1);
         public void _ObjectsSmaller() => Step(_SCALE_SHIFT, _scales, 0, -1);

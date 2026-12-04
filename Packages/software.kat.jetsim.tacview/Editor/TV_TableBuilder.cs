@@ -648,7 +648,6 @@ namespace KatSoftware.JetSim.Tacview.Editor
             BuildViewRadius(list, preferences);
             HeadingRow(list, "Aircraft and Weapons");
             TextMeshProUGUI scale = StepRow(list, "Scale", udon, "_ObjectsSmaller", "_ObjectsBigger");
-            CheckRow(list, "Enlarge", "Enlarge When Zoomed Out", 0f, udon, "_ToggleEnlarge", displayChecks);
             CheckRow(list, "Outline", "White Outline", 0f, udon, "_ToggleOutline", displayChecks);
             TextMeshProUGUI thickness = StepRow(list, "Outline Thickness", udon, "_OutlineThinner", "_OutlineThicker");
 
@@ -670,7 +669,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             SetNames(preferences);
             foreach (GameObject option in iconRows) option.SetActive(false);
             Set(preferences, ("window", window), ("levelText", level), ("speedText", speed), ("energyText", energy), ("fuelText", fuel), ("textSizeText", textSize),
-                ("scaleText", scale), ("enlargeCheck", displayChecks[0]), ("outlineCheck", displayChecks[1]), ("thicknessText", thickness), ("opacityText", opacity));
+                ("scaleText", scale), ("outlineCheck", displayChecks[0]), ("thicknessText", thickness), ("opacityText", opacity));
             SetArray(preferences, "levelOptions", levels);
             SetArray(preferences, "speedOptions", speeds);
             SetArray(preferences, "energyOptions", energies);

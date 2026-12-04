@@ -8,12 +8,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     {
         #region SIZES
 
-        private const float _LEAST_SCALE = 1f / 600f; // Of real size, that enlarged objects keep. A 15 m jet is 25 mm on the table.
+        private const float _LEAST_SCALE = 1f / 600f; // Of real size, that objects keep however far out. A 15 m jet is 25 mm on the table.
         private const float _LABEL_RISE = 0.35f; // Of half the span, that a label is above its aircraft at least.
         private const float _OUTLINE_MOST = 0.12f; // Of half the length, at the usual thickness. See TV_Outline.cginc.
         private const float _USUAL_OUTLINE = 1.5f; // Pixels.
 
-        private bool _enlarges;
         private float _labelScale = 1f;
         private float _preferredScale = 1f;
         private float _outlinePixels = _USUAL_OUTLINE;
@@ -22,7 +21,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float _objectScale = 1f; // Times real size.
 
         /// <remarks>Called by TV_Preferences.</remarks>
-        internal void _SetDisplay(bool outlined, float outlinePixels, float objectScale, bool enlarges, float labelScale, float trailOpacity)
+        internal void _SetDisplay(bool outlined, float outlinePixels, float objectScale, float labelScale, float trailOpacity)
         {
             if (trailOpacity != _trailOpacity)
             {
@@ -49,13 +48,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             bool labels = labelScale != _labelScale || objectScale != _preferredScale;
             _labelScale = labelScale;
-            if (objectScale == _preferredScale && enlarges == _enlarges)
+            if (objectScale == _preferredScale)
             {
                 if (labels) ScaleAllLabels();
                 return;
             }
             _preferredScale = objectScale;
-            _enlarges = enlarges;
             if (labels) ScaleAllLabels();
             ApplyView(); // As a zoom does, since everything that has a size is placed again.
         }
@@ -68,13 +66,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>
-        /// Enlarged objects keep a least size on the table, so zooming out doesn't shrink them any further. Zoomed in past
-        /// that, they're their real size again. The viewer's own scale is on top of either.
+        /// Objects keep a least size on the table, so zooming out doesn't shrink them any further. Zoomed in past that,
+        /// they're their real size again. The viewer's own scale is on top of either.
         /// </summary>
         private void UpdateObjectScale()
         {
-            float scale = modelScale;
-            if (_enlarges) scale = Mathf.Max(scale, _LEAST_SCALE / _inverseScale);
+            float scale = Mathf.Max(modelScale, _LEAST_SCALE / _inverseScale);
             _objectScale = scale * _preferredScale;
         }
 
