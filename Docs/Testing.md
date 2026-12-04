@@ -64,6 +64,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - Look at the replay so terrain is in front of it, in VR too. Aircraft, labels, trails, lines, missiles, tracers and explosions show through the terrain, dimmer, but not through walls or players. Labels' text looks as it did.
 - The lock can't be clicked in a preview only you see.
 - **View Radius** changes how far the replay reaches and how close you have to be. Terrain, aircraft, labels, trails, missiles, tracers and flares fade out at its edge, against the ground and against the sky.
+- With the main light's shadows on, zoomed in so the terrain reaches past the View Radius, shadows past it fall on what's really there, such as the floor, and none come from the hidden terrain. Inside it, the terrain still shades itself.
 - Label opacity off leaves only text, also in the outline's color. The health and fuel bars are behind their lines at every text size, and their colors change as they go down.
 - Trails of a jet that rolls hard are smooth, and labels' outlines don't flicker from a few metres away.
 - Loading a recording and selecting one to see its pilots each show a progress bar, and a URL that downloads a spinner.
