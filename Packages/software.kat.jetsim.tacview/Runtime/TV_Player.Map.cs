@@ -32,6 +32,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _tableScale = table.Scale;
             _mapHalfSize = table.MapHalfSize;
             _mapContent = table.MapContent;
+            _viewMetres = table.ViewRadius;
             if (_cutMaterials == null)
             {
                 _worldToTableId = VRCShader.PropertyToID("_WorldToTable");

@@ -99,6 +99,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void SetZoom(float zoom) => SetZoom_Internal(zoom);
 
+        /// <summary>How far from its middle the table shows things, in metres, as its table's inspector sets it.</summary>
+        [PublicAPI]
+        public float ViewRadius => table.ViewRadius;
+
         /// <summary>Whether the zoomed in view follows the aircraft up and down too, rather than only sideways.</summary>
         [PublicAPI]
         public bool FollowsHeight => followHeight;

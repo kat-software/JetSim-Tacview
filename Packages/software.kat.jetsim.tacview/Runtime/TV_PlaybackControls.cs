@@ -263,6 +263,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _localPlayer = Networking.LocalPlayer;
             _defaultFollow = player.FollowsHeight;
+            if (zone) zone._SetRadius(player.ViewRadius);
             if (Networking.IsOwner(gameObject))
             {
                 _syncedLocked = startLocked;
@@ -1021,6 +1022,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Whether the local player is close enough for the table to run.</summary>
         /// <remarks>Called by TV_SharedRecording and TV_SavedRecordings.</remarks>
         internal bool _IsNear() => _near || !zone;
+
+        /// <remarks>Called by TV_Tablet.</remarks>
+        internal float _GetViewRadius() => player.ViewRadius;
 
         /// <summary>
         /// The local player came to the table or left it. Away, only synced state and received bytes are kept; a share is

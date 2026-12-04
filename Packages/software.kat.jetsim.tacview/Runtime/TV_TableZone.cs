@@ -89,7 +89,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool IsSphere() => zone.GetComponent<SphereCollider>();
 
         /// <summary>Makes a sphere this big, in metres. Any other shape stays as the world has it.</summary>
-        /// <remarks>Called by TV_Preferences.</remarks>
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
         internal void _SetRadius(float radius)
         {
             if (!IsSphere()) return;

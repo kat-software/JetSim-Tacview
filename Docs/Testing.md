@@ -63,7 +63,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - The turtle and the rabbit change the speed by the Playback Speed Step, down through 0% to -800%. Backwards, aircraft, tracers, flares, missiles, explosions and kills undo themselves, for everyone, and it stops at the start. Play at 0% goes on at 100%.
 - Look at the replay so terrain is in front of it, in VR too. Aircraft, labels, trails, lines, missiles, tracers and explosions show through the terrain, dimmer, but not through walls or players. Labels' text looks as it did.
 - The lock can't be clicked in a preview only you see.
-- **View Radius** changes how far the replay reaches and how close you have to be. Terrain, aircraft, labels, trails, missiles, tracers and flares fade out at its edge, against the ground and against the sky.
+- The preferences have no View Radius. **View Radius** on the `TV_Table` (10 m in the prefab) changes how far the replay reaches, how close you have to be and where the tablet's home is. Terrain, aircraft, labels, trails, missiles, tracers and flares fade out at its edge, against the ground and against the sky.
 - With the main light's shadows on, zoomed in so the terrain reaches past the View Radius, shadows past it fall on what's really there, such as the floor, and none come from the hidden terrain. Inside it, the terrain still shades itself.
 - Label opacity off leaves only text, also in the outline's color. The health and fuel bars are behind their lines at every text size, and their colors change as they go down.
 - Trails of a jet that rolls hard are smooth, and labels' outlines don't flicker from a few metres away.

@@ -41,6 +41,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
         private const int _EFFECT_QUEUE = 2998; // As the labels' panels: over the trails and lines, and before any UI, which covers what's behind it.
         private const int _TEXT_QUEUE = 2999;
         private const int _ZONE_LAYER = 2; // Ignore Raycast, so it isn't in the way of hands and lasers.
+        private const float _VIEW_RADIUS = 10f; // Metres, the table's. The zone and the tablet's home are built for it, and follow it at runtime.
 
         private static readonly List<Selectable> _locked = new List<Selectable>();
 
@@ -78,7 +79,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             GameObject map = Make("Map", tableObject.transform);
             GameObject mapContent = Make("Map Content", map.transform);
             mapContent.transform.localScale = Vector3.one / 12500f;
-            Set(table, ("mapRoot", map.transform), ("mapContent", mapContent.transform), ("scale", 12500f), ("mapHalfSize", new Vector2(10000f, 10000f)));
+            Set(table, ("mapRoot", map.transform), ("mapContent", mapContent.transform), ("scale", 12500f), ("mapHalfSize", new Vector2(10000f, 10000f)), ("viewRadius", _VIEW_RADIUS));
 
             // The player, with the things it copies for each vehicle, missile, explosion and tracer system.
             GameObject playerObject = Make("Player", root.transform);
@@ -144,13 +145,12 @@ namespace KatSoftware.JetSim.Tacview.Editor
             zoneObject.transform.localPosition = new Vector3(0f, 0.9f, 0f); // The table's middle.
             var zoneCollider = zoneObject.AddComponent<SphereCollider>();
             zoneCollider.isTrigger = true;
-            zoneCollider.radius = 2f; // The preferences change it.
+            zoneCollider.radius = _VIEW_RADIUS * 1.5f; // As TV_TableZone makes it from the table's view radius.
             var zone = Add<TV_TableZone>(zoneObject);
             Set(zone, ("zone", zoneCollider), ("controls", controls));
             BuildTablet(root.transform, canvas.transform, zoneObject.transform, controls, preferences);
             BuildKeybinds(root.transform, canvas, controls, player, preferences, saved, loader);
             canvas.SetActive(false);
-            Set(preferences, ("zone", zone));
             Set(share, ("controls", controls));
             Set(saved, ("controls", controls), ("detailsReader", detailsReader));
             Set(loader, ("controls", controls));
@@ -355,7 +355,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             const float edge = 0.024f;
             const float depth = 0.03f;
             GameObject home = Make("Tablet Home", root);
-            home.transform.localPosition = new Vector3(0f, 1.1f, -1.85f);
+            home.transform.localPosition = new Vector3(0f, 1.1f, 0.15f - _VIEW_RADIUS); // Where TV_Tablet puts it, just inside the view.
             home.transform.localRotation = Quaternion.Euler(30f, 0f, 0f);
 
             GameObject go = Make("Tablet", root, typeof(Rigidbody));
@@ -645,7 +645,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
 
             // Not labels', and nothing to do with the declutter level.
             var displayChecks = new List<GameObject>();
-            BuildViewRadius(list, preferences);
+            BuildTableRows(list, preferences);
             HeadingRow(list, "Aircraft and Weapons");
             TextMeshProUGUI scale = StepRow(list, "Scale", udon, "_ObjectsSmaller", "_ObjectsBigger");
             CheckRow(list, "Outline", "White Outline", 0f, udon, "_ToggleOutline", displayChecks);
@@ -731,10 +731,9 @@ namespace KatSoftware.JetSim.Tacview.Editor
         public static void BuildLineThickness(RectTransform list, TV_Preferences preferences) =>
             Set(preferences, ("lineText", StepRow(list, "Line Thickness", Udon(preferences), "_LinesThinner", "_LinesThicker")));
 
-        public static void BuildViewRadius(RectTransform list, TV_Preferences preferences)
+        public static void BuildTableRows(RectTransform list, TV_Preferences preferences)
         {
             HeadingRow(list, "Table");
-            Set(preferences, ("radiusText", StepRow(list, "View Radius", Udon(preferences), "_RadiusSmaller", "_RadiusBigger")));
             BuildTabletSize(list, preferences);
             BuildSpeedStep(list, preferences);
             BuildFitSlots(list, preferences);

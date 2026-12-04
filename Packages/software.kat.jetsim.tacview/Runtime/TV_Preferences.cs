@@ -85,7 +85,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _LABEL_OPACITY_SHIFT = 0;
         private const int _TEXT_OPACITY_SHIFT = 4;
         private const int _LINE_SHIFT = 8;
-        private const int _RADIUS_SHIFT = 12;
+        // Bits 12 to 15 were the view radius, which is the table's now. Old saves can still have them set.
         private const int _TEXT_MATCHES = 1 << 16;
         private const int _HEALTH_BAR = 1 << 17;
         private const int _FUEL_BAR = 1 << 18;
@@ -98,7 +98,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _OWN_VIEW = 1 << 19; // Turned the table's view off.
         // What everyone at the table sees the same, of the display and the looks. The rest is each player's own.
         private const int _DISPLAY_VIEW = _OUTLINED | _FIT_SLOTS | _LABELS_RIGHT | _STEP_MASK << _TEXT_SHIFT | _STEP_MASK << _SCALE_SHIFT | _STEP_MASK << _THICKNESS_SHIFT | _STEP_MASK << _OPACITY_SHIFT;
-        private const int _LOOKS_VIEW = _STEP_MASK << _LABEL_OPACITY_SHIFT | _STEP_MASK << _TEXT_OPACITY_SHIFT | _STEP_MASK << _LINE_SHIFT | _STEP_MASK << _RADIUS_SHIFT
+        private const int _LOOKS_VIEW = _STEP_MASK << _LABEL_OPACITY_SHIFT | _STEP_MASK << _TEXT_OPACITY_SHIFT | _STEP_MASK << _LINE_SHIFT
             | _TEXT_MATCHES | _HEALTH_BAR | _FUEL_BAR | _TEXT_LEFT;
         // Of those, what live shares too, as it decides where things are on the table: fitting the slots, which zooms.
         private const int _LIVE_DISPLAY_VIEW = _FIT_SLOTS;
@@ -107,7 +107,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private readonly float[] _lineThicknesses = { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f, 6f, 8f };
         private readonly float[] _sizes = { 1f, 0.5f, 0.6f, 0.8f, 1f, 1.25f, 1.5f, 1.75f, 2f }; // The first is what's saved from before there was one.
         private readonly float[] _speedSteps = { 0.25f, 0.05f, 0.1f, 0.2f, 0.25f, 0.5f, 1f }; // Likewise.
-        private readonly float[] _radii = { 1.5f, 2f, 2.5f, 3f, 3.5f, 4f, 5f, 6f, 8f, 10f }; // At least enough to stand at the table's UI.
 
         private readonly float[] _textSizes = { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f };
         private readonly float[] _scales = { 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f, 5f, 7.5f, 10f };
@@ -119,8 +118,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region PRIVATE FIELDS
 
         [SerializeField] private TV_Player player;
-        [Tooltip("Where the table works from. As big as what it shows, if it's a sphere.")]
-        [SerializeField] private TV_TableZone zone;
         [Tooltip("The UI these are on, if it's a tablet.")]
         [SerializeField] private TV_Tablet tablet;
         [SerializeField] private TV_PlaybackControls controls;
@@ -155,8 +152,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private bool defaultFitSlots;
         [Tooltip("The lift vector's, 3-9 line's and waterline's, in percent: 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 600 or 800.")]
         [SerializeField] private float defaultLineThickness = 100f;
-        [Tooltip("How far from its middle the table shows things, and works from, in metres: 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8 or 10.")]
-        [SerializeField] private float defaultViewRadius = 2f;
         [Tooltip("In percent: 50, 60, 80, 100, 125, 150, 175 or 200.")]
         [SerializeField] private float defaultTabletSize = 100f;
         [Tooltip("How much the speed buttons change the playback speed, in percent: 5, 10, 20, 25, 50 or 100.")]
@@ -198,7 +193,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TextMeshProUGUI labelOpacityText;
         [SerializeField] private TextMeshProUGUI textOpacityText;
         [SerializeField] private TextMeshProUGUI lineText;
-        [SerializeField] private TextMeshProUGUI radiusText;
         [SerializeField] private TextMeshProUGUI sizeText;
         [SerializeField] private TextMeshProUGUI speedStepText;
         [SerializeField] private GameObject textMatchesCheck;
@@ -484,7 +478,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _defaultLooks = Nearest(_labelOpacities, 0, defaultLabelOpacity / 100f) << _LABEL_OPACITY_SHIFT
                 | Nearest(_textOpacities, 0, defaultLabelTextOpacity / 100f) << _TEXT_OPACITY_SHIFT
                 | Nearest(_lineThicknesses, 0, defaultLineThickness / 100f) << _LINE_SHIFT
-                | Nearest(_radii, 0, defaultViewRadius) << _RADIUS_SHIFT
                 | Nearest(_sizes, 1, defaultTabletSize / 100f) << _SIZE_SHIFT
                 | Nearest(_speedSteps, 1, defaultSpeedStep / 100f) << _SPEED_SHIFT
                 | (defaultTextMatchesOutline ? _TEXT_MATCHES : 0) | (defaultHealthBar ? _HEALTH_BAR : 0) | (defaultFuelBar ? _FUEL_BAR : 0)
@@ -762,7 +755,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float labelOpacity = _labelOpacities[LookStep(_LABEL_OPACITY_SHIFT, _labelOpacities)];
             float textOpacity = _textOpacities[LookStep(_TEXT_OPACITY_SHIFT, _textOpacities)];
             float line = _lineThicknesses[LookStep(_LINE_SHIFT, _lineThicknesses)];
-            float radius = _radii[LookStep(_RADIUS_SHIFT, _radii)];
             bool textMatches = (looks & _TEXT_MATCHES) != 0;
             bool healthBar = (looks & _HEALTH_BAR) != 0;
             bool fuelBar = (looks & _FUEL_BAR) != 0;
@@ -772,14 +764,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             player._SetLabelLook(labelOpacity, textOpacity, textMatches, healthBar, fuelBar);
             player._SetLineThickness(line);
-            player._SetViewRadius(radius);
-            if (zone) zone._SetRadius(radius);
             float size = _sizes[LookStep(_SIZE_SHIFT, _sizes)];
-            if (tablet)
-            {
-                tablet._SetRadius(radius);
-                tablet._SetSize(size);
-            }
+            if (tablet) tablet._SetSize(size);
 
             if (labelOpacityText) labelOpacityText.text = labelOpacity > 0f ? (labelOpacity * 100f).ToString("0") + "%" : "Off";
             if (textOpacityText) textOpacityText.text = (textOpacity * 100f).ToString("0") + "%";
@@ -788,7 +774,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (controls) controls._SetSpeedStep(speedStep);
             if (speedStepText) speedStepText.text = (speedStep * 100f).ToString("0") + "%";
             if (sizeText) sizeText.text = (size * 100f).ToString("0") + "%";
-            if (radiusText) radiusText.text = radius.ToString("0.#") + " m";
             if (textMatchesCheck) textMatchesCheck.SetActive(textMatches);
             if (healthBarCheck) healthBarCheck.SetActive(healthBar);
             if (fuelBarCheck) fuelBarCheck.SetActive(fuelBar);
@@ -964,8 +949,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _TextStronger() => StepLook(_TEXT_OPACITY_SHIFT, _textOpacities, 0, 1);
         public void _LinesThinner() => StepLook(_LINE_SHIFT, _lineThicknesses, 0, -1);
         public void _LinesThicker() => StepLook(_LINE_SHIFT, _lineThicknesses, 0, 1);
-        public void _RadiusSmaller() => StepLook(_RADIUS_SHIFT, _radii, 0, -1);
-        public void _RadiusBigger() => StepLook(_RADIUS_SHIFT, _radii, 0, 1);
         public void _SpeedStepSmaller() => StepLook(_SPEED_SHIFT, _speedSteps, 1, -1);
         public void _SpeedStepBigger() => StepLook(_SPEED_SHIFT, _speedSteps, 1, 1);
         public void _TabletSmaller() => StepLook(_SIZE_SHIFT, _sizes, 1, -1);

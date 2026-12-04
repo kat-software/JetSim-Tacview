@@ -28,6 +28,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private Vector2 mapHalfSize = new Vector2(10000f, 10000f);
         [Tooltip("What's on the map, such as terrain, in world metres: as if its origin was the world's. It's scaled and moved with the zoom. Materials with the Map shader are cut off at the table's edges. Optional.")]
         [SerializeField] private Transform mapContent;
+        [Tooltip("How far from its middle the table shows things, in metres: everything fades out at its edge. Players can't change it, so design the room around it. The table's zone reaches one and a half times as far.")]
+        [SerializeField] private float viewRadius = 10f;
 
         [Header("Terrain")]
         [Tooltip("Makes the terrain for the map content from the world, on build if there's none yet. Make it again with the button below after changing the world.")]
@@ -39,6 +41,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("Pixels along each side of the picture on it.")]
         [SerializeField] private int terrainTextureSize = 2048;
 
+        private const float _MIN_VIEW_RADIUS = 1f; // At least enough to stand at the table's UI.
+
         #endregion // PRIVATE FIELDS
 
         #region FIELD VALIDATION
@@ -47,6 +51,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             scale = Mathf.Max(scale, 0.001f);
             mapHalfSize = Vector2.Max(mapHalfSize, Vector2.zero);
+            viewRadius = Mathf.Max(viewRadius, _MIN_VIEW_RADIUS);
             terrainResolution = Mathf.Clamp(terrainResolution, 2, 255);
             terrainTextureSize = Mathf.Clamp(terrainTextureSize, 64, 8192);
         }
@@ -63,6 +68,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public Vector2 MapHalfSize => mapHalfSize;
 
         public Transform MapContent => mapContent;
+        public float ViewRadius => viewRadius;
 
         #endregion // TABLE
 

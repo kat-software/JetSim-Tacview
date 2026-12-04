@@ -64,6 +64,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void Start()
         {
             PrepareHome();
+            SetRadius(controls._GetViewRadius());
             GoHome();
             CheckSoon();
         }
@@ -177,10 +178,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         internal bool _IsWithPlayer() => _near;
 
         /// <summary>Moves home to the edge of what the table shows.</summary>
-        /// <remarks>Called by TV_Preferences.</remarks>
-        internal void _SetRadius(float radius)
+        private void SetRadius(float radius)
         {
-            PrepareHome();
             if (!tableMiddle) return;
             float scale = Mathf.Max(tableMiddle.lossyScale.x, 1e-4f);
             home.position = tableMiddle.TransformPoint(_homeDirection * ((radius - _INSIDE) / scale) + new Vector3(0f, _homeHeight, 0f));

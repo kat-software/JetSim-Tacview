@@ -34,7 +34,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Vector2 _mapHalfSize;
         private const float _FADE_SHARE = 0.2f; // Of the radius, that fades out.
         private const float _FADE_STEPS = 16f; // So what fades in Udon isn't set again every frame.
-        private float _viewMetres; // The viewer's preference, in the world. 0 without preferences, for the whole map.
+        private float _viewMetres; // The table's view radius, in the world.
         private float _viewRadius = 2f; // In map units.
         private float _viewFade = 0.4f;
         private float _viewSquared = 4f;
@@ -53,14 +53,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             zoom = Mathf.Clamp(zoom, 1f, _MAX_ZOOM);
             if (zoom == _zoom) return;
             _zoom = zoom;
-            ApplyView();
-        }
-
-        /// <remarks>Called by TV_Preferences.</remarks>
-        internal void _SetViewRadius(float metres)
-        {
-            if (metres == _viewMetres) return;
-            _viewMetres = metres;
             ApplyView();
         }
 
@@ -102,7 +94,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _zoomed = _zoom > _ZOOMED;
             float zoom = _zoomed ? _zoom : 1f;
             _inverseScale = zoom / _tableScale;
-            _viewRadius = _viewMetres > 0f ? _viewMetres / Mathf.Max(_mapRoot.lossyScale.x, 1e-4f) : _mapHalfSize.magnitude / _tableScale / (1f - _FADE_SHARE);
+            _viewRadius = _viewMetres / Mathf.Max(_mapRoot.lossyScale.x, 1e-4f);
             _viewFade = _viewRadius * _FADE_SHARE;
             _viewSquared = _viewRadius * _viewRadius;
             _wholeSquared = (_viewRadius - _viewFade) * (_viewRadius - _viewFade);
