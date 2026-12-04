@@ -156,7 +156,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float shown = player.Zoom;
             if (shown == _zoomShown) return;
             _zoomShown = shown;
-            if (zoomSlider) zoomSlider.SetValueWithoutNotify(Mathf.Log(shown) / Mathf.Log(TV_Player._MAX_ZOOM));
+            if (zoomSlider) zoomSlider.SetValueWithoutNotify(SliderAt(shown));
             if (zoomText) zoomText.text = (shown * 100f).ToString("0") + "%";
         }
 

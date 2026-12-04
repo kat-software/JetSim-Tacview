@@ -90,6 +90,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public float Zoom => _zoom;
 
+        /// <summary>The zoom that shows where most of the loaded recording's aircraft fly. The controls zoom to it when a recording loads.</summary>
+        [PublicAPI]
+        public float BusyZoom => _busyZoom;
+
         /// <summary>Zooms the table in on the middle of the aircraft, following it. Only for the local player.</summary>
         /// <param name="zoom">From 1, the whole map, to <see cref="_MAX_ZOOM"/>.</param>
         [PublicAPI]

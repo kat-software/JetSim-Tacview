@@ -415,6 +415,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_propertyBlock == null) _propertyBlock = new MaterialPropertyBlock(); // Loading can come before Start.
             PrepareMap();
             if (!_live) FitRecording();
+            _busyZoom = _live ? 1f : FitBusy();
 
             _duration = _frameTimes[_frameCount - 1];
             _trimStart = _frameTimes[0]; // A live capture that dropped its oldest frames starts later.

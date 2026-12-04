@@ -64,7 +64,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private Slider timeline;
         [SerializeField] private TextMeshProUGUI timeText;
         [SerializeField] private TextMeshProUGUI speedText;
-        [Tooltip("Zooms the table, just for you, from 0 for the whole map to 1. Point its On Value Changed at _OnZoomChanged.")]
+        [Tooltip("Zooms the table out, just for you, from all the way in at 0 to the whole map at 1. Point its On Value Changed at _OnZoomChanged.")]
         [SerializeField] private Slider zoomSlider;
         [SerializeField] private TextMeshProUGUI zoomText;
         [Tooltip("Says whether the zoomed in view follows the aircraft's height, such as the text of a button whose On Click is _ToggleFollowHeight.")]
@@ -469,6 +469,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _previewing = true;
             _previewSaved = false;
             player.LoadLastRecording();
+            ZoomToBusy();
             // A lead-in from live before the recording isn't part of it.
             if (player.FirstTime < 0f) player.SetTrim(0f, player.Duration);
             player.SetSpeed(1f);
@@ -613,6 +614,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _previewReader = reader;
             _previewBytes = data;
             player._LoadDecoded(reader);
+            ZoomToBusy();
             player.SetSpeed(1f);
             StartTimers();
             UpdatePermissionUI();
@@ -1117,6 +1119,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     {
                         _loadedShareId = _syncedShareId;
                         player._LoadDecoded(share._GetReader());
+                        ZoomToBusy();
                     }
                 }
                 else if (player.IsLoaded) player.Unload();
@@ -1467,10 +1470,34 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <remarks>Public for a UI slider. Don't call this.</remarks>
-        public void _OnZoomChanged()
+        public void _OnZoomChanged() => ZoomView(ZoomAt(zoomSlider.value));
+
+        /// <summary>
+        /// The zoom at a place along the slider, which zooms out from all the way in at 0 to the whole map at 1, each step
+        /// further than the one before it: the zoom is _MAX_ZOOM to the power of 1 - value².
+        /// </summary>
+        private static float ZoomAt(float value) => Mathf.Pow(TV_Player._MAX_ZOOM, 1f - value * value);
+
+        private static float SliderAt(float zoom) => Mathf.Sqrt(Mathf.Clamp01(1f - Mathf.Log(zoom) / Mathf.Log(TV_Player._MAX_ZOOM)));
+
+        /// <summary>Zooms to where most of a just loaded recording's aircraft fly: the local player's own view, or the table's, for whoever owns the controls.</summary>
+        private void ZoomToBusy()
         {
-            // Each step along the slider zooms by the same factor.
-            float zoom = Mathf.Pow(TV_Player._MAX_ZOOM, zoomSlider.value);
+            if (!TableView())
+            {
+                player.SetZoom(player.BusyZoom);
+                ShowZoom();
+                return;
+            }
+            if (!Networking.IsOwner(gameObject) || !CanControl()) return;
+            StartView();
+            _syncedZoom = player.BusyZoom;
+            CommitView();
+        }
+
+        /// <summary>The local player's own zoom, or the table's for everyone if they can change it.</summary>
+        private void ZoomView(float zoom)
+        {
             if (!TableView()) player.SetZoom(zoom);
             else if (CanControl())
             {
@@ -1486,7 +1513,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by TV_Keybinds.</remarks>
         internal void _ZoomBy(float share)
         {
-            if (zoomSlider) zoomSlider.value = Mathf.Clamp01(zoomSlider.value + share); // It tells _OnZoomChanged.
+            if (zoomSlider) zoomSlider.value = SliderAt(Mathf.Clamp(player.Zoom * Mathf.Pow(TV_Player._MAX_ZOOM, share), 1f, TV_Player._MAX_ZOOM)); // It tells _OnZoomChanged.
             else player.SetZoom(player.Zoom * Mathf.Pow(TV_Player._MAX_ZOOM, share));
         }
 

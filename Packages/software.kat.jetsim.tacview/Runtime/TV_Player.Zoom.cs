@@ -22,8 +22,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _TELEPORT_SPEED = 1000f; // m/s. Faster than this is a respawn.
         private const float _ZOOM_LIFT = 0.08f; // Map units the lowest aircraft is kept above the table, zoomed in.
         private const float _FOCUS_EASE = 0.35f; // Per frame pair.
+        private const int _BUSY_FRAMES = 32; // Frames through the recording that the busy area is found from.
+        private const float _BUSY_SHARE = 0.8f; // Of the flying aircraft at those frames, that the busy area holds.
+        private const float _BUSY_MARGIN = 1.25f;
+        private const float _BUSY_WEIGHT = 0.5f; // An aircraft counts from half the full weight's speed.
 
         private float _zoom = 1f;
+        private float _busyZoom = 1f; // The loaded recording's.
         private bool _zoomed;
         private float _tableScale = 1f;
         private Vector2 _mapHalfSize;
@@ -227,6 +232,40 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 lowest = Mathf.Min(lowest, Mathf.Lerp(focus.y, place.y, counts));
             }
             return lowest;
+        }
+
+        /// <summary>
+        /// How far in to zoom so the table shows where most of the aircraft fly: around their middle, as the zoomed in view
+        /// follows it, out to where 80% of the flying ones are, at frames through the whole recording. Parked and dead ones
+        /// don't count, so a big map with a fight in one corner starts on the fight.
+        /// </summary>
+        private float FitBusy()
+        {
+            int n = _vehicleCount;
+            int frames = _frameCount;
+            if (n == 0 || frames < 2) return 1f;
+            if (_focusWeights.Length < n) _focusWeights = new float[n];
+            var distances = new float[_BUSY_FRAMES * n];
+            int count = 0;
+            for (int s = 0; s < _BUSY_FRAMES; s++)
+            {
+                int frame = (int)((frames - 1) * (s + 0.5f) / _BUSY_FRAMES);
+                Vector3 middle = AircraftMiddle(frame); // It weighs each aircraft by its speed.
+                if (float.IsNaN(middle.x)) continue;
+                int row = frame * n;
+                for (int i = 0; i < n; i++)
+                {
+                    if (_focusWeights[i] < _BUSY_WEIGHT) continue;
+                    Vector3 place = _positions[row + i] - _worldCentre - middle;
+                    distances[count++] = Mathf.Sqrt(place.x * place.x + place.z * place.z);
+                }
+            }
+            if (count == 0) return 1f;
+            // Udon has only the overloads with items, which may be null.
+            System.Array.Sort(distances, (System.Array)null, 0, count);
+            float busy = distances[(int)((count - 1) * _BUSY_SHARE)] * _BUSY_MARGIN;
+            float whole = (_viewRadius - _viewFade) * _tableScale; // World metres in view at a zoom of 1, before it fades.
+            return Mathf.Clamp(whole / Mathf.Max(busy, 1f), 1f, _MAX_ZOOM);
         }
 
         /// <summary>Whether a place in map units is in view.</summary>
