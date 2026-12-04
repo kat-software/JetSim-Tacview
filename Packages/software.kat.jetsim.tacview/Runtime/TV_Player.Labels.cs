@@ -27,6 +27,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _SEA_LEVEL_SOUND = 340.294f; // m/s.
         private const float _CHARACTER_WIDTH = 0.0051f; // In map units, at the size of the prefab's text.
         private const float _LINE_HEIGHT = 0.0098f;
+        // Every line is _LINE_HEIGHT apart, in a 3D text's tenths. Left to itself, TextMeshPro spaces a line by its tallest
+        // glyph, so a name with a glyph from a taller fallback font, as ｜ is, would push the lines off their bars.
+        private const string _LINE_HEIGHT_TAG = "<line-height=0.098>";
+        private const float _TEXT_MIDDLE = 0.00295f; // A line's middle over its baseline, at the prefab's text size: Liberation Sans' (ascent + descent) / 2.
         private const float _PANEL_PADDING = 0.008f;
         private const int _LEAST_WIDTH = 8; // Characters.
         private const float _RIGHT_GAP = 0.006f; // From the label's place to a top-right label's left edge, at the size of the prefab's text.
@@ -133,7 +137,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!text) return;
 
             ComposeLabel(vehicle);
-            text.text = _labelTextLeft ? "<align=left>" + _labelText : _labelText;
+            text.text = WrittenLabel();
             SetBars(vehicle);
 
             // The panel is about as big as the text needs. Udon can't ask the text itself.
@@ -145,6 +149,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_labelsRight) SizePanelRight(panel, place, _labelWidest, _labelLines);
             else SizePanel(panel, place, _labelWidest, _labelLines);
         }
+
+        /// <summary>The text for a label's TextMeshPro, with how its lines are laid out.</summary>
+        private string WrittenLabel() => _labelTextLeft ? "<align=left>" + _LINE_HEIGHT_TAG + _labelText : _LINE_HEIGHT_TAG + _labelText;
 
         /// <summary>Puts a label's lines together in _labelText, with the bars behind them.</summary>
         private void ComposeLabel(int vehicle)
@@ -194,6 +201,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
         }
 
+        /// <summary>
+        /// The text's first baseline, from the middle of the panel. The text is on its baseline rather than in the middle,
+        /// which TextMeshPro would work out from the tallest glyphs, so its lines stay where the bars are.
+        /// </summary>
+        private static Vector3 TextBaseline(int lines) => new Vector3(0f, (lines - 1) * 0.5f * _LINE_HEIGHT - _TEXT_MIDDLE, 0f);
+
         /// <summary>The panel and text with their bottom left a little right of the label's place, the text as wide as the panel.</summary>
         private static void SizePanelRight(Transform panel, Transform text, int characters, int lines)
         {
@@ -202,7 +215,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector3 middle = new Vector3(_RIGHT_GAP + width * 0.5f, height * 0.5f, 0f);
             if (text)
             {
-                text.localPosition = middle;
+                text.localPosition = middle + TextBaseline(lines);
                 ((RectTransform)text).sizeDelta = new Vector2(width - _PANEL_PADDING, height);
             }
             panel.localScale = new Vector3(width, height, 1f);
@@ -319,7 +332,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector3 middle = new Vector3(0f, height * 0.5f, 0f);
             if (text)
             {
-                text.localPosition = middle;
+                text.localPosition = middle + TextBaseline(lines);
                 // As wide as the panel, so text on the left starts at its edge.
                 ((RectTransform)text).sizeDelta = new Vector2(characters * _CHARACTER_WIDTH, height);
             }
@@ -497,7 +510,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!shows) return;
 
             ComposeLabel(vehicle);
-            string written = _labelTextLeft ? "<align=left>" + _labelText : _labelText;
+            string written = WrittenLabel();
             if (text.text != written) text.text = written;
             if (_labelsRight) SizePanelRight(panel, textPlace, _labelWidest, _labelLines);
             else SizePanel(panel, textPlace, _labelWidest, _labelLines);

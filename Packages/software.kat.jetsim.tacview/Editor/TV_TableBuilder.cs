@@ -1830,7 +1830,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             var text = textObject.AddComponent<TextMeshPro>();
             text.fontSize = 0.085f;
             text.color = Color.black;
-            text.alignment = TextAlignmentOptions.Center;
+            // On the baseline, so the lines are where TV_Player puts the bars, whatever glyphs a name has.
+            text.alignment = TextAlignmentOptions.Baseline;
             text.enableWordWrapping = false;
             text.overflowMode = TextOverflowModes.Overflow;
             text.rectTransform.sizeDelta = new Vector2(width, height);
