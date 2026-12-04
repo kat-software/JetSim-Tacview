@@ -278,13 +278,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             if (_live) LiveStep();
             if (_preparing) Prepare();
-            if (_ribbonWait > 0f) _ribbonWait -= Time.deltaTime;
-            else
-            {
-                if (_ribbonSlot >= 0) MakeRibbon();
-                if (_weaponTrailWanted >= 0) MakeNextWeaponTrail();
-                else if (_live) RefreshLiveTrail();
-            }
+            DrawRibbons(); // Drawn when everything's in place, so it can go first.
+            if (_weaponTrailWanted >= 0) MakeNextWeaponTrail();
+            else if (_live) RefreshLiveTrail();
             if (_live && _liveFollowing)
             {
                 if (!_isLoaded) return;
@@ -314,7 +310,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (labelPrefab && ShowsLabels()) UpdateNextLabel();
                 UpdateCut();
             }
-            else if (!_preparing && _ribbonSlot < 0 && _weaponTrailWanted < 0)
+            else if (!_preparing && _weaponTrailWanted < 0)
             {
                 enabled = false;
             }
@@ -457,7 +453,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 SetExplosionActive(i, false);
             HideLinks();
             HideRibbons();
-            _ribbonSlot = -1;
             ClearTracers();
             ClearDecoys();
             ClearWeapons();
@@ -707,7 +702,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// </summary>
         private void UpdateEnabled()
         {
-            if (_awake && (_live || _isPlaying || _preparing || _ribbonSlot >= 0 || _weaponTrailWanted >= 0 || _isLoaded)) enabled = true;
+            if (_awake && (_live || _isPlaying || _preparing || _weaponTrailWanted >= 0 || _isLoaded)) enabled = true;
         }
 
         private void Play_Internal()
@@ -736,7 +731,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _pair = -1;
             }
             time = Mathf.Clamp(time, _trimStart, _trimEnd);
-            if (Mathf.Abs(time - _time) > _LONG_SEEK) _ribbonWait = _RIBBON_WAIT;
             _time = time;
             _tracersStale = true;
             _decoysStale = true;

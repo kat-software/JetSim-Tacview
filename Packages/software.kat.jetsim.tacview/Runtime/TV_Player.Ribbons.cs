@@ -6,100 +6,90 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <remarks>
     /// A trail behind each aircraft like Tacview's: as wide as its wings and banked with them, light on top and dark
-    /// underneath, so it shows which way up the aircraft was all along it. The flight is cut into pieces of 32 frame gaps,
-    /// and only the pieces the trails reach into have a mesh, for every aircraft together. The Ribbon shader works out the
-    /// steps along each gap, 8 of them so one that rolls hard is smooth, along the same curve and rotations the models follow.
-    /// So a step's vertices only carry the recorded places and rotations around its gap, which are slices of the recording:
-    /// a gap's every step, and both edges of the trail, have the same. Udon copies them in, a part of the mesh at a time, about
-    /// a millisecond a frame. A playing replay only sets the time.
+    /// underneath, so it shows which way up the aircraft was all along it. One small mesh is a trail's steps along the frame
+    /// gaps it reaches over, both its edges and nothing else, and it's drawn once for each aircraft with GPU instancing. The
+    /// Ribbon shader works out each step's place along the same curve and rotations the models follow, from the recorded
+    /// frames around it, which are rows of a texture: a ring of the frames the trails reach over, each copied in once as the
+    /// trails reach it. So while playing, a new frame pair copies in one row and moves which gaps the trails reach over. After
+    /// a seek, the rows are copied in about a millisecond a frame, the newest first, and the trails reach as far back as they
+    /// have.
     /// </remarks>
     public partial class TV_Player
     {
         #region RIBBONS
 
-        private const int _RIBBON_SEGMENTS = 32; // Frame gaps a piece.
-        private const int _RIBBON_STEPS = 8; // Steps a frame gap, as in TV_Ribbon.shader.
-        private const int _RIBBON_SLOTS = _RIBBON_SEGMENTS + 1; // A gap's places in a step's block, with its end after the last.
-        private const int _RIBBON_FRAMES = _RIBBON_SEGMENTS + 3; // Staged frames: the one before, the piece's and its end, and one after.
-        private const int _RIBBON_TRIANGLE_CHUNK = 32;
-        private const float _RIBBON_MILLISECONDS = 1f;
-        private const float _LONG_SEEK = 1f; // Seconds. Dragging the timeline further than this a frame, pieces would never get done,
-        private const float _RIBBON_WAIT = 0.15f; // so they wait until this long after it.
+#if UNITY_ANDROID
+        private const int _RIBBON_STEPS = 4; // Steps a frame gap, as the shader's _Steps. Fewer on Quest, for fewer triangles.
+#else
+        private const int _RIBBON_STEPS = 8; // Steps a frame gap, as the shader's _Steps, so one that rolls hard is smooth.
+#endif
+        private const int _RIBBON_RING = 128; // Rows the texture has at most, as TV_Ribbon.shader's _Times.
+        private const int _RIBBON_MOST_GAPS = _RIBBON_RING - 3; // Frame gaps a trail reaches over at most, with a frame before and two after.
+        private const float _RIBBON_MILLISECONDS = 1f; // Copying rows in, a frame.
+        private const int _INSTANCES = 1023; // A DrawMeshInstanced call's most.
 
         private Transform _ribbonRoot; // Null without trails.
         private Material _ribbonMaterial;
-        private MaterialPropertyBlock _ribbonBlock;
+        private MaterialPropertyBlock[] _ribbonBlocks = new MaterialPropertyBlock[0]; // One a draw call, by their first vehicle.
+        private Matrix4x4[] _ribbonMatrices; // All the same, as the shader places them itself.
+        private int _ribbonLayer;
+        private int _ribbonToWorldId;
         private int _ribbonNowId;
-        private int _ribbonVehiclesId;
-        private int _ribbonTimesId;
+        private int _ribbonFirstGapId;
         private int _ribbonGapsId;
-        private int _ribbonCountId;
-        private int _ribbonPieceCount;
-        private MeshRenderer[] _ribbonRenderers = new MeshRenderer[0];
-        private Mesh[] _ribbonMeshes;
-        private bool[] _ribbonShaped; // Has the mesh its vertex count and triangles for this many vehicles.
-        private int[] _ribbonPieces; // Which piece of the flight each mesh is of, or -1.
+        private int _ribbonFromId;
+        private int _ribbonToId;
+        private int _ribbonTimesId;
+        private bool _ribbonShown; // Drawn each frame.
+        private int _ribbonDrawnFrame = -1;
+        private System.Diagnostics.Stopwatch _ribbonWatch;
         private float[] _halfSpans = new float[0];
 
-        // The same for every piece of a recording.
+        // The same for every frame of a recording.
+        private Mesh _ribbonMesh; // One trail: both edges, a row a step along each gap, and its end.
+        private int _ribbonMeshGaps; // The gaps it has.
+        private int _ribbonGapSlots; // How many gaps a trail reaches over, for this recording's frame rate.
+        private int _ribbonRing; // Rows the texture has: frame f is in row f % this.
         private int _ribbonVehicles = -1;
         private Texture2D _ribbonVehicleTexture; // Per vehicle: its half span and bottom colour, then its top colour.
-        private int[] _ribbonTriangles;
-        private int _ribbonTrianglesMade; // In quads.
+        private Texture2D _ribbonFrameTexture; // A row a frame: each vehicle's place, then its rotation.
+        private Color[] _ribbonRow; // One row, as it's copied in.
+        private float[] _ribbonTimeRows = new float[_RIBBON_RING];
 
-        // The mesh being made.
-        private System.Diagnostics.Stopwatch _ribbonWatch;
-        private int _ribbonSlot = -1; // Or -1 when there's none.
-        private int _ribbonStage; // Which part of the mesh is next, as in BuildRibbon.
-        private float _ribbonWait;
-        private Vector3[] _ribbonPlaceRows; // A row per staged frame, each every vehicle.
-        private Vector4[] _ribbonTurnRows;
-        private float[] _ribbonTimeRows = new float[_RIBBON_FRAMES];
-        private Vector3[] _ribbonPlaces0; // A gap's frame, the one after, the one before, and the one after that.
-        private Vector3[] _ribbonPlaces1;
-        private Vector3[] _ribbonPlacesBefore;
-        private Vector3[] _ribbonPlacesAfter;
-        private Vector4[] _ribbonTurns0; // Rotations at the gap's frame and the one after.
-        private Vector4[] _ribbonTurns1;
-        private int _ribbonMade = -1; // The piece the arrays are of, and how many of its gaps they have, while watching live.
-        private int _ribbonMadeGaps;
+        // Which frames the ring has: from _ribbonFrom through _ribbonTo, or none when _ribbonTo < _ribbonFrom.
+        private int _ribbonFrom;
+        private int _ribbonTo = -1;
+        private int _ribbonNeedFrom; // The frames the trails reach over now.
+        private int _ribbonNeedTo;
+        private bool _ribbonFilling; // Not all of them are in yet.
 
         private void PrepareRibbonObjects()
         {
             if (!ribbonPrefab) return;
             _ribbonWatch = new System.Diagnostics.Stopwatch();
-            _ribbonBlock = new MaterialPropertyBlock();
+            _ribbonToWorldId = VRCShader.PropertyToID("_TrailToWorld");
             _ribbonNowId = VRCShader.PropertyToID("_Now");
-            _ribbonVehiclesId = VRCShader.PropertyToID("_Vehicles");
-            _ribbonTimesId = VRCShader.PropertyToID("_Times");
+            _ribbonFirstGapId = VRCShader.PropertyToID("_FirstGap");
             _ribbonGapsId = VRCShader.PropertyToID("_Gaps");
-            _ribbonCountId = VRCShader.PropertyToID("_VehicleCount");
-            _ribbonPieceCount = Mathf.CeilToInt(ribbonSeconds * 4f / _RIBBON_SEGMENTS) + 2; // And the next one, made ahead.
-            _ribbonRenderers = new MeshRenderer[_ribbonPieceCount];
-            _ribbonMeshes = new Mesh[_ribbonPieceCount];
-            _ribbonShaped = new bool[_ribbonPieceCount];
-            _ribbonPieces = new int[_ribbonPieceCount];
-            for (int i = 0; i < _ribbonPieceCount; i++)
-            {
-                GameObject ribbon = Instantiate(ribbonPrefab);
-                ribbon.name = "Replay Trails " + i;
-                ribbon.transform.SetParent(i == 0 ? _mapRoot : _ribbonRoot, false);
-                ribbon.transform.localRotation = Quaternion.identity;
-                if (i == 0) _ribbonRoot = ribbon.transform;
-                MeshRenderer ribbonRenderer = ribbon.GetComponent<MeshRenderer>();
-                if (i == 0) _ribbonMaterial = ribbonRenderer.material;
-                else ribbonRenderer.sharedMaterial = _ribbonMaterial;
-                ribbonRenderer.enabled = false;
-                ribbon.SetActive(true);
-                var mesh = new Mesh();
-                mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-                ribbon.GetComponent<MeshFilter>().sharedMesh = mesh;
-                _ribbonRenderers[i] = ribbonRenderer;
-                _ribbonMeshes[i] = mesh;
-                _ribbonPieces[i] = -1;
-            }
+            _ribbonFromId = VRCShader.PropertyToID("_FrameFrom");
+            _ribbonToId = VRCShader.PropertyToID("_FrameTo");
+            _ribbonTimesId = VRCShader.PropertyToID("_Times");
+            // The prefab's object is only where the trails are, and what weapon trails hang from.
+            GameObject ribbon = Instantiate(ribbonPrefab);
+            ribbon.name = "Replay Trails";
+            ribbon.transform.SetParent(_mapRoot, false);
+            ribbon.transform.localRotation = Quaternion.identity;
+            _ribbonRoot = ribbon.transform;
+            _ribbonLayer = ribbon.layer;
+            MeshRenderer ribbonRenderer = ribbon.GetComponent<MeshRenderer>();
+            _ribbonMaterial = ribbonRenderer.material;
+            ribbonRenderer.enabled = false;
+            ribbon.SetActive(true);
+            _ribbonMatrices = new Matrix4x4[_INSTANCES];
+            for (int i = 0; i < _INSTANCES; i++) _ribbonMatrices[i] = Matrix4x4.identity;
             _ribbonMaterial.SetFloat("_Length", ribbonSeconds);
             _ribbonMaterial.SetFloat("_Alpha", _trailOpacity);
+            _ribbonMaterial.SetFloat("_Steps", _RIBBON_STEPS);
             AddCutMaterial(_ribbonMaterial);
         }
 
@@ -108,36 +98,38 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (!_ribbonRoot) return;
             HideRibbons();
-            _ribbonSlot = -1;
-            _ribbonMade = -1;
-            for (int i = 0; i < _ribbonPieceCount; i++) _ribbonPieces[i] = -1;
+            _ribbonTo = -1;
+            _ribbonFilling = false;
 
             int n = _vehicleCount;
             if (n == 0) return;
+
+            // Enough gaps for the trail's seconds at this recording's frame rate.
+            float gapSeconds = _frameCount > 1 ? (_frameTimes[_frameCount - 1] - _frameTimes[0]) / (_frameCount - 1) : 0.25f;
+            if (gapSeconds <= 0f) gapSeconds = 0.25f;
+            _ribbonGapSlots = Mathf.Clamp(Mathf.CeilToInt(ribbonSeconds / gapSeconds) + 1, 2, _RIBBON_MOST_GAPS);
+            if (_ribbonMeshGaps != _ribbonGapSlots) MakeRibbonMesh(_ribbonGapSlots);
+            _ribbonRing = _ribbonGapSlots + 3;
+            _ribbonMaterial.SetFloat("_Ring", _ribbonRing);
+
             if (_ribbonVehicles != n)
             {
                 _ribbonVehicles = n;
-                int count = RibbonHalf(n) * 2;
-                _ribbonPlaces0 = new Vector3[count];
-                _ribbonPlaces1 = new Vector3[count];
-                _ribbonPlacesBefore = new Vector3[count];
-                _ribbonPlacesAfter = new Vector3[count];
-                _ribbonTurns0 = new Vector4[count];
-                _ribbonTurns1 = new Vector4[count];
-                _ribbonPlaceRows = new Vector3[_RIBBON_FRAMES * n];
-                _ribbonTurnRows = new Vector4[_RIBBON_FRAMES * n];
-                _ribbonTriangles = new int[_RIBBON_SEGMENTS * _RIBBON_STEPS * n * 6];
-                _ribbonTrianglesMade = 0;
-                for (int i = 0; i < _ribbonPieceCount; i++)
-                {
-                    _ribbonMeshes[i].Clear();
-                    _ribbonShaped[i] = false;
-                }
+                _ribbonRow = new Color[n * 2];
+                if (_ribbonFrameTexture) Destroy(_ribbonFrameTexture);
                 if (_ribbonVehicleTexture) Destroy(_ribbonVehicleTexture);
-                // Float, for half spans and colour codes; linear, or the client would make it sRGB.
-                _ribbonVehicleTexture = new Texture2D(n * 2, 1, TextureFormat.RGBAFloat, false, true);
-                _ribbonVehicleTexture.filterMode = FilterMode.Point;
-                _ribbonVehicleTexture.wrapMode = TextureWrapMode.Clamp;
+                // Floats, linear, or the client would make them sRGB.
+                _ribbonFrameTexture = RibbonTexture(n * 2, _RIBBON_RING);
+                _ribbonVehicleTexture = RibbonTexture(n * 2, 1);
+                _ribbonMaterial.SetTexture("_Frames", _ribbonFrameTexture);
+                _ribbonMaterial.SetTexture("_Vehicles", _ribbonVehicleTexture);
+                int calls = (n + _INSTANCES - 1) / _INSTANCES;
+                _ribbonBlocks = new MaterialPropertyBlock[calls];
+                for (int c = 0; c < calls; c++)
+                {
+                    _ribbonBlocks[c] = new MaterialPropertyBlock();
+                    _ribbonBlocks[c].SetFloat("_VehicleOffset", c * _INSTANCES);
+                }
             }
 
             var vehicles = new Color[n * 2];
@@ -150,189 +142,166 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _ribbonVehicleTexture.Apply(false);
         }
 
-        /// <summary>Vertices of one edge: a block a step, each with a slot a gap and its end, each every vehicle.</summary>
-        private static int RibbonHalf(int n) => _RIBBON_STEPS * _RIBBON_SLOTS * n;
+        private static Texture2D RibbonTexture(int width, int height)
+        {
+            var texture = new Texture2D(width, height, TextureFormat.RGBAFloat, false, true);
+            texture.filterMode = FilterMode.Point;
+            texture.wrapMode = TextureWrapMode.Clamp;
+            return texture;
+        }
 
         /// <summary>
-        /// Shows the pieces the trails reach into, and starts making the next one that's missing. Once per frame pair. The
-        /// piece after the aircraft's is made ahead too, so the trail doesn't leave it while that one's made; the shader hides
-        /// what's ahead of the time.
+        /// One trail, clockwise from above so the front is the top: an edge's rows, a step each along each gap and its end,
+        /// then the other's. The shader works out where each is from its index.
+        /// </summary>
+        private void MakeRibbonMesh(int gaps)
+        {
+            if (_ribbonMesh) Destroy(_ribbonMesh);
+            int rows = gaps * _RIBBON_STEPS;
+            int half = rows + 1;
+            var mesh = new Mesh();
+            mesh.vertices = new Vector3[half * 2]; // Only for how many there are.
+            var triangles = new int[rows * 6];
+            int t = 0;
+            for (int v = 0; v < rows; v++)
+            {
+                triangles[t] = v;
+                triangles[t + 1] = v + 1;
+                triangles[t + 2] = v + half;
+                triangles[t + 3] = v + half;
+                triangles[t + 4] = v + 1;
+                triangles[t + 5] = v + 1 + half;
+                t += 6;
+            }
+            mesh.triangles = triangles;
+            mesh.bounds = new Bounds(Vector3.zero, new Vector3(1e7f, 1e7f, 1e7f)); // The shader places it.
+            mesh.UploadMeshData(true);
+            _ribbonMesh = mesh;
+            _ribbonMeshGaps = gaps;
+            _ribbonMaterial.SetFloat("_GapSlots", gaps);
+        }
+
+        /// <summary>
+        /// Points the trails at the gaps from the one they reach back to through the pair's, and starts copying in the frames
+        /// around them that the ring doesn't have. Once per frame pair, and when frames come in live.
         /// </summary>
         private void ChooseRibbons()
         {
-            if (!_ribbonRoot || _pair < 0 || _trailOpacity <= 0f) return;
-            int last = _pair / _RIBBON_SEGMENTS;
-            int first = last;
-            float from = _time - ribbonSeconds;
-            while (first > 0 && last - first < _ribbonPieceCount - 2 && _frameTimes[first * _RIBBON_SEGMENTS] > from) first--;
-            int ahead = (last + 1) * _RIBBON_SEGMENTS < _frameCount - 1 ? last + 1 : last; // Not while watching live, when it isn't there yet.
-
-            for (int i = 0; i < _ribbonPieceCount; i++)
+            if (!_ribbonRoot || _pair < 0 || _trailOpacity <= 0f || _vehicleCount == 0) return;
+            int lastFrame = _frameCount - 1;
+            int firstGap = Mathf.Max(0, _pair - _ribbonGapSlots + 1);
+            _ribbonNeedFrom = Mathf.Max(firstGap - 1, 0);
+            _ribbonNeedTo = Mathf.Min(_pair + 2, lastFrame);
+            // Frames the ring has that are still there, as they were: the recording may be another one, or live, moved along.
+            if (_ribbonTo >= _ribbonFrom
+                && (_ribbonTo < _ribbonNeedFrom || _ribbonFrom > _ribbonNeedTo || _ribbonTo > lastFrame
+                    || _ribbonTimeRows[_ribbonFrom % _ribbonRing] != _frameTimes[_ribbonFrom]
+                    || _ribbonTimeRows[_ribbonTo % _ribbonRing] != _frameTimes[_ribbonTo]))
+                _ribbonTo = -1;
+            if (_ribbonTo < _ribbonFrom)
             {
-                int piece = _ribbonPieces[i];
-                bool wanted = piece >= first && piece <= ahead;
-                _ribbonRenderers[i].enabled = wanted && (i != _ribbonSlot || piece == _ribbonMade); // One that only gets longer still shows.
-                if (!wanted && i == _ribbonSlot) _ribbonSlot = -1; // Seeked away.
-                if (!wanted) _ribbonPieces[i] = -1;
+                _ribbonFrom = _ribbonNeedTo + 1;
+                _ribbonTo = _ribbonNeedTo;
             }
-            if (_ribbonSlot >= 0) return;
-
-            // The newest one first, then the one ahead.
-            for (int k = last; k >= first - 1; k--)
+            else
             {
-                int piece = k < first ? ahead : k;
-                if (System.Array.IndexOf(_ribbonPieces, piece) >= 0) continue;
-                int slot = System.Array.IndexOf(_ribbonPieces, -1);
-                if (slot < 0) return;
-                _ribbonPieces[slot] = piece;
-                StartRibbon(slot);
-                _ribbonMade = -1;
+                _ribbonFrom = Mathf.Max(_ribbonFrom, _ribbonNeedFrom);
+                _ribbonTo = Mathf.Min(_ribbonTo, _ribbonNeedTo);
+            }
+            _ribbonFilling = true;
+            _ribbonWatch.Restart();
+            FillRibbons();
+        }
+
+        /// <summary>Copies in the missing frames, the newest first, until they're all in or the frame's time is up.</summary>
+        private void FillRibbons()
+        {
+            bool copied = false;
+            while (_ribbonWatch.Elapsed.TotalMilliseconds < _RIBBON_MILLISECONDS || !copied)
+            {
+                int frame;
+                if (_ribbonTo < _ribbonNeedTo) frame = ++_ribbonTo;
+                else if (_ribbonFrom > _ribbonNeedFrom) frame = --_ribbonFrom;
+                else
+                {
+                    _ribbonFilling = false;
+                    break;
+                }
+                CopyRibbonRow(frame);
+                copied = true;
+            }
+            if (copied)
+            {
+                _ribbonFrameTexture.Apply(false);
+                _ribbonMaterial.SetFloatArray(_ribbonTimesId, _ribbonTimeRows);
+            }
+            ApplyRibbonGaps();
+        }
+
+        private void CopyRibbonRow(int frame)
+        {
+            int n = _vehicleCount;
+            int at = frame * n;
+            Vector3[] positions = _positions;
+            Vector4[] rotations = _rotations;
+            Color[] row = _ribbonRow;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 p = positions[at + i];
+                row[i * 2] = new Color(p.x, p.y, p.z, 0f);
+                row[i * 2 + 1] = rotations[at + i];
+            }
+            int ringRow = frame % _ribbonRing;
+            _ribbonFrameTexture.SetPixels(0, ringRow, n * 2, 1, row);
+            _ribbonTimeRows[ringRow] = _frameTimes[frame];
+        }
+
+        /// <summary>The gaps whose frames are in, from as far back as the trails reach through the pair's.</summary>
+        private void ApplyRibbonGaps()
+        {
+            int lastFrame = _frameCount - 1;
+            // The pair's gap needs its two frames; the one after them is only for the curve, and it's the last one until it's in.
+            if (_ribbonTo < Mathf.Min(_pair + 1, lastFrame) || _ribbonTo < _ribbonFrom)
+            {
+                _ribbonShown = false;
                 return;
             }
+            int firstGap = Mathf.Max(Mathf.Max(0, _pair - _ribbonGapSlots + 1), _ribbonFrom == 0 ? 0 : _ribbonFrom + 1);
+            _ribbonMaterial.SetFloat(_ribbonFirstGapId, firstGap);
+            _ribbonMaterial.SetFloat(_ribbonGapsId, Mathf.Max(_pair - firstGap + 1, 1));
+            _ribbonMaterial.SetFloat(_ribbonFromId, _ribbonFrom);
+            _ribbonMaterial.SetFloat(_ribbonToId, _ribbonTo);
+            _ribbonShown = _isLoaded && _awake;
         }
 
-        /// <summary>Makes the newest piece longer, as far as there are frames, while watching live.</summary>
+        /// <summary>New frames came in live.</summary>
         private void LengthenRibbon()
         {
-            if (!_ribbonRoot || _pair < 0 || _trailOpacity <= 0f || _ribbonSlot >= 0) return;
-            int piece = _pair / _RIBBON_SEGMENTS;
-            int slot = System.Array.IndexOf(_ribbonPieces, piece);
-            if (slot < 0) return;
-            int gaps = Mathf.Min(_RIBBON_SEGMENTS, _frameCount - 1 - piece * _RIBBON_SEGMENTS);
-            if (_ribbonMade == piece && _ribbonMadeGaps >= gaps) return;
-            StartRibbon(slot);
+            if (!_ribbonRoot || _pair < 0 || _trailOpacity <= 0f) return;
+            ChooseRibbons();
         }
 
-        /// <summary>
-        /// Stages a piece's frames: the one before it, or its first again at the start, then its own and two after, the last
-        /// frame again past the end.
-        /// </summary>
-        private void StartRibbon(int slot)
+        /// <summary>Every frame: copies in frames that are missing, and draws, as instanced draws only last a frame.</summary>
+        private void DrawRibbons()
         {
-            _ribbonSlot = slot;
-            _ribbonStage = 1;
+            if (_ribbonFilling)
+            {
+                _ribbonWatch.Restart();
+                FillRibbons();
+            }
+            if (!_ribbonShown) return;
+            _ribbonMaterial.SetMatrix(_ribbonToWorldId, _ribbonRoot.localToWorldMatrix);
+            int frame = Time.frameCount;
+            if (frame == _ribbonDrawnFrame) return; // Once a frame, however often Update runs.
+            _ribbonDrawnFrame = frame;
             int n = _vehicleCount;
-            int first = _ribbonPieces[slot] * _RIBBON_SEGMENTS;
-            int lastFrame = _frameCount - 1;
-            for (int row = 0; row < _RIBBON_FRAMES; row++)
+            int calls = _ribbonBlocks.Length;
+            for (int c = 0; c < calls; c++)
             {
-                int frame = Mathf.Clamp(first + row - 1, 0, lastFrame);
-                System.Array.Copy(_positions, frame * n, _ribbonPlaceRows, row * n, n);
-                System.Array.Copy(_rotations, frame * n, _ribbonTurnRows, row * n, n);
-                _ribbonTimeRows[row] = _frameTimes[frame];
+                int count = Mathf.Min(_INSTANCES, n - c * _INSTANCES);
+                VRCGraphics.DrawMeshInstanced(_ribbonMesh, 0, _ribbonMaterial, _ribbonMatrices, count, _ribbonBlocks[c],
+                    UnityEngine.Rendering.ShadowCastingMode.Off, false, _ribbonLayer);
             }
-            enabled = true;
-        }
-
-        private void MakeRibbon()
-        {
-            _ribbonWatch.Restart();
-            do
-            {
-                if (_ribbonTrianglesMade < _RIBBON_SEGMENTS * _RIBBON_STEPS * _ribbonVehicles) MakeRibbonTriangles();
-                else BuildRibbon();
-                if (_ribbonSlot < 0) return;
-            } while (_ribbonWatch.Elapsed.TotalMilliseconds < _RIBBON_MILLISECONDS);
-        }
-
-        /// <summary>
-        /// Clockwise from above, so the front is the top. Row r of a vehicle is gap r / 8's slot in step r % 8's block, and
-        /// the row after the last step of a gap is the next gap's first.
-        /// </summary>
-        private void MakeRibbonTriangles()
-        {
-            int n = _ribbonVehicles;
-            int half = RibbonHalf(n);
-            int block = _RIBBON_SLOTS * n;
-            int quads = _RIBBON_SEGMENTS * _RIBBON_STEPS * n;
-            int end = Mathf.Min(_ribbonTrianglesMade + _RIBBON_TRIANGLE_CHUNK, quads);
-            int[] triangles = _ribbonTriangles;
-            int t = _ribbonTrianglesMade * 6;
-            for (int q = _ribbonTrianglesMade; q < end; q++)
-            {
-                int row = q / n;
-                int vehicle = q - row * n;
-                int gap = row / _RIBBON_STEPS;
-                int step = row - gap * _RIBBON_STEPS;
-                int v = step * block + gap * n + vehicle;
-                int next = step + 1 < _RIBBON_STEPS ? v + block : gap * n + n + vehicle;
-                triangles[t] = v;
-                triangles[t + 1] = next;
-                triangles[t + 2] = v + half;
-                triangles[t + 3] = v + half;
-                triangles[t + 4] = next;
-                triangles[t + 5] = next + half;
-                t += 6;
-            }
-            _ribbonTrianglesMade = end;
-        }
-
-        /// <summary>
-        /// Each vertex gets its gap's frames: a step's block is the staged rows from its slot on, and every step's block and
-        /// both edges are the same, doubled until they're filled. From the piece's end on, slots are the last gap again.
-        /// One part at a time, as a whole piece of a busy recording takes a few milliseconds.
-        /// </summary>
-        private void BuildRibbon()
-        {
-            int n = _vehicleCount;
-            int slot = _ribbonSlot;
-            Mesh mesh = _ribbonMeshes[slot];
-            int gaps = Mathf.Max(Mathf.Min(_RIBBON_SEGMENTS, _frameCount - 1 - _ribbonPieces[slot] * _RIBBON_SEGMENTS), 1);
-            switch (_ribbonStage++)
-            {
-                case 1: RibbonBlocks(_ribbonPlaceRows, 1, _ribbonPlaces0, n, gaps); return;
-                case 2: RibbonBlocks(_ribbonPlaceRows, 2, _ribbonPlaces1, n, gaps); return;
-                case 3: RibbonBlocks(_ribbonPlaceRows, 0, _ribbonPlacesBefore, n, gaps); return;
-                case 4: RibbonBlocks(_ribbonPlaceRows, 3, _ribbonPlacesAfter, n, gaps); return;
-                case 5: RibbonTurnBlocks(_ribbonTurnRows, 1, _ribbonTurns0, n, gaps); return;
-                case 6: RibbonTurnBlocks(_ribbonTurnRows, 2, _ribbonTurns1, n, gaps); return;
-                case 7: mesh.vertices = _ribbonPlaces0; return;
-                case 8: mesh.normals = _ribbonPlaces1; return;
-                case 9: mesh.tangents = _ribbonTurns0; return;
-                case 10: mesh.SetUVs(1, _ribbonPlacesBefore); return;
-                case 11: mesh.SetUVs(2, _ribbonPlacesAfter); return;
-                case 12: mesh.SetUVs(3, _ribbonTurns1); return;
-                case 13:
-                    if (_ribbonShaped[slot]) break;
-                    mesh.triangles = _ribbonTriangles;
-                    _ribbonShaped[slot] = true;
-                    return;
-            }
-            mesh.bounds = new Bounds(_worldCentre, new Vector3(2e5f, 2e5f, 2e5f)); // The shader moves it, and cuts it off.
-
-            _ribbonBlock.Clear();
-            _ribbonBlock.SetTexture(_ribbonVehiclesId, _ribbonVehicleTexture);
-            _ribbonBlock.SetFloatArray(_ribbonTimesId, _ribbonTimeRows);
-            _ribbonBlock.SetFloat(_ribbonGapsId, gaps);
-            _ribbonBlock.SetFloat(_ribbonCountId, n);
-            _ribbonRenderers[slot].SetPropertyBlock(_ribbonBlock);
-            _ribbonRenderers[slot].enabled = _isLoaded && _awake;
-            _ribbonMade = _ribbonPieces[slot];
-            _ribbonMadeGaps = gaps;
-            _ribbonSlot = -1;
-            ChooseRibbons(); // In case another one is missing.
-        }
-
-        private static void RibbonBlocks(Vector3[] rows, int fromRow, Vector3[] into, int n, int gaps)
-        {
-            System.Array.Copy(rows, fromRow * n, into, 0, gaps * n);
-            int last = (gaps - 1) * n;
-            for (int gap = gaps; gap < _RIBBON_SLOTS; gap++) System.Array.Copy(into, last, into, gap * n, n);
-            int block = _RIBBON_SLOTS * n;
-            int half = RibbonHalf(n);
-            for (int filled = block; filled < half; filled *= 2) System.Array.Copy(into, 0, into, filled, Mathf.Min(filled, half - filled));
-            System.Array.Copy(into, 0, into, half, half);
-        }
-
-        private static void RibbonTurnBlocks(Vector4[] rows, int fromRow, Vector4[] into, int n, int gaps)
-        {
-            System.Array.Copy(rows, fromRow * n, into, 0, gaps * n);
-            int last = (gaps - 1) * n;
-            for (int gap = gaps; gap < _RIBBON_SLOTS; gap++) System.Array.Copy(into, last, into, gap * n, n);
-            int block = _RIBBON_SLOTS * n;
-            int half = RibbonHalf(n);
-            for (int filled = block; filled < half; filled *= 2) System.Array.Copy(into, 0, into, filled, Mathf.Min(filled, half - filled));
-            System.Array.Copy(into, 0, into, half, half);
         }
 
         /// <summary>The trails were turned on or off.</summary>
@@ -345,13 +314,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return;
             }
             HideRibbons();
-            if (_ribbonSlot >= 0) _ribbonPieces[_ribbonSlot] = -1; // It isn't done.
-            _ribbonSlot = -1;
+            _ribbonFilling = false;
+            _ribbonTo = -1; // Frames may come in live meanwhile.
         }
 
         private void HideRibbons()
         {
-            foreach (MeshRenderer ribbonRenderer in _ribbonRenderers) ribbonRenderer.enabled = false;
+            _ribbonShown = false;
         }
 
         #endregion // RIBBONS
