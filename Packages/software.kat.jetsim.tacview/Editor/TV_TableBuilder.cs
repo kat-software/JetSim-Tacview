@@ -1954,6 +1954,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             GameObject go = Make("Trails", parent, typeof(MeshFilter), typeof(MeshRenderer));
             var renderer = go.GetComponent<MeshRenderer>();
             renderer.sharedMaterial = MakeMaterial("TV_Ribbon", "KatSoftware/JetSim/Tacview/Ribbon", Color.white);
+            renderer.sharedMaterial.enableInstancing = true; // TV_Player draws a trail an aircraft, instanced.
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             go.SetActive(false);
