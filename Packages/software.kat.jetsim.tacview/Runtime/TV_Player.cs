@@ -516,9 +516,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < modelCount; i++)
                 SetVisible(i, false);
 
+            if (_labelled.Length < _vehicleCount) _labelled = new bool[_vehicleCount];
             for (int i = 0; i < _vehicleCount; i++)
             {
-                int type = ModelFor(_vehicleTypes[i], _vehicleObjectTypes != null && i < _vehicleObjectTypes.Length ? _vehicleObjectTypes[i] : null);
+                string objectType = _vehicleObjectTypes != null && i < _vehicleObjectTypes.Length ? _vehicleObjectTypes[i] : null;
+                _labelled[i] = IsAircraftType(objectType);
+                int type = ModelFor(_vehicleTypes[i], objectType);
                 GameObject prefab = type >= 0 ? modelPrefabs[type] : fallbackModel;
                 _halfSpans[i] = (type >= 0 ? modelSpans[type] : fallbackSpan) * 0.5f;
                 if (_modelSources[i] != prefab)
@@ -919,7 +922,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _visible[index] = visible;
             _models[index].gameObject.SetActive(visible);
             if (!_labels[index]) return;
-            visible = visible && ShowsLabels();
+            visible = visible && HasLabel(index);
             if (visible && _labelPairs[index] == _UNWRITTEN) SetLabelText(index);
             _labels[index].gameObject.SetActive(visible);
         }

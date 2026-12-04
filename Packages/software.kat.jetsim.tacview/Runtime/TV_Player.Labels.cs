@@ -36,6 +36,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _RIGHT_GAP = 0.006f; // From the label's place to a top-right label's left edge, at the size of the prefab's text.
 
         private bool _labelsRight; // To the top right of the aircraft, like Tacview's.
+        private bool _labelEverything; // Ground units and ships too, not only aircraft.
+        private bool _namesOutsideFocus; // While anything's in focus, the rest only have their names.
+        private bool[] _labelled = new bool[0]; // Whether each vehicle is an aircraft, or anything when the recording doesn't say.
         private bool _labelTextLeft; // Lines start on the left, like Tacview's, wherever the label is.
         private const float _SLOW = 15f; // m/s. Below it, angles mean nothing.
         private const float _STRAIGHT = 0.5f; // Degrees a second. Below it, there's no turn to have a radius.
@@ -101,8 +104,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < _vehicleCount; i++)
                 if (_visible[i] && _labels[i])
                 {
-                    if (ShowsLabels()) SetLabelText(i);
-                    if (hadLabels != ShowsLabels()) _labels[i].gameObject.SetActive(ShowsLabels());
+                    if (HasLabel(i)) SetLabelText(i);
+                    if (hadLabels != ShowsLabels()) _labels[i].gameObject.SetActive(HasLabel(i));
                 }
             if (hadLinks && !ShowsLinks()) HideLinks();
             if (FacesViewer()) UpdateEnabled();
@@ -110,6 +113,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         private bool ShowsLabels() => (_shown & _ANY_LABEL) != 0;
+
+        /// <summary>Whether a vehicle has a label: an aircraft, or anything when the viewer wants every label.</summary>
+        private bool HasLabel(int vehicle) => ShowsLabels() && (_labelEverything || _labelled[vehicle]);
+
+        /// <summary>Only a name, as something else is in focus.</summary>
+        private bool NameOnly(int vehicle) => _namesOutsideFocus && vehicle != _slot0 && vehicle != _slot1 && HasSlots();
+
+        /// <summary>What a label's text is for: the frame pair, or 0 when it has no flight data, so it's only written once.</summary>
+        private int LabelStamp(int vehicle) => (_shown & _ANY_DATA) != 0 && !NameOnly(vehicle) ? _pair : 0;
+
+        /// <summary>Whether a vehicle is an aircraft by its object type, like Tacview's "Air+FixedWing". No type counts as one.</summary>
+        private static bool IsAircraftType(string objectType) => string.IsNullOrEmpty(objectType) || ("+" + objectType + "+").Contains("+Air+");
 
         private bool FacesViewer() => labelPrefab && (ShowsLabels() || ShowsLinks());
 
@@ -119,12 +134,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void UpdateNextLabel()
         {
             int n = _vehicleCount;
-            int stamp = (_shown & _ANY_DATA) != 0 ? _pair : 0;
             for (int step = 0; step < n; step++)
             {
                 _labelCursor = _labelCursor + 1 < n ? _labelCursor + 1 : 0;
                 int i = _labelCursor;
-                if (!_visible[i] || _labelPairs[i] == stamp) continue;
+                if (!_visible[i] || !HasLabel(i) || _labelPairs[i] == LabelStamp(i)) continue;
                 SetLabelText(i);
                 _labelWait = _LABEL_INTERVAL;
                 return;
@@ -134,7 +148,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void SetLabelText(int vehicle)
         {
             TextMeshPro text = _labelTexts[vehicle];
-            _labelPairs[vehicle] = (_shown & _ANY_DATA) != 0 ? _pair : 0;
+            _labelPairs[vehicle] = LabelStamp(vehicle);
             _labelPilots[vehicle] = _currentPilots[vehicle];
             if (!text) return;
 
@@ -164,13 +178,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _barHealth = -1f;
             _barFuel = -1f;
             _barAdvantageLine = -1;
+            bool nameOnly = NameOnly(vehicle);
             if ((_shown & TV_Preferences._PILOT) != 0)
             {
                 string pilot = _currentPilots[vehicle];
                 AddLabelLine(string.IsNullOrEmpty(pilot) ? _UNOCCUPIED : pilot);
             }
-            if ((_shown & TV_Preferences._CALLSIGN) != 0) AddLabelLine(_callsigns[vehicle] + "  " + _vehicleTypes[vehicle]);
-            if (_pair >= 0 && (_shown & _ANY_DATA) != 0) AddFlightData(vehicle);
+            // With only a name, the callsign and type are it when there's no pilot line.
+            if ((_shown & TV_Preferences._CALLSIGN) != 0 || (nameOnly && _labelLines == 0)) AddLabelLine(_callsigns[vehicle] + "  " + _vehicleTypes[vehicle]);
+            if (_pair >= 0 && (_shown & _ANY_DATA) != 0 && !nameOnly) AddFlightData(vehicle);
         }
 
         /// <summary>Labels to the top right of their aircraft, like Tacview's, or above them in the middle.</summary>
@@ -191,6 +207,32 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             WriteLabelsAgain();
         }
 
+        /// <summary>Ground units and ships get labels too, or only aircraft.</summary>
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal void _SetLabelEverything(bool everything)
+        {
+            if (everything == _labelEverything) return;
+            _labelEverything = everything;
+            _labelRevision++;
+            if (!_isLoaded) return;
+            for (int i = 0; i < _vehicleCount; i++)
+            {
+                if (!_labels[i] || !_visible[i] || _labelled[i]) continue;
+                bool shows = HasLabel(i);
+                if (shows) SetLabelText(i);
+                _labels[i].gameObject.SetActive(shows);
+            }
+        }
+
+        /// <summary>While anything's in focus, the rest of the labels only have names.</summary>
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal void _SetNamesOutsideFocus(bool names)
+        {
+            if (names == _namesOutsideFocus) return;
+            _namesOutsideFocus = names;
+            if (HasSlots()) WriteLabelsAgain();
+        }
+
         private void WriteLabelsAgain()
         {
             _labelRevision++;
@@ -200,7 +242,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (!_labels[i]) continue;
                 _labelPairs[i] = _UNWRITTEN;
                 _labelSizes[i] = Vector2.zero; // So it's laid out again.
-                if (_isLoaded && i < _vehicleCount && _visible[i] && ShowsLabels()) SetLabelText(i);
+                if (_isLoaded && i < _vehicleCount && _visible[i] && HasLabel(i)) SetLabelText(i);
             }
         }
 

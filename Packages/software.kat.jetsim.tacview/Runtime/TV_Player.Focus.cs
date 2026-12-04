@@ -28,7 +28,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _slot0 = first;
             _slot1 = second;
             _focusPair = -1; // Starts at the new place, rather than easing there.
-            if ((_shown & TV_Preferences._ADVANTAGE) != 0) WriteLabelsAgain(); // It's against the other slot's.
+            if ((_shown & TV_Preferences._ADVANTAGE) != 0 || _namesOutsideFocus) WriteLabelsAgain(); // It's against the other slot's, or only the slots' are in full.
             if (_isLoaded && (_zoomed || _fitSlots))
             {
                 _pair = -1;

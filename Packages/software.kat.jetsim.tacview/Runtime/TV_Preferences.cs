@@ -88,6 +88,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _LINE_SHIFT = 8;
         // Bits 12 to 15 were the view radius, which is the table's now. Old saves can still have them set.
         private const int _TEXT_MATCHES = 1 << 16;
+        private const int _LABEL_EVERYTHING = 1 << 17; // Ground units and ships too.
+        private const int _FULL_OUTSIDE_FOCUS = 1 << 18; // Off is the usual, so looks saved before it have names only outside focus.
         // Bits 17 and 18 were HP and fuel as bars, which they always are now. Old saves can still have them set.
         private const int _SIZE_SHIFT = 20;
         private const int _USUAL_SIZE = 4;
@@ -99,7 +101,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // What everyone at the table sees the same, of the display and the looks. The rest is each player's own.
         private const int _DISPLAY_VIEW = _OUTLINED | _FIT_SLOTS | _LABELS_RIGHT | _STEP_MASK << _TEXT_SHIFT | _STEP_MASK << _SCALE_SHIFT | _STEP_MASK << _THICKNESS_SHIFT | _STEP_MASK << _OPACITY_SHIFT;
         private const int _LOOKS_VIEW = _STEP_MASK << _LABEL_OPACITY_SHIFT | _STEP_MASK << _TEXT_OPACITY_SHIFT | _STEP_MASK << _LINE_SHIFT
-            | _TEXT_MATCHES | _TEXT_LEFT;
+            | _TEXT_MATCHES | _TEXT_LEFT | _LABEL_EVERYTHING | _FULL_OUTSIDE_FOCUS;
         // Of those, what live shares too, as it decides where things are on the table: fitting the slots, which zooms.
         private const int _LIVE_DISPLAY_VIEW = _FIT_SLOTS;
         private readonly float[] _labelOpacities = { 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.65f, 0.7f, 0.8f, 0.9f, 1f };
@@ -146,6 +148,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private bool defaultLabelsRight;
         [Tooltip("Labels' lines start on the left, like Tacview's, instead of each in the middle.")]
         [SerializeField] private bool defaultLabelTextLeft;
+        [Tooltip("Ground units and ships get labels too, not only aircraft. Recordings that don't say what each vehicle is, as SaccFlight's, label everything either way.")]
+        [SerializeField] private bool defaultLabelEverything;
+        [Tooltip("While anything's in focus, the other labels only have their names, so a busy area stays readable.")]
+        [SerializeField] private bool defaultNamesOutsideFocus = true;
         [Tooltip("The zoom fits what's in focus every frame: both focus slots when they're full, or else the moving aircraft. The zoom slider is relative to it. Off, it's relative to where most of the recording's aircraft fly.")]
         [SerializeField] private bool defaultFitSlots;
         [Tooltip("The lift vector's, 3-9 line's and waterline's, in percent: 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 600 or 800.")]
@@ -197,6 +203,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject fitSlotsCheck;
         [SerializeField] private GameObject labelsRightCheck;
         [SerializeField] private GameObject textLeftCheck;
+        [SerializeField] private GameObject labelEverythingCheck;
+        [SerializeField] private GameObject namesOutsideFocusCheck;
         [Tooltip("Where the preferences are shown as JSON to copy, and pasted to bring them in.")]
         [SerializeField] private TMP_InputField shareField;
         [Tooltip("What exporting or importing did.")]
@@ -477,7 +485,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 | Nearest(_sizes, 1, defaultTabletSize / 100f) << _SIZE_SHIFT
                 | Nearest(_speedSteps, 1, defaultSpeedStep / 100f) << _SPEED_SHIFT
                 | (defaultTextMatchesOutline ? _TEXT_MATCHES : 0)
-                | (defaultTableView ? 0 : _OWN_VIEW) | (defaultLabelTextLeft ? _TEXT_LEFT : 0);
+                | (defaultTableView ? 0 : _OWN_VIEW) | (defaultLabelTextLeft ? _TEXT_LEFT : 0)
+                | (defaultLabelEverything ? _LABEL_EVERYTHING : 0) | (defaultNamesOutsideFocus ? 0 : _FULL_OUTSIDE_FOCUS);
             _level = _defaultLevel;
             _settings = _defaultSettings;
             _display = _defaultDisplay;
@@ -755,6 +764,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool left = (looks & _TEXT_LEFT) != 0;
             player._SetLabelTextLeft(left);
             if (textLeftCheck) textLeftCheck.SetActive(left);
+            bool everything = (looks & _LABEL_EVERYTHING) != 0;
+            player._SetLabelEverything(everything);
+            if (labelEverythingCheck) labelEverythingCheck.SetActive(everything);
+            bool names = (looks & _FULL_OUTSIDE_FOCUS) == 0;
+            player._SetNamesOutsideFocus(names);
+            if (namesOutsideFocusCheck) namesOutsideFocusCheck.SetActive(names);
 
             player._SetLabelLook(labelOpacity, textOpacity, textMatches);
             player._SetLineThickness(line);
@@ -934,6 +949,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _ToggleFitSlots() => ToggleDisplay(_FIT_SLOTS);
         public void _ToggleLabelsRight() => ToggleDisplay(_LABELS_RIGHT);
         public void _ToggleTextLeft() => ToggleLook(_TEXT_LEFT);
+        public void _ToggleLabelEverything() => ToggleLook(_LABEL_EVERYTHING);
+        public void _ToggleNamesOutsideFocus() => ToggleLook(_FULL_OUTSIDE_FOCUS);
         public void _LabelsFainter() => StepLook(_LABEL_OPACITY_SHIFT, _labelOpacities, 0, -1);
         public void _LabelsStronger() => StepLook(_LABEL_OPACITY_SHIFT, _labelOpacities, 0, 1);
         public void _TextFainter() => StepLook(_TEXT_OPACITY_SHIFT, _textOpacities, 0, -1);

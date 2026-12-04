@@ -714,9 +714,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 CheckRow(list, "Text Matches", "Text in the Outline's Color", 0f, udon, "_ToggleTextMatches", checks),
                 CheckRow(list, "Labels Right", "Labels at the Top Right, Like Tacview", 0f, udon, "_ToggleLabelsRight", checks),
                 CheckRow(list, "Text Left", "Label Text on the Left", 0f, udon, "_ToggleTextLeft", checks),
+                CheckRow(list, "Label Everything", "Labels on Ground Units and Ships", 0f, udon, "_ToggleLabelEverything", checks),
+                CheckRow(list, "Names Outside Focus", "Only Names Outside Focus", 0f, udon, "_ToggleNamesOutsideFocus", checks),
             };
             Set(preferences, ("labelOpacityText", labels), ("textOpacityText", text), ("textMatchesCheck", checks[0]),
-                ("labelsRightCheck", checks[1]), ("textLeftCheck", checks[2]));
+                ("labelsRightCheck", checks[1]), ("textLeftCheck", checks[2]), ("labelEverythingCheck", checks[3]), ("namesOutsideFocusCheck", checks[4]));
             return rows;
         }
 
