@@ -240,6 +240,27 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Vector3 p1 = _positions[next * n + vehicle];
                 Vector3 pBefore = _positions[before * n + vehicle];
                 Vector3 pAfter = _positions[after * n + vehicle];
+                Quaternion q0 = _rotations[frame * n + vehicle];
+                Quaternion q1 = _rotations[next * n + vehicle];
+                int slot = gap * _RIBBON_STEPS * n + vehicle;
+                if (p0.Equals(p1) && p0.Equals(pBefore) && p0.Equals(pAfter) && q0.Equals(q1))
+                {
+                    // Parked, or a ground unit. Every step is the same place, so it has no size and needs no curve.
+                    Vector3 stillRight = q0 * new Vector3(_halfSpans[vehicle], 0f, 0f);
+                    Vector3 stillLeft = -stillRight;
+                    float stillBottom = _bottomCodes[vehicle];
+                    int rows = gap + 1 < gaps ? _RIBBON_STEPS : _RIBBON_STEPS + 1;
+                    for (int step = 0; step < rows; step++)
+                    {
+                        _ribbonVertices[slot] = p0;
+                        _ribbonTangents[slot] = Vector4.zero;
+                        _ribbonNormals[slot] = stillLeft;
+                        _ribbonNormals[half + slot] = stillRight;
+                        _ribbonTimes[slot] = new Vector2(t0 + length * (step * (1f / _RIBBON_STEPS)), stillBottom);
+                        slot += n;
+                    }
+                    continue;
+                }
                 Vector3 move = p1 - p0;
                 float reach = _TELEPORT_SPEED * length;
                 // Not across a respawn or a teleport, and not bent towards one.
@@ -250,14 +271,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if ((pAfter - p1).sqrMagnitude > reachAfter * reachAfter) pAfter = p1 + move;
 
                 Matrix4x4 curve = new Matrix4x4(pBefore, p0, p1, pAfter) * _ribbonBasis;
-                Quaternion q0 = _rotations[frame * n + vehicle];
-                Quaternion q1 = _rotations[next * n + vehicle];
                 Vector3 tip = new Vector3(_halfSpans[vehicle], 0f, 0f);
                 Vector3 lastRight = q1 * tip;
                 curve.m30 = Vector3.Distance(lastRight, q0 * tip); // For the tangents' w.
                 // Flying backwards, the front of the mesh is the bottom.
                 float bottom = Vector3.Dot(q0 * Vector3.forward, move) < -0.5f ? -_bottomCodes[vehicle] : _bottomCodes[vehicle];
-                int slot = gap * _RIBBON_STEPS * n + vehicle;
                 for (int step = 0; step < _RIBBON_STEPS; step++)
                 {
                     float s = step * (1f / _RIBBON_STEPS);
