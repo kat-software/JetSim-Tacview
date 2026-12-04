@@ -133,6 +133,14 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - Zoom goes from all the way in at the left to the whole map at the right, faster further out. Aircraft never shrink below their least size.
 - Loading a recording opens zoomed on where its aircraft are, not on the whole map.
 
+## Graph
+
+- Open **Graph** with a VR laser and a mouse. It covers the whole tablet, and only **Close** closes it. Its lines and names are in the sides' colours, a second aircraft of a side in a colour of its own, and the list has each aircraft's callsign and type. Read the lines and the 0 on the left in VR, in both eyes, from a step back.
+- Its playback buttons and timeline work like the table's, on A and on B in a shared replay, and grey out for B when A locks. Clicking the chart does nothing.
+- Put two aircraft from a real dogfight in **Slot 1** and **Slot 2** from the graph. The bar moves to slot 1's end when slot 1 gets behind slot 2 pointing at its tail, to slot 2's when slot 2 does, and stays near the middle when they're side by side or tail to tail. A head-on pass is neutral on the bar, and both labels say DEF. Compare it with what the pilots say happened.
+- Turn on **Advantage** in the preferences: each label says OFF, NEU or DEF, and changes when the slots change.
+- On Quest, open the graph during a replay and write down the frame rate with it open and closed.
+
 ## Walking away
 
 25. Outside the table's zone, its UI is off and nothing on it moves. Walking in turns it on, with the shared recording at the same time as everyone else's.
