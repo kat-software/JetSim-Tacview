@@ -20,7 +20,7 @@ float4 _Udon_TV_Powers; // s, s squared, s cubed and 1.
 float4 _Udon_TV_Turns; // Which slot has the pair's first rotation: 0 or 1.
 float4x4 _Udon_TV_MapToWorld;
 float4x4 _Udon_TV_WorldToMap;
-float4 _Udon_TV_View; // The view's radius and how much of it fades, in map units.
+float4 _Udon_TV_View; // The view's radius and how much of it fades, in map units, and how much bigger the models are than they were made.
 
 // VRChat's mirror camera, for the labels' turn in a mirror.
 uniform float _VRChatMirrorMode;
@@ -110,8 +110,14 @@ float TV_Share(float3 position)
     return share * share * (3 - 2 * share);
 }
 
-// What turns the parked renderer's world into where the vehicle is: out to map root space, turned and moved there, and back.
-// Shares are 1 for what isn't placed.
+// A zoom since the models were made bigger or smaller makes them this much bigger, so they needn't be made again.
+float TV_Size()
+{
+    return _Udon_TV_View.z > 0 ? _Udon_TV_View.z : 1;
+}
+
+// What turns the parked renderer's world into where the vehicle is: out to map root space, turned, sized and moved there,
+// and back. Shares are 1 for what isn't placed.
 float4x4 TV_Placement(float vehicle, out float share)
 {
     share = 1;
@@ -119,7 +125,7 @@ float4x4 TV_Placement(float vehicle, out float share)
     int i = (int)vehicle;
     float3 position = TV_Position(i);
     share = TV_Share(position);
-    return mul(_Udon_TV_MapToWorld, mul(TV_Affine(TV_Turn(i), position), _Udon_TV_WorldToMap));
+    return mul(_Udon_TV_MapToWorld, mul(TV_Affine(TV_Turn(i) * TV_Size(), position), _Udon_TV_WorldToMap));
 }
 
 // Its inverse.
@@ -128,7 +134,7 @@ float4x4 TV_Unplacement(float vehicle)
     if (vehicle < 0) return float4x4(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
     int i = (int)vehicle;
     float3 position = TV_Position(i);
-    float3x3 back = transpose(TV_Turn(i));
+    float3x3 back = transpose(TV_Turn(i)) / TV_Size();
     return mul(_Udon_TV_MapToWorld, mul(TV_Affine(back, -mul(back, position)), _Udon_TV_WorldToMap));
 }
 

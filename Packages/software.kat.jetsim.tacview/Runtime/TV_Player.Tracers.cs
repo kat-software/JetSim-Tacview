@@ -307,10 +307,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int s = 0; s < systemCount; s++)
             {
                 ParticleSystem.MainModule main = _tracerSystems[s].main;
-                main.gravityModifierMultiplier = _tracerScales[s] * ratio * _inverseScale;
+                main.gravityModifierMultiplier = _tracerScales[s] * ratio * _particleScale;
             }
             // As much bigger as the aircraft are, and never so thin they're lost, scaled likewise.
-            _tracerWidth = Mathf.Max(_TRACER_WIDTH * _inverseScale * _objectScale, _MIN_TRACER_WIDTH * _preferredScale);
+            _tracerWidth = Mathf.Max(_TRACER_WIDTH * _particleScale * _objectScale, _MIN_TRACER_WIDTH * _preferredScale);
         }
 
         /// <summary>
@@ -341,6 +341,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Transform tracers = copy.transform;
             tracers.SetParent(_mapRoot, false);
             tracers.localPosition = -_shift;
+            tracers.localScale = Vector3.one * (_inverseScale / _particleScale);
             tracers.localRotation = Quaternion.identity;
             ParticleSystem system = copy.GetComponent<ParticleSystem>();
             AddCutMaterial(copy.GetComponent<Renderer>().material);
@@ -437,9 +438,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (outside > _viewRadius + speed * life) return;
             life = Mathf.Min(life, (outside + _viewRadius) / speed);
 
+            // At the scale the systems were laid out at, which their transforms scale to the zoom's.
             var emit = new ParticleSystem.EmitParams();
-            emit.position = place;
-            emit.velocity = velocity * _inverseScale;
+            emit.position = (position - _worldCentre) * _particleScale;
+            emit.velocity = velocity * _particleScale;
             emit.startLifetime = life;
             emit.startSize = _tracerWidth;
             _tracerSystems[_bulletSystems[bullet]].Emit(emit, 1);

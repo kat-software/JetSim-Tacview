@@ -752,7 +752,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
         public static void BuildFitSlots(RectTransform list, TV_Preferences preferences)
         {
             var check = new List<GameObject>();
-            CheckRow(list, "Fit Slots", "Zoom to Fit Both Focus Slots", 0f, Udon(preferences), "_ToggleFitSlots", check);
+            CheckRow(list, "Fit Slots", "Zoom to Fit", 0f, Udon(preferences), "_ToggleFitSlots", check);
             Set(preferences, ("fitSlotsCheck", check[0]));
         }
 

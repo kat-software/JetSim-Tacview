@@ -149,13 +149,26 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             VRCShader.SetGlobalVector(_turnsId, new Vector4(_turnsFrom, 0f, 0f, 0f));
         }
 
-        /// <summary>Where the map root is, and how far the view reaches on it.</summary>
+        /// <summary>
+        /// Where the map root is, and how far the view reaches on it. The curves were worked out at the scale the frame pair
+        /// started at, so a zoom since only scales the map matrices, which spreads the vehicles out without making them bigger,
+        /// and the view's radius in the curves' units. Models get as much bigger as they would laid out again, as a size.
+        /// </summary>
         private void UploadMap(Matrix4x4 worldToMap)
         {
             if (!_awake || !_placementReady) return; // Nothing's loaded yet, which uploads it again.
+            float spread = _inverseScale / _curveScale;
+            float size = _inverseScale * _objectScale / _sizeScale;
+            Matrix4x4 mapToWorld = _mapRoot.localToWorldMatrix;
+            if (spread != 1f)
+            {
+                mapToWorld = mapToWorld * Matrix4x4.Scale(new Vector3(spread, spread, spread));
+                float back = 1f / spread;
+                worldToMap = Matrix4x4.Scale(new Vector3(back, back, back)) * worldToMap;
+            }
             VRCShader.SetGlobalMatrix(_worldToMapId, worldToMap);
-            VRCShader.SetGlobalMatrix(_mapToWorldId, _mapRoot.localToWorldMatrix);
-            VRCShader.SetGlobalVector(_viewId, new Vector4(_viewRadius, _viewFade, 0f, 0f));
+            VRCShader.SetGlobalMatrix(_mapToWorldId, mapToWorld);
+            VRCShader.SetGlobalVector(_viewId, new Vector4(_viewRadius / spread, _viewFade / spread, size, 0f));
         }
 
         #endregion // PLACEMENT

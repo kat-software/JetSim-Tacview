@@ -7,13 +7,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// Zoomed in, the map and everything on it get bigger together, and the table's middle follows the middle of the
     /// aircraft, sideways, or with followHeight in height too. Where that is follows the same curve between frames as the
     /// aircraft do, so it's worked out once per frame pair. Anything past the viewer's radius fades out and is hidden, however
-    /// high it is. At a zoom of 1 the table shows the whole map, around its world centre. Zoom is the viewer's own and isn't synced.
+    /// high it is. At a zoom of 1 the table shows the whole map, around its world centre.
+    ///
+    /// The zoom shown is a fit times the viewer's own zoom, which SetZoom sets, so the viewer's is relative to the fit and
+    /// fitting never changes it. With fitting on, the fit is worked out every frame from where the models are drawn then:
+    /// both focus slots, or else the moving aircraft around the table's middle. Off, it's the loaded recording's busy area.
+    ///
+    /// Laying everything out again for a zoom is slow, so a new zoom only scales what's laid out: the shaders' placement,
+    /// through the map matrices they get, the map content, and the tracer and decoy systems. What Udon places each frame
+    /// uses the new scale. The next frame pair's curves are worked out at it, and only a big change lays it all out again.
     /// </remarks>
     public partial class TV_Player
     {
         #region ZOOM
 
-        /// <summary>How far SetZoom goes.</summary>
+        /// <summary>How far SetZoom goes, in and out.</summary>
         public const float _MAX_ZOOM = 100f;
 
         private const float _ZOOMED = 1.001f; // From here it counts as zoomed in.
@@ -27,8 +35,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _BUSY_MARGIN = 1.25f;
         private const float _BUSY_WEIGHT = 0.5f; // An aircraft counts from half the full weight's speed.
 
-        private float _zoom = 1f;
+        private const float _FIT_MARGIN = 1.3f; // How much more room than both focus slots need.
+        private const float _FIT_SPREAD = 1.6f; // Times the moving aircraft's spread, as a root mean square: a bit more than holds 80% of a round crowd.
+        private const float _FIT_PRIOR = 0.001f; // How much the busy area counts towards the spread, as a thousandth of an aircraft, so there's one with nothing moving.
+        private const float _ROOM = 1.5f; // How much further out than the view vehicles are kept on, as the zoom can go out before the next pair.
+        private const float _RELAYOUT = 2f; // How far the zoom goes from the tracers' and decoys' before it's all laid out again.
+
+        private float _zoom = 1f; // As shown: the fit times the viewer's, from 1 to _MAX_ZOOM.
+        private float _viewerZoom = 1f; // Relative to the fit, as SetZoom sets it.
+        private float _fit = 1f; // With fitting on, the zoom that fits what's in focus now.
         private float _busyZoom = 1f; // The loaded recording's.
+        private float _curveScale = 1f; // The _inverseScale the frame pair's curves were worked out at.
+        private float _sizeScale = 1f; // How much bigger than real the models were made, for _inverseScale and _objectScale then.
+        private float _particleScale = 1f; // The _inverseScale tracers and decoys are emitted at.
+        private bool _viewScaled; // The shaders need the map matrices again.
+        private bool _relaying; // Laying it out again inside ApplyTime, which does it once.
+        private float[] _fitWeights = new float[0]; // How much each aircraft counts towards the spread at the pair's first frame,
+        private float[] _fitNextWeights = new float[0]; // and at its second.
+        private int _fitPair = -1; // The pair those are for.
         private bool _zoomed;
         private float _tableScale = 1f;
         private Vector2 _mapHalfSize;
@@ -50,10 +74,184 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void SetZoom_Internal(float zoom)
         {
-            zoom = Mathf.Clamp(zoom, 1f, _MAX_ZOOM);
-            if (zoom == _zoom) return;
+            zoom = Mathf.Clamp(zoom, 1f / _MAX_ZOOM, _MAX_ZOOM);
+            if (zoom == _viewerZoom) return;
+            _viewerZoom = zoom;
+            Rezoom();
+        }
+
+        /// <summary>The zoom to show: the fit, or the busy area's, times the viewer's.</summary>
+        private float WantedZoom() => Mathf.Clamp((_fitSlots ? _fit : _busyZoom) * _viewerZoom, 1f, _MAX_ZOOM);
+
+        /// <summary>Shows the zoom wanted now, outside ApplyTime.</summary>
+        private void Rezoom()
+        {
+            if (!_isLoaded || !_mapRoot)
+            {
+                ApplyView();
+                return;
+            }
+            float zoom = WantedZoom();
+            if (zoom == _zoom || KeepsUnzoomed(zoom)) return;
+            // Back to the whole map, it's laid out as it was before zooming in, without following anything.
+            if (zoom > _ZOOMED && CanScaleTo(zoom)) ScaleTo(zoom);
+            else LayOutView();
+            ApplyTime();
+        }
+
+        /// <summary>Zoomed out, a zoom that's still zoomed out shows the same, so it only needs remembering.</summary>
+        private bool KeepsUnzoomed(float zoom)
+        {
+            if (_zoomed || zoom > _ZOOMED) return false;
             _zoom = zoom;
-            ApplyView();
+            return true;
+        }
+
+        /// <summary>
+        /// Whether a zoom only needs what's laid out scaled, rather than laying it out again. Zoomed out, the table doesn't
+        /// follow anything, and the curves are around the world centre, so zooming in lays it out.
+        /// </summary>
+        private bool CanScaleTo(float zoom)
+        {
+            if (!_zoomed) return false;
+            float ratio = zoom / _tableScale / _particleScale;
+            return ratio < _RELAYOUT && ratio > 1f / _RELAYOUT;
+        }
+
+        /// <summary>
+        /// A zoom by scaling what's laid out. The shaders get it through their map matrices, the next time the cut is
+        /// updated, and Udon places the rest at the new scale as it goes.
+        /// </summary>
+        private void ScaleTo(float zoom)
+        {
+            _zoom = zoom;
+            _inverseScale = zoom / _tableScale;
+            UpdateObjectScale();
+            float across = 2f * _viewRadius / _inverseScale * _ROOM;
+            _mapBounds = new Bounds(Vector3.zero, new Vector3(across, _MAP_HEIGHT, across));
+            ScaleContent();
+            Vector3 particles = Vector3.one * (_inverseScale / _particleScale);
+            foreach (ParticleSystem system in _tracerSystems) system.transform.localScale = particles;
+            ScaleDecoys(particles);
+            _viewScaled = true;
+        }
+
+        /// <summary>
+        /// The fit for where things are drawn now, and the zoom for it. Called by ApplyTime with how far along the pair it is,
+        /// before anything's placed at the scale. Returns false if it laid everything out again, and applied the time itself.
+        /// </summary>
+        private bool FitNow(Vector3 powers)
+        {
+            if (!_fitSlots || _relaying) return true;
+            _fit = FitFor(powers);
+            float zoom = WantedZoom();
+            if (zoom == _zoom || KeepsUnzoomed(zoom)) return true;
+            if (CanScaleTo(zoom)) // Fitting down to the whole map, it stays zoomed in, rather than going back and forth.
+            {
+                ScaleTo(zoom);
+                return true;
+            }
+            _relaying = true;
+            LayOutView();
+            ApplyTime();
+            _relaying = false;
+            return false;
+        }
+
+        /// <summary>
+        /// The zoom that holds what's in focus on the table, where the models are drawn now: both focus slots, or else the
+        /// moving aircraft around the table's middle, out to well past their spread.
+        /// </summary>
+        private float FitFor(Vector3 powers)
+        {
+            float reach; // In metres from the table's middle.
+            if (IsTarget(_slot0) && IsTarget(_slot1) && _slot0 != _slot1)
+                reach = Mathf.Max(ReachOf(_slot0, powers), ReachOf(_slot1, powers)) * _FIT_MARGIN;
+            else reach = SpreadAt(powers) * _FIT_SPREAD;
+            return Mathf.Clamp(ShownMetres() / Mathf.Max(reach, 1f), 1f, _MAX_ZOOM);
+        }
+
+        /// <summary>How far from the middle the table shows, in world metres, at a zoom of 1, before things fade.</summary>
+        private float ShownMetres() => (_viewRadius - _viewFade) * _tableScale;
+
+        /// <summary>How far a focus slot's target is from the table's middle now, sideways, in metres.</summary>
+        private float ReachOf(int target, Vector3 powers)
+        {
+            Vector3 place;
+            if (target < _WEAPON_TARGET) place = _curves[target].MultiplyPoint3x4(powers); // From the middle, as the shaders draw it.
+            else
+            {
+                place = (WeaponAt(target - _WEAPON_TARGET, _time) - _worldCentre) * _curveScale;
+                if (_zoomed) place -= _focusCurve.MultiplyPoint3x4(powers);
+            }
+            return Mathf.Sqrt(place.x * place.x + place.z * place.z) / _curveScale;
+        }
+
+        /// <summary>
+        /// How far the moving aircraft are from the table's middle now, as a root mean square, in metres. The faster one is,
+        /// up to the full weight's speed, the more it counts, so parked ones don't hold the zoom out, and one that's dying
+        /// fades out of it. The busy area counts a little, so there's a spread with nothing moving.
+        /// </summary>
+        private float SpreadAt(Vector3 powers)
+        {
+            float s = powers.x;
+            float busy = ShownMetres() / (_busyZoom * _FIT_SPREAD) * _curveScale;
+            float total = _FIT_PRIOR;
+            float sum = _FIT_PRIOR * busy * busy;
+            int n = _vehicleCount;
+            float[] from = _fitWeights;
+            float[] to = _fitNextWeights;
+            for (int i = 0; i < n; i++)
+            {
+                float w0 = from[i];
+                float w1 = to[i];
+                if (w0 + w1 <= 0f || !_present[i]) continue;
+                float weight = (w0 + (w1 - w0) * s) * _planeAlpha[i];
+                Vector3 place = _curves[i].MultiplyPoint3x4(powers);
+                sum += (place.x * place.x + place.z * place.z) * weight;
+                total += weight;
+            }
+            return Mathf.Sqrt(sum / total) / _curveScale;
+        }
+
+        /// <summary>How much each aircraft counts towards the spread at a pair's two frames. Playing on, the first is the last pair's second.</summary>
+        private void WeighForFit(int pair, int next)
+        {
+            int n = _vehicleCount;
+            if (_fitWeights.Length < n)
+            {
+                _fitWeights = new float[n];
+                _fitNextWeights = new float[n];
+                _fitPair = -1;
+            }
+            if (_fitPair >= 0 && pair == _fitPair + 1)
+            {
+                float[] was = _fitWeights;
+                _fitWeights = _fitNextWeights;
+                _fitNextWeights = was;
+            }
+            else if (pair != _fitPair) WeighAt(pair, _fitWeights);
+            if (pair != _fitPair) WeighAt(next, _fitNextWeights);
+            _fitPair = pair;
+        }
+
+        /// <summary>How much each aircraft counts at a frame, by its speed to the next frame, or from the one before at the last.</summary>
+        private void WeighAt(int frame, float[] weights)
+        {
+            int n = _vehicleCount;
+            int last = _frameCount - 1;
+            int from = frame < last || last == 0 ? frame : frame - 1;
+            int to = from < last ? from + 1 : from;
+            float dt = _frameTimes[to] - _frameTimes[from];
+            int rowFrom = from * n;
+            int rowTo = to * n;
+            float perSpeed = dt > 0f ? 1f / (dt * _FULL_WEIGHT_SPEED) : 0f;
+            float teleport = _TELEPORT_SPEED / _FULL_WEIGHT_SPEED;
+            for (int i = 0; i < n; i++)
+            {
+                float speed = Vector3.Distance(_positions[rowFrom + i], _positions[rowTo + i]) * perSpeed; // In full weight speeds.
+                weights[i] = speed < teleport ? Mathf.Min(speed, 1f) : 0f;
+            }
         }
 
         private void SetFollowHeight_Internal(bool follow)
@@ -91,6 +289,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>The scale and the bounds for the zoom.</summary>
         private void ApplyZoom()
         {
+            _zoom = WantedZoom();
             _zoomed = _zoom > _ZOOMED;
             float zoom = _zoomed ? _zoom : 1f;
             _inverseScale = zoom / _tableScale;
@@ -98,7 +297,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _viewFade = _viewRadius * _FADE_SHARE;
             _viewSquared = _viewRadius * _viewRadius;
             _wholeSquared = (_viewRadius - _viewFade) * (_viewRadius - _viewFade);
-            float across = 2f * _viewRadius / _inverseScale;
+            float across = 2f * _viewRadius / _inverseScale * _ROOM;
             _mapBounds = new Bounds(Vector3.zero, new Vector3(across, _MAP_HEIGHT, across));
             if (_zoomed)
             {
@@ -107,6 +306,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _focusPair = -1;
             UpdateObjectScale();
             ScaleContent();
+            _cutStale = true;
+            // Everything's laid out at this scale now, or will be before it's drawn.
+            _curveScale = _inverseScale;
+            _sizeScale = _inverseScale * _objectScale;
+            _particleScale = _inverseScale;
+            foreach (ParticleSystem system in _tracerSystems) system.transform.localScale = Vector3.one;
+            ScaleDecoys(Vector3.one);
             if (!_zoomed) SetShift(Vector3.zero);
             else PlaceContent();
         }

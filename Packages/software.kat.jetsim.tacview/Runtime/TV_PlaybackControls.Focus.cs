@@ -170,7 +170,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by TV_Graph, for its own slot buttons.</remarks>
         internal bool _CanPickSlots() => (!TableView() || CanControl()) && player.IsLoaded;
 
-        /// <summary>The zoom slider and text, when the zoom changed by itself, as it does fitting both slots.</summary>
+        /// <summary>The zoom slider and text, for the zoom relative to the fit, which fitting doesn't change.</summary>
         private void ShowZoom()
         {
             float shown = player.Zoom;

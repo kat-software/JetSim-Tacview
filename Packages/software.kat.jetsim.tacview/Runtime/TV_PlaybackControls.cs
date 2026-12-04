@@ -67,7 +67,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private Slider timeline;
         [SerializeField] private TextMeshProUGUI timeText;
         [SerializeField] private TextMeshProUGUI speedText;
-        [Tooltip("Zooms the table out, just for you, from all the way in at 0 to the whole map at 1. Point its On Value Changed at _OnZoomChanged.")]
+        [Tooltip("Zooms the table in or out from the fit, from all the way in at 0, through the fit at 0.5, to all the way out at 1. Point its On Value Changed at _OnZoomChanged.")]
         [SerializeField] private Slider zoomSlider;
         [SerializeField] private TextMeshProUGUI zoomText;
         [Tooltip("Says whether the zoomed in view follows the aircraft's height, such as the text of a button whose On Click is _ToggleFollowHeight.")]
@@ -195,7 +195,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private VRCTweenHandle _timelineTween;
         private VRCTweenHandle _permissions;
         private const float _LEFT_DELAY = 1f;
-        private float _ownZoom = 1f; // The local player's, kept while the table's view shows.
+        private float _ownZoom = 1f; // The local player's, relative to the fit, kept while the table's view shows.
         private bool _ownFollow;
         private bool _defaultFollow;
         private bool _showsTable; // Whether the table's view was last applied, rather than the local player's own.
@@ -245,7 +245,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>UdonSynced. TV_Preferences' looks bits, likewise.</remarks>
         [UdonSynced] private int _syncedLooks;
         /// <remarks>UdonSynced</remarks>
-        [UdonSynced] private float _syncedZoom = 1f;
+        [UdonSynced] private float _syncedZoom = 1f; // Relative to the fit, which each client works out.
         /// <remarks>UdonSynced</remarks>
         [UdonSynced] private bool _syncedFollow;
         /// <remarks>UdonSynced. The focus slots: see TV_Player.GetSlot.</remarks>
@@ -477,7 +477,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _previewing = true;
             _previewSaved = false;
             player.LoadLastRecording();
-            ZoomToBusy();
             // A lead-in from live before the recording isn't part of it.
             if (player.FirstTime < 0f) player.SetTrim(0f, player.Duration);
             player.SetSpeed(1f);
@@ -623,7 +622,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _previewReader = reader;
             _previewBytes = data;
             player._LoadDecoded(reader);
-            ZoomToBusy();
             player.SetSpeed(1f);
             StartTimers();
             UpdatePermissionUI();
@@ -1163,7 +1161,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     {
                         _loadedShareId = _syncedShareId;
                         player._LoadDecoded(share._GetReader());
-                        ZoomToBusy();
                     }
                 }
                 else if (player.IsLoaded) player.Unload();
@@ -1252,7 +1249,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
 
             UpdateTimeText();
-            ShowZoom(); // Fitting both focus slots changes it as it plays.
             StartTimelineTween();
             _tick = VRCTween.DelayedCall(this, nameof(_Tick), _TICK_INTERVAL);
         }
@@ -1406,7 +1402,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void UpdateTimeUI()
         {
-            ShowZoom(); // Fitting both focus slots changes it as it plays.
             UpdateSlotUI();
             if (liveText) liveText.text = !_live ? "Live" : player._IsFollowingLive() ? "Stop Live" : "Live";
             if (_live)
@@ -1555,33 +1550,32 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _OnZoomChanged() => ZoomView(ZoomAt(zoomSlider.value));
 
         /// <summary>
-        /// The zoom at a place along the slider, which zooms out from all the way in at 0 to the whole map at 1, each step
-        /// further than the one before it: the zoom is _MAX_ZOOM to the power of 1 - value².
+        /// The zoom relative to the fit at a place along the slider: the fit in the middle, zooming in to the left and out
+        /// to the right, each step further than the one before it. Half a slider from the middle is a zoom of _MAX_ZOOM, or
+        /// 1 / _MAX_ZOOM, to the power of the distance squared.
         /// </summary>
-        private static float ZoomAt(float value) => Mathf.Pow(TV_Player._MAX_ZOOM, 1f - value * value);
-
-        private static float SliderAt(float zoom) => Mathf.Sqrt(Mathf.Clamp01(1f - Mathf.Log(zoom) / Mathf.Log(TV_Player._MAX_ZOOM)));
-
-        /// <summary>Zooms to where most of a just loaded recording's aircraft fly: the local player's own view, or the table's, for whoever owns the controls.</summary>
-        private void ZoomToBusy()
+        private static float ZoomAt(float value)
         {
-            if (!TableView())
-            {
-                player.SetZoom(player.BusyZoom);
-                ShowZoom();
-                return;
-            }
-            if (!Networking.IsOwner(gameObject) || !CanControl()) return;
-            StartView();
-            _syncedZoom = player.BusyZoom;
-            CommitView();
+            float from = 1f - 2f * value; // 1 all the way in, -1 all the way out.
+            return Mathf.Pow(TV_Player._MAX_ZOOM, from * Mathf.Abs(from));
+        }
+
+        private static float SliderAt(float zoom)
+        {
+            float power = Mathf.Clamp(Mathf.Log(zoom) / Mathf.Log(TV_Player._MAX_ZOOM), -1f, 1f);
+            return 0.5f - 0.5f * Mathf.Sign(power) * Mathf.Sqrt(Mathf.Abs(power));
         }
 
         /// <summary>The local player's own zoom, or the table's for everyone if they can change it.</summary>
         private void ZoomView(float zoom)
         {
-            if (!TableView()) player.SetZoom(zoom);
-            else if (CanControl())
+            if (!TableView())
+            {
+                player.SetZoom(zoom);
+                ShowZoom();
+                return;
+            }
+            if (CanControl())
             {
                 StartView();
                 _syncedZoom = zoom;
@@ -1595,8 +1589,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by TV_Keybinds.</remarks>
         internal void _ZoomBy(float share)
         {
-            if (zoomSlider) zoomSlider.value = SliderAt(Mathf.Clamp(player.Zoom * Mathf.Pow(TV_Player._MAX_ZOOM, share), 1f, TV_Player._MAX_ZOOM)); // It tells _OnZoomChanged.
-            else player.SetZoom(player.Zoom * Mathf.Pow(TV_Player._MAX_ZOOM, share));
+            float zoom = Mathf.Clamp(player.Zoom * Mathf.Pow(TV_Player._MAX_ZOOM, share), 1f / TV_Player._MAX_ZOOM, TV_Player._MAX_ZOOM);
+            if (zoomSlider) zoomSlider.value = SliderAt(zoom); // It tells _OnZoomChanged.
+            else ZoomView(zoom);
         }
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>

@@ -83,6 +83,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Transform decoys = copy.transform;
             decoys.SetParent(_mapRoot, false);
             decoys.localPosition = -_shift;
+            decoys.localScale = Vector3.one * (_inverseScale / _particleScale);
             decoys.localRotation = Quaternion.identity;
             ParticleSystem system = copy.GetComponent<ParticleSystem>();
             ParticleSystem.LimitVelocityOverLifetimeModule air = system.limitVelocityOverLifetime;
@@ -98,7 +99,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void SetDecoyGravity()
         {
             float physicsGravity = Physics.gravity.magnitude;
-            float multiplier = physicsGravity > 0f ? _bulletGravity.magnitude / physicsGravity * _inverseScale : 0f;
+            float multiplier = physicsGravity > 0f ? _bulletGravity.magnitude / physicsGravity * _particleScale : 0f;
             if (_flareSystem) SetGravity(_flareSystem, multiplier);
             if (_chaffSystem) SetGravity(_chaffSystem, multiplier);
             // As much bigger as the aircraft are, by the viewer's Scale.
@@ -182,9 +183,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Vector3 place = (position - _worldCentre) * _inverseScale;
                 if (!IsNearView(place - _shift)) continue; // They drift in and out, and their shader fades them.
 
+                // At the scale the systems were laid out at, which their transforms scale to the zoom's.
                 var emit = new ParticleSystem.EmitParams();
-                emit.position = place;
-                emit.velocity = (terminal + left * slowed) * _inverseScale;
+                emit.position = (position - _worldCentre) * _particleScale;
+                emit.velocity = (terminal + left * slowed) * _particleScale;
                 emit.startLifetime = _DECOY_LIFE - since;
                 if (_speed < 0f)
                 {
@@ -234,6 +236,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_flareSystem) _flareSystem.transform.localPosition = -shift;
             if (_chaffSystem) _chaffSystem.transform.localPosition = -shift;
+        }
+
+        /// <summary>A zoom since they were laid out, as the tracers'.</summary>
+        private void ScaleDecoys(Vector3 scale)
+        {
+            if (_flareSystem) _flareSystem.transform.localScale = scale;
+            if (_chaffSystem) _chaffSystem.transform.localScale = scale;
         }
 
         #endregion // DECOYS

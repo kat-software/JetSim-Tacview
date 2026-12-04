@@ -86,16 +86,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [PublicAPI]
         public void SetTrim(float start, float end) => SetTrim_Internal(start, end);
 
-        /// <summary>How far the table is zoomed in, from 1 for the whole map.</summary>
+        /// <summary>The local player's zoom, relative to the fit: 1 shows just what fits, 2 twice as close.</summary>
         [PublicAPI]
-        public float Zoom => _zoom;
+        public float Zoom => _viewerZoom;
 
-        /// <summary>The zoom that shows where most of the loaded recording's aircraft fly. The controls zoom to it when a recording loads.</summary>
+        /// <summary>How far the table is zoomed in now, from 1 for the whole map: the fit times <see cref="Zoom"/>.</summary>
+        [PublicAPI]
+        public float ShownZoom => _zoom;
+
+        /// <summary>The zoom that shows where most of the loaded recording's aircraft fly. With fitting off, it's what <see cref="Zoom"/> is relative to.</summary>
         [PublicAPI]
         public float BusyZoom => _busyZoom;
 
-        /// <summary>Zooms the table in on the middle of the aircraft, following it. Only for the local player.</summary>
-        /// <param name="zoom">From 1, the whole map, to <see cref="_MAX_ZOOM"/>.</param>
+        /// <summary>
+        /// Zooms the table in on the middle of the aircraft, following it, or out, relative to the fit, which fitting changes
+        /// as it goes without changing this. Only for the local player.
+        /// </summary>
+        /// <param name="zoom">From 1 / <see cref="_MAX_ZOOM"/> to <see cref="_MAX_ZOOM"/>; 1 is the fit. The zoom shown stays between 1, the whole map, and <see cref="_MAX_ZOOM"/>.</param>
         [PublicAPI]
         public void SetZoom(float zoom) => SetZoom_Internal(zoom);
 

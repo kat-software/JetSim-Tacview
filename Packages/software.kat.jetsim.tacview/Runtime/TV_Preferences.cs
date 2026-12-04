@@ -70,7 +70,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // How things look: two bits, then 4 bits for each step.
         private const int _OUTLINED = 1;
         // 2 was Enlarge When Zoomed Out, before objects always kept a least size.
-        private const int _FIT_SLOTS = 4; // Zooms to fit both focus slots.
+        private const int _FIT_SLOTS = 4; // Zooms to fit what's in focus.
         private const int _LABELS_RIGHT = 8; // Labels to the top right of their aircraft, like Tacview's.
         private const int _STEP_MASK = 15;
         private const int _TEXT_SHIFT = 4;
@@ -149,7 +149,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private bool defaultLabelTextLeft;
         [SerializeField] private bool defaultHealthBar = true;
         [SerializeField] private bool defaultFuelBar = true;
-        [Tooltip("With two aircraft or weapons in the focus slots, the zoom changes by itself so both stay on the table.")]
+        [Tooltip("The zoom fits what's in focus every frame: both focus slots when they're full, or else the moving aircraft. The zoom slider is relative to it. Off, it's relative to where most of the recording's aircraft fly.")]
         [SerializeField] private bool defaultFitSlots;
         [Tooltip("The lift vector's, 3-9 line's and waterline's, in percent: 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 600 or 800.")]
         [SerializeField] private float defaultLineThickness = 100f;

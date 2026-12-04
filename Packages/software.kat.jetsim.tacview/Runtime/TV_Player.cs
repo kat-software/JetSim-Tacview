@@ -276,8 +276,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 enabled = false;
                 return;
             }
-            // Playing applies the replay anyway, a little further down.
-            if (_fitting && StepFit() && !_isPlaying && !(_live && _liveFollowing)) ApplyTime();
             if (_live) LiveStep();
             if (_preparing) Prepare();
             if (_ribbonWait > 0f) _ribbonWait -= Time.deltaTime;
@@ -316,7 +314,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (labelPrefab && ShowsLabels()) UpdateNextLabel();
                 UpdateCut();
             }
-            else if (!_preparing && _ribbonSlot < 0 && _weaponTrailWanted < 0 && !_fitting)
+            else if (!_preparing && _ribbonSlot < 0 && _weaponTrailWanted < 0)
             {
                 enabled = false;
             }
@@ -415,6 +413,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             PrepareMap();
             if (!_live) FitRecording();
             _busyZoom = _live ? 1f : FitBusy();
+            _fit = _busyZoom; // Until the first frame's.
+            _fitPair = -1;
+            ApplyZoom();
 
             _duration = _frameTimes[_frameCount - 1];
             _trimStart = _frameTimes[0]; // A live capture that dropped its oldest frames starts later.
@@ -789,7 +790,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float s = _pairLength > 0f ? Mathf.Clamp01((_time - _pairStart) / _pairLength) : 0f;
             float s2 = s * s;
             Vector3 powers = new Vector3(s, s2, s2 * s);
-            if (_zoomed) SetShift(_focusCurve.MultiplyPoint3x4(powers));
+            if (!FitNow(powers)) return; // It laid everything out again, and applied the time.
+            float spread = _inverseScale / _curveScale; // A zoom since the pair's curves were worked out.
+            if (_zoomed) SetShift(_focusCurve.MultiplyPoint3x4(powers) * spread);
             VRCShader.SetGlobalVector(_powersId, new Vector4(s, s2, s2 * s, 1f));
             UpdateCut();
             if (_ribbonRoot) _ribbonMaterial.SetFloat(_ribbonNowId, _time);
@@ -815,7 +818,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 bool visible = _onMap[i] && _present[i] && alpha > 0f;
                 if (hasLinks && visible)
                 {
-                    Vector3 place = _curves[i].MultiplyPoint3x4(powers);
+                    Vector3 place = _curves[i].MultiplyPoint3x4(powers) * spread;
                     visible = IsOverTable(place) && EdgeShare(place) > 0f;
                     _places[i] = place;
                 }
@@ -846,7 +849,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void SetPair(int pair)
         {
             _pair = pair;
-            if (_fitSlots) WantFit();
             int last = _frameCount - 1;
             int before = pair > 0 ? pair - 1 : 0;
             int next = pair < last ? pair + 1 : last;
@@ -868,6 +870,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // table, and each vehicle's curve is its points times it. Its columns weigh (before, p0, p1, after) for s, s², s³
             // and the constant.
             float k = _inverseScale;
+            if (_curveScale != k) _viewScaled = true; // The shaders' map matrices only had the zoom since the last pair.
+            _curveScale = k;
+            if (_fitSlots) WeighForFit(pair, next);
             Matrix4x4 basis = new Matrix4x4(
                 new Vector4(-a * k, 0f, a * k, 0f),
                 new Vector4(2f * a * k, (b - 3f) * k, (3f - 2f * a) * k, -b * k),

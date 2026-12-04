@@ -155,14 +155,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _ribbonMaterial.SetFloat("_MapScale", _inverseScale);
                 _ribbonMaterial.SetFloat("_WidthScale", _objectScale);
             }
-            _cutStale = true;
             ApplyRim();
         }
 
         private void UpdateCut()
         {
-            if (!_cutStale && !_mapRoot.hasChanged) return;
+            if (!_cutStale && !_mapRoot.hasChanged)
+            {
+                if (!_viewScaled) return;
+                _viewScaled = false;
+                UploadMap(_mapRoot.worldToLocalMatrix); // Only the zoom changed, which the cut materials don't need.
+                return;
+            }
             _cutStale = false;
+            _viewScaled = false;
             _mapRoot.hasChanged = false;
             Matrix4x4 worldToTable = _mapRoot.worldToLocalMatrix;
             Vector4 view = new Vector4(_viewRadius, _viewFade, 1f, 0f);
