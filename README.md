@@ -122,7 +122,7 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 | Fuel | Fuel | Percent, pounds or both. Pounds are percent for a vehicle without **Full Fuel Kilograms**. Left out where the fuel isn't known |
 | HP | HP | Percent. Left out where the health isn't known |
 | Distance to Bandit | | On a line to the nearest living aircraft of another colour, in nautical miles. Two that are each other's nearest share one. Only between aircraft that are over the table |
-| Advantage | ADV | OFF, NEU or DEF, with how much in percent, against the other focus slot's aircraft, or else the nearest of another colour. Offensive is behind it, pointing at its tail. Defensive is when it points at you: from behind, head-on, or at your side. Side by side or tail to tail is neutral |
+| Advantage | ADV | A bar from the middle, to the right in green when offensive and to the left in red when defensive, with how much in percent and OFF, NEU or DEF, as in ADV 5% (NEU), against the other focus slot's aircraft, or else the nearest of another colour. Offensive is behind it, pointing at its tail. Defensive is when it points at you: from behind, head-on, or at your side. Side by side or tail to tail is neutral |
 | Lift Vector Line | | Solid red, as in Tacview |
 | 3-9 Line | | Solid, in the aircraft's light colour. Tacview has none; it has this look for its course line |
 | Waterline | | Where the nose points: dashed, in the aircraft's light colour, as Tacview's heading line |
