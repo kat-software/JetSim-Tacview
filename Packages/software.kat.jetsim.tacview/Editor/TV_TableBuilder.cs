@@ -712,13 +712,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
             {
                 labels.transform.parent.gameObject, text.transform.parent.gameObject,
                 CheckRow(list, "Text Matches", "Text in the Outline's Color", 0f, udon, "_ToggleTextMatches", checks),
-                CheckRow(list, "HP Bar", "Health as a Bar", 0f, udon, "_ToggleHealthBar", checks),
-                CheckRow(list, "Fuel Bar", "Fuel as a Bar", 0f, udon, "_ToggleFuelBar", checks),
                 CheckRow(list, "Labels Right", "Labels at the Top Right, Like Tacview", 0f, udon, "_ToggleLabelsRight", checks),
                 CheckRow(list, "Text Left", "Label Text on the Left", 0f, udon, "_ToggleTextLeft", checks),
             };
-            Set(preferences, ("labelOpacityText", labels), ("textOpacityText", text), ("textMatchesCheck", checks[0]), ("healthBarCheck", checks[1]), ("fuelBarCheck", checks[2]),
-                ("labelsRightCheck", checks[3]), ("textLeftCheck", checks[4]));
+            Set(preferences, ("labelOpacityText", labels), ("textOpacityText", text), ("textMatchesCheck", checks[0]),
+                ("labelsRightCheck", checks[1]), ("textLeftCheck", checks[2]));
             return rows;
         }
 

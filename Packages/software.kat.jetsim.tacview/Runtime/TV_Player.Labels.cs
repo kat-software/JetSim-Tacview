@@ -68,8 +68,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float _labelOpacity = _USUAL_OPACITY; // The viewer's preferences.
         private float _textOpacity = 1f;
         private bool _textMatches; // The text has the outline's colour.
-        private bool _healthBar;
-        private bool _fuelBar;
         private const float _USUAL_OPACITY = 0.65f; // From here, the outline is all there.
         public const string _SEE_THROUGH = "_Udon_TV_LabelSeeThrough"; // TV_Text's.
         private const float _BAR_SHARE = 0.44f; // Of a line's height, half a bar.
@@ -229,26 +227,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <summary>The viewer's preferences for what labels look like.</summary>
         /// <remarks>Called by TV_Preferences.</remarks>
-        internal void _SetLabelLook(float opacity, float textOpacity, bool textMatches, bool healthBar, bool fuelBar)
+        internal void _SetLabelLook(float opacity, float textOpacity, bool textMatches)
         {
-            bool bars = healthBar != _healthBar || fuelBar != _fuelBar;
-            if (!bars && opacity == _labelOpacity && textOpacity == _textOpacity && textMatches == _textMatches) return;
+            if (opacity == _labelOpacity && textOpacity == _textOpacity && textMatches == _textMatches) return;
             _labelOpacity = opacity;
             _textOpacity = textOpacity;
             _textMatches = textMatches;
-            _healthBar = healthBar;
-            _fuelBar = fuelBar;
             _labelRevision++;
             ApplyLabelMaterial();
             int count = _labelPairs.Length;
             for (int i = 0; i < count; i++)
             {
                 if (!_labels[i]) continue;
-                if (bars)
-                {
-                    _labelPairs[i] = _UNWRITTEN;
-                    if (_isLoaded && i < _vehicleCount && _visible[i] && ShowsLabels()) SetLabelText(i);
-                }
                 if (i < _vehicleCount) ApplyLabel(i);
             }
             ApplyLinkLooks();
@@ -401,42 +391,33 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if ((shown & TV_Preferences._ADVANTAGE) != 0) AddAdvantage(vehicle);
         }
 
-        /// <summary>In pounds, as Tacview shows it, or in percent, or both. Pounds are percent where a full tank's weight isn't known. Nothing where the fuel isn't.</summary>
+        /// <summary>
+        /// Over a bar, in pounds, as Tacview shows it, or in percent, or both. Pounds are percent where a full tank's weight
+        /// isn't known. Nothing where the fuel isn't.
+        /// </summary>
         private void AddFuel(int vehicle, int slot)
         {
             float fuel = _fuels[slot];
             if (float.IsNaN(fuel)) return;
             float full = _fullFuels[vehicle];
             bool pounds = full > 0f && (_shown & TV_Preferences._FUEL_POUNDS) != 0;
-            if (_fuelBar)
-            {
-                _barFuel = Mathf.Clamp01(fuel);
-                _barFuelLine = _labelLines;
-                string percent = (fuel * 100f).ToString("0") + "%";
-                string weight = pounds ? (fuel * full * _POUNDS).ToString("0") : "";
-                AddBarLine("Fuel " + (!pounds ? percent : (_shown & TV_Preferences._FUEL_PERCENT) == 0 ? weight : weight + ", " + percent));
-                return;
-            }
-            if (pounds) AddLabelLine("Fuel " + (fuel * full * _POUNDS).ToString("0"));
-            if (!pounds || (_shown & TV_Preferences._FUEL_PERCENT) != 0) AddLabelLine("Fuel " + (fuel * 100f).ToString("0") + "%");
+            _barFuel = Mathf.Clamp01(fuel);
+            _barFuelLine = _labelLines;
+            string percent = (fuel * 100f).ToString("0") + "%";
+            string weight = pounds ? (fuel * full * _POUNDS).ToString("0") : "";
+            AddBarLine("Fuel " + (!pounds ? percent : (_shown & TV_Preferences._FUEL_PERCENT) == 0 ? weight : weight + ", " + percent));
         }
 
-        /// <summary>In percent, and only 0% when there's none left. Nothing where it isn't known.</summary>
+        /// <summary>Over a bar, in percent, and only 0% when there's none left. Nothing where it isn't known.</summary>
         private void AddHealth(int slot)
         {
             float health = _healths[slot];
             if (float.IsNaN(health)) return;
             float percent = health * 100f;
             if (percent > 0f && percent < 1f) percent = 1f;
-            string line = "HP " + percent.ToString("0") + "%";
-            if (!_healthBar)
-            {
-                AddLabelLine(line);
-                return;
-            }
             _barHealth = Mathf.Clamp01(health);
             _barHealthLine = _labelLines;
-            AddBarLine(line);
+            AddBarLine("HP " + percent.ToString("0") + "%");
         }
 
         private void AddMotion(int vehicle, int slot, Vector3 here)
