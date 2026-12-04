@@ -217,7 +217,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Color side = _sideColors[vehicle];
             side.a *= alpha;
             _propertyBlock.SetColor("_Side", side);
-            _propertyBlock.SetFloat(_vehicleId, _placed[vehicle] ? vehicle : -1f);
+            _propertyBlock.SetFloat(_vehicleId, vehicle);
             outline.SetPropertyBlock(_propertyBlock);
             _propertyBlock.Clear();
         }

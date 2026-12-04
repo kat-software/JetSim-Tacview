@@ -243,27 +243,24 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <summary>
         /// Colours and fades a model's renderers through the fade colour property: its side's colour, or its first material's.
-        /// Opaque materials ignore the alpha, so those planes just vanish at the end. A placed one's block also says which
-        /// vehicle it is.
+        /// Opaque materials ignore the alpha, so those planes just vanish at the end. The block also says which vehicle it is,
+        /// for the shaders that place it.
         /// </summary>
         private void SetModelAlpha(int vehicle, float alpha)
         {
             _modelAlpha[vehicle] = alpha;
             Renderer[] renderers = _modelRenderers[vehicle];
-            bool placed = _placed[vehicle];
-            if (renderers == null || (!_modelFades[vehicle] && !placed)) return;
+            if (renderers == null) return;
 
-            // Unfaded, untinted and not placed, it goes back to its materials' own colours.
-            bool colored = _modelFades[vehicle] && (alpha < 1f || tintModels);
-            MaterialPropertyBlock block = null;
-            if (colored || placed)
+            // Unfaded and untinted, it keeps its materials' own colours.
+            MaterialPropertyBlock block = _propertyBlock;
+            block.Clear();
+            block.SetFloat(_vehicleId, vehicle);
+            if (_modelFades[vehicle] && (alpha < 1f || tintModels))
             {
-                block = _propertyBlock;
-                block.Clear();
-                if (placed) block.SetFloat(_vehicleId, vehicle);
                 Color color = tintModels ? _sideColors[vehicle] : _modelColors[vehicle];
                 color.a *= alpha;
-                if (colored) block.SetColor(fadeColorProperty, color);
+                block.SetColor(fadeColorProperty, color);
             }
             foreach (Renderer modelRenderer in renderers)
                 modelRenderer.SetPropertyBlock(block);

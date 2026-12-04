@@ -1,110 +1,96 @@
 
-using TMPro;
 using UnityEngine;
 using VRC.SDKBase;
 
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <remarks>
-    /// The shaders place the aircraft, their outlines, lines and labels, so Udon doesn't move them every frame; see
-    /// TV_Placement.cginc. They stay parked under the map root, and each renderer's property block says which vehicle it is.
-    /// Once per frame pair this uploads every vehicle's curve and its rotations at the pair's two frames as shader globals,
-    /// and once per frame how far along the pair the clock is. Globals are the world's, so only one table's aircraft can be
-    /// placed this way: the first to ask. Other tables, vehicles past the arrays' end, and models with a material whose shader
-    /// doesn't place them are moved in Udon as before.
+    /// The shaders place the aircraft, their outlines, lines and labels, so Udon doesn't move them; see TV_Placement.cginc.
+    /// They stay parked under the map root, and each renderer's property block says which vehicle it is. Once per frame pair
+    /// this writes every vehicle's curve and its newest rotation into a texture, and once per frame how far along the pair the
+    /// clock is. The texture and the rest are shader globals, which are the world's, so only the table that's on view sets
+    /// them: TV_Recorder lets one table show at a time.
     /// </remarks>
     public partial class TV_Player
     {
         #region PLACEMENT
 
-        private const int _PLACED_MAX = 1023; // TV_PLACED_MAX in TV_Placement.cginc: the most a shader array holds.
+        private const int _PLACED_ROW = 256; // 1 << TV_PLACED_ROW_BITS in TV_Placement.cginc: vehicles per row of the texture.
+        private const int _PLACED_TEXELS = 5; // TV_PLACED_TEXELS: the curve's three rows, and two rotation slots.
         private const float _PARKED_BOUNDS = 1e5f; // Each placed renderer's, in its own units, so it isn't culled where it's parked.
 
         private bool _placementReady;
-        private bool _placing; // This table's aircraft are placed by the shaders.
-        private bool _labelsPlaceable; // The label prefab's materials can be, or there are no labels.
-        private bool[] _placed = new bool[0]; // Per vehicle slot: placed by the shaders, with its label.
-        private float[] _labelRises = new float[0]; // How far above its vehicle a placed label is, in map units.
-        private Vector4[] _turnsFrom = new Vector4[0]; // The rotations at the pair's first frame,
-        private Vector4[] _turnsTo = new Vector4[0]; // and at its second.
-        private int _turnsPair = -1; // The pair those are for.
+        private Texture2D _placements;
+        private Color[] _placementTexels = new Color[0];
+        private float[] _labelRises = new float[0]; // How far above its vehicle a label is, in map units.
+        private int _turnsPair = -1; // The pair the rotations in the texture are for.
+        private int _turnsFrom; // Which slot has the pair's first rotation.
         private int _vehicleId;
+        private int _otherId;
         private int _riseId;
-        private int _curvesId;
-        private int _turnsFromId;
-        private int _turnsToId;
+        private int _placementsId;
+        private int _turnsId;
         private int _powersId;
         private int _mapToWorldId;
         private int _worldToMapId;
         private int _viewId;
 
-        /// <summary>Asks for the shaders once, and gives their arrays their whole length, which their first upload fixes.</summary>
         private void PreparePlacement()
         {
             if (_placementReady) return;
             _placementReady = true;
             _vehicleId = VRCShader.PropertyToID("_TVVehicle");
+            _otherId = VRCShader.PropertyToID("_TVOther");
             _riseId = VRCShader.PropertyToID("_TVRise");
-            _curvesId = VRCShader.PropertyToID("_Udon_TV_Curves");
-            _turnsFromId = VRCShader.PropertyToID("_Udon_TV_TurnsFrom");
-            _turnsToId = VRCShader.PropertyToID("_Udon_TV_TurnsTo");
+            _placementsId = VRCShader.PropertyToID("_Udon_TV_Placements");
+            _turnsId = VRCShader.PropertyToID("_Udon_TV_Turns");
             _powersId = VRCShader.PropertyToID("_Udon_TV_Powers");
             _mapToWorldId = VRCShader.PropertyToID("_Udon_TV_MapToWorld");
             _worldToMapId = VRCShader.PropertyToID("_Udon_TV_WorldToMap");
             _viewId = VRCShader.PropertyToID("_Udon_TV_View");
-            _placing = recorder_Singleton._ClaimPlacement(this);
-            if (!_placing) return;
-            CheckLabels();
-            VRCShader.SetGlobalMatrixArray(_curvesId, new Matrix4x4[_PLACED_MAX]);
-            VRCShader.SetGlobalVectorArray(_turnsFromId, new Vector4[_PLACED_MAX]);
-            VRCShader.SetGlobalVectorArray(_turnsToId, new Vector4[_PLACED_MAX]);
         }
 
-        /// <summary>Sized for the recording.</summary>
-        private void PrepareTurns()
+        /// <summary>A texture with room for the recording's vehicles. Kept while it's big enough.</summary>
+        private void PrepareTexture()
         {
-            int count = Mathf.Min(_vehicleCount, _PLACED_MAX);
-            _turnsFrom = new Vector4[count];
-            _turnsTo = new Vector4[count];
-            _turnsPair = -1;
-        }
-
-        /// <summary>Whether every material on these renderers has a shader that places it.</summary>
-        private bool CanPlace(Renderer[] renderers)
-        {
-            foreach (Renderer placedRenderer in renderers)
+            int rows = Mathf.Max((_vehicleCount + _PLACED_ROW - 1) / _PLACED_ROW, 1);
+            if (!_placements || _placements.height < rows)
             {
-                foreach (Material material in placedRenderer.sharedMaterials)
-                    if (!material || !material.HasProperty(_vehicleId)) return false;
+                if (_placements) Destroy(_placements);
+                // Float, for places; linear, or the client would make it sRGB.
+                _placements = new Texture2D(_PLACED_ROW * _PLACED_TEXELS, rows, TextureFormat.RGBAFloat, false, true);
+                _placements.filterMode = FilterMode.Point;
+                _placements.wrapMode = TextureWrapMode.Clamp;
+                _placementTexels = new Color[_PLACED_ROW * _PLACED_TEXELS * rows];
             }
-            return true;
+            _turnsPair = -1;
+            if (_awake) ShowPlacement();
         }
 
-        /// <summary>Whether the labels made from the prefab can be placed: their panel's and text's shaders do it.</summary>
-        private void CheckLabels()
+        /// <summary>Makes this table's texture the one the shaders read. Called when it comes on view.</summary>
+        private void ShowPlacement()
         {
-            _labelsPlaceable = true;
-            if (!labelPrefab) return;
-            Transform panel = labelPrefab.transform.Find("Panel");
-            Renderer panelRenderer = panel ? panel.GetComponent<Renderer>() : null;
-            TextMeshPro text = labelPrefab.GetComponentInChildren<TextMeshPro>(true);
-            _labelsPlaceable = (!panelRenderer || CanPlace(new[] { panelRenderer })) && (!text || CanPlace(new Renderer[] { text.GetComponent<MeshRenderer>() }));
+            if (_placements) VRCShader.SetGlobalTexture(_placementsId, _placements);
         }
 
         /// <summary>
-        /// Parks a placed vehicle's model and label where the shaders expect them: the model with its recorded point at the map
-        /// root, unturned, and the label at the map root. Their renderers' bounds cover the table, wherever it's drawn.
+        /// Parks a vehicle's model and label where the shaders expect them: the model with its recorded point at the map root,
+        /// unturned, and the label at the map root. Their renderers' bounds cover the table, wherever it's drawn.
         /// </summary>
         private void Park(int vehicle)
         {
-            if (!_placed[vehicle]) return;
             _models[vehicle].SetLocalPositionAndRotation(-_centreOffsets[vehicle], Quaternion.identity);
             Bounds parked = new Bounds(Vector3.zero, Vector3.one * _PARKED_BOUNDS);
             foreach (Renderer modelRenderer in _models[vehicle].GetComponentsInChildren<Renderer>(true))
                 modelRenderer.localBounds = parked;
-            if (!_labels[vehicle]) return;
-            _labels[vehicle].SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
-            foreach (Renderer labelRenderer in _labels[vehicle].GetComponentsInChildren<Renderer>(true))
+            if (_labels[vehicle]) ParkLabel(_labels[vehicle]);
+        }
+
+        private void ParkLabel(Transform label)
+        {
+            label.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+            Bounds parked = new Bounds(Vector3.zero, Vector3.one * _PARKED_BOUNDS);
+            foreach (Renderer labelRenderer in label.GetComponentsInChildren<Renderer>(true))
                 labelRenderer.localBounds = parked;
         }
 
@@ -114,48 +100,59 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float labelRise = _inverseScale * _objectScale * _LABEL_RISE;
             _labelRises[vehicle] = Mathf.Max(labelHeight, _halfSpans[vehicle] * labelRise);
             ApplyLabel(vehicle);
-            TextMeshPro text = _labelTexts[vehicle];
+            PlaceLabelText(_labelTexts[vehicle], vehicle, -1, _labelRises[vehicle]);
+        }
+
+        /// <summary>Which vehicles a label's text goes over, or halfway between, for the shaders.</summary>
+        private void PlaceLabelText(TMPro.TextMeshPro text, int vehicle, int other, float rise)
+        {
             if (!text) return;
             _propertyBlock.Clear();
-            _propertyBlock.SetFloat(_vehicleId, _placed[vehicle] ? vehicle : -1f);
-            _propertyBlock.SetFloat(_riseId, _labelRises[vehicle]);
+            _propertyBlock.SetFloat(_vehicleId, vehicle);
+            _propertyBlock.SetFloat(_otherId, other);
+            _propertyBlock.SetFloat(_riseId, rise);
             text.GetComponent<MeshRenderer>().SetPropertyBlock(_propertyBlock);
             _propertyBlock.Clear();
         }
 
-        /// <summary>A pair's curves, and its rotations. Playing on to the next pair, its first rotations are the last pair's second.</summary>
+        /// <summary>
+        /// A pair's curves, and its rotations. Playing on to the next pair, its first rotations are the last pair's second,
+        /// so only the new ones are written, into the other slot.
+        /// </summary>
         private void UploadPair(int pair, int next)
         {
-            if (!_placing) return;
-            int count = _turnsTo.Length;
             int n = _vehicleCount;
             bool stepped = pair == _turnsPair + 1 && next == pair + 1;
-            if (stepped)
-            {
-                Vector4[] turns = _turnsFrom;
-                _turnsFrom = _turnsTo;
-                _turnsTo = turns;
-            }
+            if (stepped) _turnsFrom = 1 - _turnsFrom;
+            else _turnsFrom = 0;
+            int to = 4 - _turnsFrom; // The slot after the from slot's, as texels 3 and 4.
+            int from = 3 + _turnsFrom;
             int row0 = pair * n;
             int row1 = next * n;
-            for (int i = 0; i < count; i++)
+            Color[] texels = _placementTexels;
+            for (int i = 0; i < n; i++)
             {
+                int at = i * _PLACED_TEXELS; // A row holds _PLACED_ROW vehicles, so the texels run on from row to row.
+                Matrix4x4 curve = _curves[i];
+                texels[at] = curve.GetRow(0);
+                texels[at + 1] = curve.GetRow(1);
+                texels[at + 2] = curve.GetRow(2);
                 Quaternion q1 = _rotations[row1 + i];
-                _turnsTo[i] = new Vector4(q1.x, q1.y, q1.z, q1.w);
+                texels[at + to] = new Color(q1.x, q1.y, q1.z, q1.w);
                 if (stepped) continue;
                 Quaternion q0 = _rotations[row0 + i];
-                _turnsFrom[i] = new Vector4(q0.x, q0.y, q0.z, q0.w);
+                texels[at + from] = new Color(q0.x, q0.y, q0.z, q0.w);
             }
             _turnsPair = next == pair + 1 ? pair : -1;
-            VRCShader.SetGlobalMatrixArray(_curvesId, _curves);
-            VRCShader.SetGlobalVectorArray(_turnsFromId, _turnsFrom);
-            VRCShader.SetGlobalVectorArray(_turnsToId, _turnsTo);
+            _placements.SetPixels(texels);
+            _placements.Apply(false);
+            VRCShader.SetGlobalVector(_turnsId, new Vector4(_turnsFrom, 0f, 0f, 0f));
         }
 
         /// <summary>Where the map root is, and how far the view reaches on it.</summary>
         private void UploadMap(Matrix4x4 worldToMap)
         {
-            if (!_placing) return;
+            if (!_awake || !_placementReady) return; // Nothing's loaded yet, which uploads it again.
             VRCShader.SetGlobalMatrix(_worldToMapId, worldToMap);
             VRCShader.SetGlobalMatrix(_mapToWorldId, _mapRoot.localToWorldMatrix);
             VRCShader.SetGlobalVector(_viewId, new Vector4(_viewRadius, _viewFade, 0f, 0f));

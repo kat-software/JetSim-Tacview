@@ -102,7 +102,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!_lines[vehicle]) return;
             _propertyBlock.Clear();
             _propertyBlock.SetColor("_Color", _topColors[vehicle]);
-            _propertyBlock.SetFloat(_vehicleId, _placed[vehicle] ? vehicle : -1f);
+            _propertyBlock.SetFloat(_vehicleId, vehicle);
             _lines[vehicle].GetComponent<MeshRenderer>().SetPropertyBlock(_propertyBlock);
             _propertyBlock.Clear();
         }

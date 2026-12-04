@@ -54,7 +54,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Renderer[] _labelPanelRenderers = new Renderer[0];
         private Vector2[] _labelSizes = new Vector2[0]; // Characters and lines each panel is sized for.
         private readonly Vector4 _NO_BARS = new Vector4(-1f, 0f, -1f, 0f);
-        private float[] _labelEdges = new float[0]; // How much of each shows, at the edge of the view.
         private Vector4[] _labelBars = new Vector4[0]; // Each one's health and fuel, and where those bars are.
         private float[] _labelBarHalves = new float[0];
         private Material _labelMaterial; // Every panel's.
@@ -266,21 +265,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>The outline is as strong as the background gets, sooner.</summary>
         private float OutlineOpacity() => Mathf.Min(_labelOpacity / _USUAL_OPACITY, 1f);
 
-        private void SetLabelEdge(int vehicle, float edge)
-        {
-            _labelEdges[vehicle] = edge;
-            ApplyLabel(vehicle);
-        }
-
         /// <summary>A label's colours, and how much of it shows.</summary>
         private void ApplyLabel(int vehicle)
         {
-            float edge = _labelEdges[vehicle];
             Color outline = _iconColors[vehicle];
             if (_labelTexts[vehicle])
             {
                 Color color = _textMatches ? outline : _labelTextColor;
-                color.a = _textOpacity * edge;
+                color.a = _textOpacity;
                 if (_labelTexts[vehicle].color != color) _labelTexts[vehicle].color = color;
             }
             Renderer panelRenderer = _labelPanelRenderers[vehicle];
@@ -290,8 +282,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _propertyBlock.SetColor("_Color", outline);
             _propertyBlock.SetVector("_Bars", _labelBars[vehicle]);
             _propertyBlock.SetFloat("_BarHalf", _labelBarHalves[vehicle]);
-            _propertyBlock.SetFloat("_Fade", edge);
-            _propertyBlock.SetFloat(_vehicleId, _placed[vehicle] ? vehicle : -1f);
+            _propertyBlock.SetFloat(_vehicleId, vehicle);
             _propertyBlock.SetFloat(_riseId, _labelRises[vehicle]);
             panelRenderer.SetPropertyBlock(_propertyBlock);
             _propertyBlock.Clear();
@@ -525,7 +516,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _propertyBlock.SetColor("_Color", outline);
             _propertyBlock.SetVector("_Bars", bars);
             _propertyBlock.SetFloat("_BarHalf", half);
-            _propertyBlock.SetFloat("_Fade", 1f);
             panelRenderer.SetPropertyBlock(_propertyBlock);
             _propertyBlock.Clear();
         }

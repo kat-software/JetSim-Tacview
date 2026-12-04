@@ -7,7 +7,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// <remarks>
     /// A line from each aircraft to the nearest living one of another side, with how far it is halfway along, in nautical
     /// miles. Two that are each other's nearest share one. Who's nearest is worked out once per frame pair, one aircraft a
-    /// frame, like the labels; the lines follow the models.
+    /// frame, like the labels; the lines follow the models, and the shaders put the distance halfway between them.
     /// </remarks>
     public partial class TV_Player
     {
@@ -26,6 +26,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private TextMeshPro[] _linkTexts = new TextMeshPro[0];
         private Renderer[] _linkPanels = new Renderer[0];
         private bool[] _linkShown = new bool[0];
+        private int[] _linkOthers = new int[0]; // Which vehicle each one's label is halfway to, or -1.
 
         private bool ShowsLinks() => linesPrefab && labelPrefab && (_shown & TV_Preferences._BANDIT_DISTANCE) != 0;
 
@@ -40,6 +41,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 var texts = new TextMeshPro[_vehicleCount];
                 var panels = new Renderer[_vehicleCount];
                 var shown = new bool[_vehicleCount];
+                var others = new int[_vehicleCount];
                 _linkLines.CopyTo(lines, 0);
                 _linkLabels.CopyTo(labels, 0);
                 _linkTexts.CopyTo(texts, 0);
@@ -49,11 +51,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _linkLabels = labels;
                 _linkTexts = texts;
                 _linkShown = shown;
+                _linkOthers = others;
                 _bandits = new int[_vehicleCount];
                 _banditPairs = new int[_vehicleCount];
                 _places = new Vector3[_vehicleCount];
             }
             ForgetBandits();
+            int count = _linkOthers.Length;
+            for (int i = 0; i < count; i++) _linkOthers[i] = -1;
         }
 
         private void ForgetBandits()
@@ -116,6 +121,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _linkLabels[vehicle] = label.transform;
             _linkTexts[vehicle] = label.GetComponentInChildren<TextMeshPro>(true);
             label.transform.SetParent(_mapRoot, false);
+            ParkLabel(label.transform);
             ScaleLabel(label.transform);
             Transform panel = label.transform.Find("Panel");
             if (panel) _linkPanels[vehicle] = LabelRenderer(panel);
@@ -137,20 +143,29 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Color color = _textMatches && _labelOpacity < _USUAL_OPACITY * 0.5f ? linkColor : _labelTextColor; // Its outline's white, which nobody can read on white.
                 color.a = _textOpacity;
                 _linkTexts[vehicle].color = color;
+                PlaceLabelText(_linkTexts[vehicle], vehicle, _linkOthers[vehicle], LinkDrop());
             }
             if (!_linkPanels[vehicle]) return;
             Color outline = linkColor;
             outline.a = OutlineOpacity();
             _propertyBlock.Clear();
             _propertyBlock.SetColor("_Color", outline);
+            _propertyBlock.SetFloat(_vehicleId, vehicle);
+            _propertyBlock.SetFloat(_otherId, _linkOthers[vehicle]);
+            _propertyBlock.SetFloat(_riseId, LinkDrop());
             _linkPanels[vehicle].SetPropertyBlock(_propertyBlock);
             _propertyBlock.Clear();
         }
 
         private void ScaleLinkLabels()
         {
-            foreach (Transform label in _linkLabels)
-                if (label) ScaleLabel(label);
+            int count = _linkLabels.Length;
+            for (int i = 0; i < count; i++)
+            {
+                if (!_linkLabels[i]) continue;
+                ScaleLabel(_linkLabels[i]);
+                ApplyLinkLook(i); // Its drop is the label's size.
+            }
         }
 
         /// <summary>Finds the next vehicle's nearest that's out of date, if there is one. Returns whether there was.</summary>
@@ -195,15 +210,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_linkTexts[vehicle] && _linkTexts[vehicle].text != text) _linkTexts[vehicle].text = text;
         }
 
-        private void PlaceLinks(Quaternion labelRotation)
+        /// <summary>How far below the line its label's bottom is, in map units, so its middle is on the line.</summary>
+        private float LinkDrop() => (_LINE_HEIGHT + _PANEL_PADDING) * -0.5f * _labelScale * _preferredScale * labelPrefab.transform.localScale.y;
+
+        private void PlaceLinks()
         {
-            Vector3 drop = new Vector3(0f, (_LINE_HEIGHT + _PANEL_PADDING) * -0.5f * _labelScale * labelPrefab.transform.localScale.y, 0f); // So its middle is on the line.
             for (int i = 0; i < _vehicleCount; i++)
             {
                 int bandit = _bandits[i];
                 bool shown = bandit >= 0 && _visible[i] && _banditPairs[i] >= 0 && _visible[bandit] && (bandit > i || _bandits[bandit] != i);
                 if (_linkShown[i] != shown) SetLinkShown(i, shown);
                 if (!shown) continue;
+                if (_linkOthers[i] != bandit)
+                {
+                    _linkOthers[i] = bandit;
+                    ApplyLinkLook(i);
+                }
                 Vector3 from = _places[i];
                 Vector3 way = _places[bandit] - from;
                 float length = way.magnitude;
@@ -211,7 +233,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Transform line = _linkLines[i];
                 line.SetLocalPositionAndRotation(from, Quaternion.LookRotation(way));
                 line.localScale = new Vector3(1f, 1f, length);
-                _linkLabels[i].SetLocalPositionAndRotation(from + way * 0.5f + drop, labelRotation);
             }
         }
 
