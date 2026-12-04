@@ -97,6 +97,8 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - A second realtime light doesn't change the models or the terrain.
 - Press **Bake Terrain**. At 96 × 96 the ground looks fine zoomed out and in.
 - Change a table model and build. Its outline follows the new shape.
+- With JetSim - Tacview Models in the world, load a converted DCS recording. Helicopters, tanks, SAM sites, ships and tankers show as models of their kind, not the SF-1.
+- In the same recording, rotors and propellers are see-through discs in their side's colour, with no outline, from above, the side and below. They fade with the aircraft at the View Radius and when it's destroyed.
 - On Quest, everything on the table shows in both eyes, the controls work, and a recording shared from PC loads and stays in step. Write down the frame rate at the table during a replay, in VR on PC too.
 
 ## Loading from a URL
@@ -124,6 +126,8 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 ## Zoom
 
 - Drag **Zoom** in the preview and in a shared replay, paused and playing. The view follows the fight smoothly, tracers and missiles stay with the aircraft, nothing shows past the View Radius, and the other client's table doesn't zoom. The terrain moves and grows with the aircraft, and is cut off at the table's edges. Labels, trails and the trim handles look right in VR, in both eyes. Drag it with a VR laser too.
+- Zoom goes from all the way in at the left to the whole map at the right, faster further out. Aircraft never shrink below their least size.
+- Loading a recording opens zoomed on where its aircraft are, not on the whole map.
 
 ## Walking away
 
