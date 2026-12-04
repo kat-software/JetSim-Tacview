@@ -415,16 +415,16 @@ public static class AcmiReader
         }
 
         /// <summary>
-        /// The aircraft that move. The table's models are aircraft, so ships and ground vehicles are only taken from a file
-        /// that has nothing else, or one from a VRChat world, which has models of its own vehicles.
+        /// The aircraft that move, and every ground vehicle and ship that isn't a static object. Parked aircraft are left out,
+        /// since a busy airfield has dozens, unless none of them fly. A ship or a SAM site matters even if it never moves.
         /// </summary>
         private List<Thing> Vehicles()
         {
             if (_own) return _things.Where(t => IsAircraft(t) || IsVehicle(t)).ToList();
-            List<Thing> found = _things.Where(IsAircraft).ToList();
-            if (found.Count == 0) found = _things.Where(IsVehicle).ToList();
-            List<Thing> moving = found.Where(Moves).ToList();
-            return moving.Count > 0 ? moving : found;
+            List<Thing> aircraft = _things.Where(IsAircraft).ToList();
+            List<Thing> moving = aircraft.Where(Moves).ToList();
+            if (moving.Count > 0) aircraft = moving;
+            return _things.Where(t => aircraft.Contains(t) || IsVehicle(t) && !IsAircraft(t)).ToList();
         }
 
         private static bool IsAircraft(Thing t) => (t.Is("Air") || t.Is("FixedWing") || t.Is("Rotorcraft")) && !t.Is("Parachutist") && !t.Is("Human") && !t.Is("Weapon");

@@ -93,8 +93,8 @@ public class AcmiTests
         Assert.Equal("One, two", recording.Title);
         Assert.Equal("First\nsecond, line", recording.Comments.TrimEnd());
         Assert.Equal(new DateTime(2011, 7, 1, 14, 45, 0, 500, DateTimeKind.Utc), recording.StartUtc);
-        // Two aircraft. The second one's pilot came back in a new one.
-        Assert.Equal(["FA-18C_hornet", "MiG-29A"], recording.Vehicles.Select(v => v.Name));
+        // Two aircraft and the truck, not the parked one. The second one's pilot came back in a new one.
+        Assert.Equal(["FA-18C_hornet", "MiG-29A", "Truck"], recording.Vehicles.Select(v => v.Name));
         Assert.Equal("Alpha, the first", recording.Vehicles[0].Pilot);
         Assert.Equal(161, recording.Frames.Length);
         Assert.Equal(40f, recording.Frames[^1].Time);

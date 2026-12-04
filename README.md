@@ -188,7 +188,7 @@ The converter writes a `.jstc` file next to each `.zip.acmi`: the recording in t
 
 The converter also turns an ACMI file (`.zip.acmi`, `.txt.acmi`, `.acmi`) from any game into a `.jstc` file for the table. Drop it on `JetSimTacview.exe`, which writes the `.jstc` beside it, or on [tacview.kat.software](https://tacview.kat.software).
 
-* It has the aircraft that move, with their pilots, speed, health and fuel when the game gives them, and missiles, rockets, bombs, gunfire, flares, chaff and kills. Ships and ground vehicles are only in it when there are no aircraft, since the table's models are aircraft.
+* It has the aircraft that move, every ground vehicle and ship that isn't a static object, with their pilots, speed, health and fuel when the game gives them, and missiles, rockets, bombs, gunfire, flares, chaff and kills. Parked aircraft are left out unless nothing flies.
 * A type with a model of its own on the table uses that, by its name, such as `FA-18C_hornet`. So does a name in the player's **Model Names**, with the model at the same place in **Models By Name**; a name matches in any case and without spaces or punctuation, or up to a space or a mark, so `F-16C_50` finds `F-16C`. The others use the fallback model.
 * [JetSim - Tacview Models](https://github.com/kat-software/JetSim-Tacview-Models) fills those lists with Tacview's public 3D models, so most aircraft are drawn as what they are. It's a separate package because the models are GPL-3.0; read its README before you upload a world with them.
 * The fight is put around the world's origin. A fight much bigger than the map makes the map smaller on the table, so all of it fits.
