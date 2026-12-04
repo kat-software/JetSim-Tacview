@@ -20,8 +20,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// else are refused, so a locked state can't be taken over.
     /// After recording, the recorder can preview their recording on the table. The preview is local: the controls drive
     /// the player directly and sync nothing, and the shared state waits until the preview closes.
-    /// Live shows what's happening in the world now. It's local too, and the recorder captures for it whether the local
-    /// player is recording or not.
+    /// Live shows what's happening in the world now, and whether the table is live is synced. Each client shows its own
+    /// recorder's capture, which the recorder keeps whether the local player is recording or not, so only the table's view
+    /// needs to be the same for things to be in the same place: the zoom, the follow mode, the focus slots and fitting
+    /// them. Labels and the rest of the looks stay each player's own, and so do going back in the capture, pausing and the
+    /// speed.
     /// From the preview, Play for everyone sends the trimmed recording through a TV_SharedRecording, and the shared
     /// replay shows that recording once each client has decoded it.
     /// </remarks>
@@ -89,7 +92,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject previewIndicator;
         [Tooltip("Opens and closes the preview. Point its On Click at _TogglePreview. It can only be clicked once you have a recording to preview.")]
         [SerializeField] private Selectable previewButton;
-        [Tooltip("Shown while you're watching live, which only you can see.")]
+        [Tooltip("Shown while the table is live.")]
         [SerializeField] private GameObject liveIndicator;
         [Tooltip("The Live button's text: Stop Live while following live, otherwise Live.")]
         [SerializeField] private TextMeshProUGUI liveText;
@@ -158,7 +161,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _near; // Either.
         private int _loadedShareId; // The share the player last loaded, to catch new ones.
         private bool _previewing;
-        private bool _live; // Watching what's happening now, just for the local player.
+        private bool _live; // Showing what's happening now, as the synced state says, unless previewing.
         private const float _SKIP = 10f; // Seconds the skip buttons go.
         private const float _CLIP = 30f; // Seconds a clip is at first.
         private const float _LIVE_TICK = 0.1f;
@@ -206,6 +209,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float _appliedAnchorTime;
         private int _appliedAnchorMs;
         private bool _appliedLocked;
+        private bool _appliedLive;
         private float _timelineFrom; // Where the timeline tween started and ends, as shares of the timeline.
         private float _timelineTo;
 
@@ -227,6 +231,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [UdonSynced] private int _syncedAnchorServerMs;
         /// <remarks>UdonSynced</remarks>
         [UdonSynced] private bool _syncedLocked;
+        /// <remarks>UdonSynced. The table shows live, rather than the shared recording, which waits.</remarks>
+        [UdonSynced] private bool _syncedLive;
 
         // The table's view, which everyone who hasn't turned it off sees on the shared replay. Until someone changes it, it's
         // the world's defaults.
@@ -294,7 +300,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         private bool PlaybackChanged() => _syncedShown != _appliedShown || _syncedShareId != _appliedShareId || _syncedPlaying != _appliedPlaying || _syncedSpeed != _appliedSpeed
-            || _syncedAnchorTime != _appliedAnchorTime || _syncedAnchorServerMs != _appliedAnchorMs || _syncedLocked != _appliedLocked;
+            || _syncedAnchorTime != _appliedAnchorTime || _syncedAnchorServerMs != _appliedAnchorMs || _syncedLocked != _appliedLocked || _syncedLive != _appliedLive;
 
         public override bool OnOwnershipRequest(VRCPlayerApi requestingPlayer, VRCPlayerApi requestedOwner)
         {
@@ -457,7 +463,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region PREVIEW
 
-        /// <summary>The preview or live, which only the local player sees, and drives without syncing anything.</summary>
+        /// <summary>The preview or live, whose time, pausing and speed the local player drives without syncing them.</summary>
         private bool IsLocal() => _previewing || _live;
 
         private bool CanPreview() => recorder_Singleton.HasRecording && !recorder_Singleton.IsRecording;
@@ -535,6 +541,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _sharing = false;
             if (!CanControl()) return; // Locked while it encoded.
             EndLive(); // A clip from it.
+            _syncedLive = false;
 
             byte[] data = _tableEncoded;
             int shareId = share._Send(data);
@@ -623,19 +630,29 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             UpdateMarks();
         }
 
-        /// <summary>Shows what's happening in the world now, just for the local player, instead of a preview or the shared replay.</summary>
+        /// <summary>Makes the table live for everyone, instead of the shared replay. From a preview, it closes it.</summary>
         private void OpenLive_Internal()
         {
             if (_live || _tableEncoding || _sharing) return;
+            if (_syncedLive)
+            {
+                ClosePreview_Internal(); // It's live already, behind the preview.
+                return;
+            }
+            if (!CanControl()) return;
             _previewing = false;
             _previewSaved = false;
+            _syncedLive = true;
+            Commit();
+        }
+
+        /// <summary>Shows live here, from the synced state. ApplyState starts the timers and the UI.</summary>
+        private void StartLive()
+        {
             _live = true;
             _clipSet = false;
             _markedEvents = -1;
             player._SetLive(true);
-            StartTimers();
-            UpdatePermissionUI();
-            UpdateTrimUI();
             ClearMarks();
         }
 
@@ -676,12 +693,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             PlaceMarks();
         }
 
-        /// <summary>Back to the shared replay, at the synced time.</summary>
+        /// <summary>Back to the shared replay, at the synced time, for everyone.</summary>
         private void CloseLive_Internal()
         {
-            if (!_live) return;
-            EndLive();
-            ApplyState();
+            if (!_live || !CanControl()) return;
+            _syncedLive = false;
+            Commit();
         }
 
         private void EndLive()
@@ -1029,14 +1046,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (uiRoot) uiRoot.SetActive(true);
             player._SetAwake(true);
             share._OnNear();
-            if (_previewing || _live)
+            if (_previewing)
             {
                 StartTimers();
                 UpdatePermissionUI();
                 UpdateTrimUI();
                 UpdateMarks();
             }
-            else ApplyState();
+            else ApplyState(); // Live may have started or ended while they were away.
             StartProgress();
             if (savedRecordings) savedRecordings._OnNear();
         }
@@ -1101,7 +1118,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return Mathf.Clamp(time, 0f, player.IsLoaded ? player.Duration : time);
         }
 
-        /// <summary>Makes the player match the synced state, unless the local player is previewing.</summary>
+        /// <summary>Makes the player match the synced state, live or the shared replay, unless the local player is previewing.</summary>
         private void ApplyState()
         {
             if (!_IsNear()) return; // Done when they're back.
@@ -1112,11 +1129,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _appliedAnchorTime = _syncedAnchorTime;
             _appliedAnchorMs = _syncedAnchorServerMs;
             _appliedLocked = _syncedLocked;
-            if (_previewing || _live)
+            _appliedLive = _syncedLive;
+            if (_previewing)
             {
                 UpdatePermissionUI();
                 return;
             }
+            if (_syncedLive)
+            {
+                if (!_live) StartLive();
+                StartTimers();
+                UpdatePermissionUI();
+                UpdateTrimUI();
+                UpdateStatusUI();
+                return;
+            }
+            EndLive();
 
             if (!_syncedShown)
             {
@@ -1229,11 +1257,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region VIEW
 
-        /// <summary>Whether the local player sees the table's view now: they haven't turned it off, and it's the shared replay.</summary>
-        private bool TableView() => (!preferences || preferences._WantsTableView()) && !IsLocal();
+        /// <summary>
+        /// Whether the local player sees the table's zoom, follow mode and focus slots now: they haven't turned the table's
+        /// view off, and it's the shared replay or live, not the preview.
+        /// </summary>
+        private bool TableView() => (!preferences || preferences._WantsTableView()) && !_previewing;
 
+        /// <summary>The whole of the table's view, labels and looks too, which is the shared replay's.</summary>
         /// <remarks>Called by TV_Preferences.</remarks>
-        internal bool _IsTableView() => TableView();
+        internal bool _IsTableView() => TableView() && !_live;
+
+        /// <summary>Only the part of the table's view that decides where things are on it, which is live's.</summary>
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal bool _IsLiveTableView() => TableView() && _live;
 
         /// <remarks>Called by TV_Preferences.</remarks>
         internal bool _IsLocalView() => IsLocal();
@@ -1401,7 +1437,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool canControl = IsLocal() || CanControl();
             foreach (Selectable selectable in lockedSelectables)
                 TV_Utils.SetInteractable(selectable, canControl);
-            if (lockButton) TV_Utils.SetInteractable(lockButton, !_previewing && !_live && IsPrivileged(_localPlayer));
+            if (lockButton) TV_Utils.SetInteractable(lockButton, !_previewing && IsPrivileged(_localPlayer));
             if (lockedIndicator) lockedIndicator.SetActive(_syncedLocked);
             if (unlockedIndicator) unlockedIndicator.SetActive(!_syncedLocked);
             if (shownIcon) shownIcon.uvRect = TV_Utils.IconRect(_syncedShown ? TV_UIIcons._HIDE : TV_UIIcons._SHOW);
@@ -1416,7 +1452,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             UpdateSlotUI();
             UpdateStatusUI();
             if (savedRecordings) savedRecordings._OnTableChanged();
-            ApplyView(); // The preview and live have the local player's own, and the lock decides who changes the table's.
+            ApplyView(); // The preview has the local player's own, and the lock decides who changes the table's.
         }
 
         private void UpdateStatusUI()
@@ -1571,7 +1607,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _ToggleLock()
         {
-            if (!_previewing && !_live) SetLocked_Internal(!_syncedLocked); // Nothing to do with what's only here.
+            if (!_previewing) SetLocked_Internal(!_syncedLocked); // Nothing to do with what's only here.
         }
 
         /// <remarks>Public for the trim sliders' On Value Changed. Don't call this.</remarks>

@@ -100,6 +100,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _DISPLAY_VIEW = _OUTLINED | _FIT_SLOTS | _LABELS_RIGHT | _STEP_MASK << _TEXT_SHIFT | _STEP_MASK << _SCALE_SHIFT | _STEP_MASK << _THICKNESS_SHIFT | _STEP_MASK << _OPACITY_SHIFT;
         private const int _LOOKS_VIEW = _STEP_MASK << _LABEL_OPACITY_SHIFT | _STEP_MASK << _TEXT_OPACITY_SHIFT | _STEP_MASK << _LINE_SHIFT | _STEP_MASK << _RADIUS_SHIFT
             | _TEXT_MATCHES | _HEALTH_BAR | _FUEL_BAR | _TEXT_LEFT;
+        // Of those, what live shares too, as it decides where things are on the table: fitting the slots, which zooms.
+        private const int _LIVE_DISPLAY_VIEW = _FIT_SLOTS;
         private readonly float[] _labelOpacities = { 0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.65f, 0.7f, 0.8f, 0.9f, 1f };
         private readonly float[] _textOpacities = { 0.01f, 0.05f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1f };
         private readonly float[] _lineThicknesses = { 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f, 4f, 6f, 8f };
@@ -505,6 +507,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private bool TableView() => controls && controls._IsTableView();
 
+        /// <summary>The bits of the display that are the table's now: all of its view's in the shared replay, its placement's in live, or none.</summary>
+        private int DisplayView() => TableView() ? _DISPLAY_VIEW : controls && controls._IsLiveTableView() ? _LIVE_DISPLAY_VIEW : 0;
+
+        /// <summary>Likewise for the looks, which are only the table's in the shared replay.</summary>
+        private int LooksView() => TableView() ? _LOOKS_VIEW : 0;
+
         private int TableLabels() => controls._HasTableView() ? controls._GetTableLabels() : _defaultLevel << _LEVEL_SHIFT | _defaultSettings;
         private int TableDisplay() => controls._HasTableView() ? controls._GetTableDisplay() : _defaultDisplay & _DISPLAY_VIEW;
         private int TableLooks() => controls._HasTableView() ? controls._GetTableLooks() : _defaultLooks & _LOOKS_VIEW;
@@ -512,8 +520,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // What shows: the table's view, with the player's own for what's theirs.
         private int Settings() => TableView() ? TableLabels() & _ALL : _settings;
         private int Level() => TableView() ? Mathf.Clamp((TableLabels() >> _LEVEL_SHIFT) & 15, _LEVEL_NONE, _LEVEL_MOST) : _level;
-        private int Display() => TableView() ? (_display & ~_DISPLAY_VIEW) | (TableDisplay() & _DISPLAY_VIEW) : _display;
-        private int Looks() => TableView() ? (_looks & ~_LOOKS_VIEW) | (TableLooks() & _LOOKS_VIEW) : _looks;
+        private int Display()
+        {
+            int view = DisplayView();
+            return view != 0 ? (_display & ~view) | (TableDisplay() & view) : _display;
+        }
+
+        private int Looks()
+        {
+            int view = LooksView();
+            return view != 0 ? (_looks & ~view) | (TableLooks() & view) : _looks;
+        }
 
         /// <remarks>Called by TV_PlaybackControls.</remarks>
         internal bool _WantsTableView() => (_looks & _OWN_VIEW) == 0;
@@ -543,7 +560,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (tableViewCheck) tableViewCheck.SetActive(wants);
             if (!tableViewText) return;
             if (!wants) tableViewText.text = "These are only yours, and so are the zoom and Follow Height.";
-            else if (controls && controls._IsLocalView()) tableViewText.text = "In the preview and live, which only you see, these are yours.";
+            else if (controls && controls._IsLocalView()) tableViewText.text = "In the preview and live these are yours, but for fitting the slots in live, which is the table's.";
             else if (!controls || controls._MayChangeView()) tableViewText.text = "Everyone at the table sees what these show, with the same zoom. Changing them changes them for everyone.";
             else tableViewText.text = "Everyone at the table sees what these show. It's locked, so you can't change them. Turn this off to use your own.";
         }
@@ -565,17 +582,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>The table's part goes to the table, and the player's own part to them.</summary>
         private void WriteDisplay(int display)
         {
-            bool table = TableView();
-            if (table && (display & _DISPLAY_VIEW) != (TableDisplay() & _DISPLAY_VIEW))
+            int view = DisplayView();
+            if (view != 0 && (display & view) != (TableDisplay() & view))
             {
                 if (!controls._MayChangeView())
                 {
                     _OnTableView();
                     return;
                 }
-                controls._SetTableView(TableLabels(), display & _DISPLAY_VIEW, TableLooks(), false);
+                controls._SetTableView(TableLabels(), (TableDisplay() & ~view) | (display & view), TableLooks(), false);
             }
-            int own = table ? (_display & _DISPLAY_VIEW) | (display & ~_DISPLAY_VIEW) : display;
+            int own = (_display & view) | (display & ~view);
             if (own != _display)
             {
                 _display = own;
@@ -586,17 +603,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void WriteLooks(int looks)
         {
-            bool table = TableView();
-            if (table && (looks & _LOOKS_VIEW) != (TableLooks() & _LOOKS_VIEW))
+            int view = LooksView();
+            if (view != 0 && (looks & view) != (TableLooks() & view))
             {
                 if (!controls._MayChangeView())
                 {
                     _OnTableView();
                     return;
                 }
-                controls._SetTableView(TableLabels(), TableDisplay(), looks & _LOOKS_VIEW, false);
+                controls._SetTableView(TableLabels(), TableDisplay(), (TableLooks() & ~view) | (looks & view), false);
             }
-            int own = table ? (_looks & _LOOKS_VIEW) | (looks & ~_LOOKS_VIEW) : looks;
+            int own = (_looks & view) | (looks & ~view);
             if (own != _looks)
             {
                 _looks = own;

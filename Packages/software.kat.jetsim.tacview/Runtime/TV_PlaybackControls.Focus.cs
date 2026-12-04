@@ -8,7 +8,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// <remarks>
     /// The focus slots' buttons and their picker. Each button says what's in its slot and opens a list of what can go in
     /// it: all the aircraft, or nothing for the second, each aircraft, and the weapons in the air at the time. Like the zoom,
-    /// the slots are the table's view, the same for everyone, unless someone turned that off.
+    /// the slots are the table's view, the same for everyone, unless someone turned that off. Live's are aircraft only.
     /// </remarks>
     public partial class TV_PlaybackControls
     {
@@ -60,6 +60,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int rows = pickerRows.Length;
             if (_pickerTargets.Length < rows) _pickerTargets = new int[rows];
             int count = rows > 0 ? player._GetTargets(_pickerTargets) : 0;
+            if (_live && TableView()) count = AircraftOnly(count);
             if (count > rows - 1) count = rows - 1;
             int current = player.GetSlot(slot);
             if (pickerTitle) pickerTitle.text = "Slot " + (slot + 1);
@@ -80,6 +81,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 }
             }
             pickerRoot.SetActive(true);
+        }
+
+        /// <summary>
+        /// Leaves the weapons out of the picker's targets. Each client numbers the weapons in its own live capture, from
+        /// whenever it started, so a weapon in the table's slots would be a different one for someone else.
+        /// </summary>
+        private int AircraftOnly(int count)
+        {
+            int kept = 0;
+            for (int i = 0; i < count; i++)
+                if (_pickerTargets[i] < TV_Player._WEAPON_TARGET) _pickerTargets[kept++] = _pickerTargets[i];
+            return kept;
         }
 
         private void Pick(int row)
@@ -120,6 +133,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 int first = _syncedViewSet ? _syncedSlot0 : TV_Player._NO_TARGET;
                 int second = _syncedViewSet ? _syncedSlot1 : TV_Player._NO_TARGET;
+                // A weapon picked in the replay isn't one of live's. See AircraftOnly.
+                if (_live && first >= TV_Player._WEAPON_TARGET) first = TV_Player._NO_TARGET;
+                if (_live && second >= TV_Player._WEAPON_TARGET) second = TV_Player._NO_TARGET;
                 if (first != _shownSlot0 || second != _shownSlot1)
                 {
                     _shownSlot0 = first;
