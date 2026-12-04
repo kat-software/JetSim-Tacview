@@ -104,8 +104,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < _vehicleCount; i++)
                 if (_visible[i] && _labels[i])
                 {
-                    if (HasLabel(i)) SetLabelText(i);
-                    if (hadLabels != ShowsLabels()) _labels[i].gameObject.SetActive(HasLabel(i));
+                    if (ShowsOwnLabel(i)) SetLabelText(i);
+                    if (hadLabels != ShowsLabels()) _labels[i].gameObject.SetActive(ShowsOwnLabel(i));
                 }
             if (hadLinks && !ShowsLinks()) HideLinks();
             if (FacesViewer()) UpdateEnabled();
@@ -138,7 +138,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 _labelCursor = _labelCursor + 1 < n ? _labelCursor + 1 : 0;
                 int i = _labelCursor;
-                if (!_visible[i] || !HasLabel(i) || _labelPairs[i] == LabelStamp(i)) continue;
+                if (!_visible[i] || !ShowsOwnLabel(i) || _labelPairs[i] == LabelStamp(i)) continue;
                 SetLabelText(i);
                 _labelWait = _LABEL_INTERVAL;
                 return;
@@ -187,6 +187,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // With only a name, the callsign and type are it when there's no pilot line.
             if ((_shown & TV_Preferences._CALLSIGN) != 0 || (nameOnly && _labelLines == 0)) AddLabelLine(_callsigns[vehicle] + "  " + _vehicleTypes[vehicle]);
             if (_pair >= 0 && (_shown & _ANY_DATA) != 0 && !nameOnly) AddFlightData(vehicle);
+            // The labels folded into it.
+            if (_mergeLabels && vehicle < _groupOf.Length && _groupOf[vehicle] == vehicle && _groupSizes[vehicle] > 1)
+                AddLabelLine("+" + (_groupSizes[vehicle] - 1) + " more");
         }
 
         /// <summary>Labels to the top right of their aircraft, like Tacview's, or above them in the middle.</summary>
@@ -218,7 +221,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < _vehicleCount; i++)
             {
                 if (!_labels[i] || !_visible[i] || _labelled[i]) continue;
-                bool shows = HasLabel(i);
+                bool shows = ShowsOwnLabel(i);
                 if (shows) SetLabelText(i);
                 _labels[i].gameObject.SetActive(shows);
             }
@@ -242,7 +245,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (!_labels[i]) continue;
                 _labelPairs[i] = _UNWRITTEN;
                 _labelSizes[i] = Vector2.zero; // So it's laid out again.
-                if (_isLoaded && i < _vehicleCount && _visible[i] && HasLabel(i)) SetLabelText(i);
+                if (_isLoaded && i < _vehicleCount && _visible[i] && ShowsOwnLabel(i)) SetLabelText(i);
             }
         }
 

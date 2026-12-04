@@ -307,7 +307,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             else if (_isLoaded)
             {
                 // The aircraft follow the table in their shaders, which need its place even while nothing moves.
-                if (labelPrefab && ShowsLabels()) UpdateNextLabel();
+                if (labelPrefab && ShowsLabels())
+                {
+                    UpdateNextLabel();
+                    GroupLabelsStep(); // The viewer can still move, and their labels with them.
+                }
                 UpdateCut();
             }
             else if (!_preparing && _weaponTrailWanted < 0)
@@ -616,6 +620,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _lines = lines;
             _outlines = outlines;
             _labelPairs = new int[_vehicleCount];
+            AllocateLabelGroups(_vehicleCount);
             _labelBars = new Vector4[_vehicleCount];
             _labelBarHalves = new float[_vehicleCount];
             _labelAdvantageBars = new Vector4[_vehicleCount];
@@ -823,6 +828,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (visible && _modelAlpha[i] != alpha) SetModelAlpha(i, alpha);
             }
             if (hasLinks) PlaceLinks();
+            if (hasLabels) GroupLabelsStep();
             if (!hasLabels || !_isPlaying) return;
             _labelWait -= Time.deltaTime;
             if (_labelWait <= 0f) UpdateNextLabel();
@@ -922,7 +928,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _visible[index] = visible;
             _models[index].gameObject.SetActive(visible);
             if (!_labels[index]) return;
-            visible = visible && HasLabel(index);
+            visible = visible && ShowsOwnLabel(index);
             if (visible && _labelPairs[index] == _UNWRITTEN) SetLabelText(index);
             _labels[index].gameObject.SetActive(visible);
         }
