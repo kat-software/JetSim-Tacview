@@ -50,7 +50,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
 
         /// <summary>Makes the installer zip for the objects of these groups.</summary>
         /// <param name="world">The world's name, which names every file. Keep it the same each time, or the last install's files stay.</param>
-        public static Result Make(TV_ModelDatabase database, ICollection<string> groups, string world, string zipPath)
+        /// <param name="centres">
+        /// Each vehicle type's centre, the point the recorder records, from the vehicle's pivot along its axes in metres. A model
+        /// is moved so it's there in Tacview, as the table moves it. Types not in it, such as weapons, keep their pivot.
+        /// </param>
+        public static Result Make(TV_ModelDatabase database, ICollection<string> groups, string world, string zipPath, IReadOnlyDictionary<string, Vector3> centres = null)
         {
             var result = new Result { Name = FileName(world) };
             if (result.Name.Length == 0) throw new System.ArgumentException("The world needs a name with letters or digits in it.", nameof(world));
@@ -88,9 +92,10 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 for (int n = 2; meshes.Values.Any(m => m.file == file); n++) file = $"{prefix}{stem}-{n}.obj";
                 byte[] bytes;
                 int faces;
+                Vector3 centre = CentreOf(objects.Where(o => o.shape == shape).SelectMany(o => o.names), centres, shape, result);
                 if (TV_ModelDatabase.IsAssetPath(shape))
                 {
-                    string obj = ObjOf(AssetDatabase.LoadAssetAtPath<GameObject>(shape), out faces);
+                    string obj = ObjOf(AssetDatabase.LoadAssetAtPath<GameObject>(shape), centre, out faces);
                     if (faces == 0)
                     {
                         result.Warnings.Add($"{shape} has no meshes, so it's left out.");
@@ -100,7 +105,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 }
                 else
                 {
-                    bytes = File.ReadAllBytes(shape);
+                    bytes = centre == Vector3.zero ? File.ReadAllBytes(shape) : Encoding.UTF8.GetBytes(MovedObj(File.ReadAllText(shape), centre));
                     faces = File.ReadLines(shape).Count(l => l.StartsWith("f "));
                 }
                 meshes.Add(shape, (file, bytes, faces));
@@ -164,28 +169,86 @@ namespace KatSoftware.JetSim.Tacview.Editor
 
         /// <summary>
         /// The Base an installed object gets: an installed object's new id, or one Tacview has, such as Core.Air. A Base from
-        /// this world that isn't installed, such as an object named *, is skipped for its own Base.
+        /// this world that isn't installed, such as an object named *, is skipped for its own Base. One with none gets Tacview's
+        /// Core object of its type, since Tacview only draws objects that inherit Visible from its Core.Default.
         /// </summary>
         private static string BaseFor(TV_ModelDatabase database, TV_ModelDatabase.Entry entry, HashSet<string> exported, string prefix)
         {
             var seen = new HashSet<string> { entry.Id };
+            string[][] types = entry.Types;
             for (string id = entry.Base; id != null && seen.Add(id);)
             {
                 if (exported.Contains(id)) return prefix + id;
                 TV_ModelDatabase.Entry parent = database.Find(id);
                 if (parent == null || parent.Source.Rank == 1) return id; // Tacview's.
+                if (types == null || types.Length == 0) types = parent.Types;
                 id = parent.Base;
             }
-            return null;
+            return CoreFor(types);
+        }
+
+        /// <summary>
+        /// Tacview's Core objects for whole types, as in its Tacview.DefaultProperties.Core.xml, the most tags first. Each goes
+        /// back to Core.Default, which has Visible 1: an object without it has its model loaded, but never drawn.
+        /// </summary>
+        private static readonly (string id, string[] tags)[] _coreTypes =
+        {
+            ("Core.AntiAircraft", new[] { "Ground", "AntiAircraft" }),
+            ("Core.Spacecraft", new[] { "Spacecraft" }),
+            ("Core.FixedWing", new[] { "FixedWing" }),
+            ("Core.Rotorcraft", new[] { "Rotorcraft" }),
+            ("Core.Armor", new[] { "Armor" }),
+            ("Core.Submarine", new[] { "Submarine" }),
+            ("Core.Missile", new[] { "Missile" }),
+            ("Core.Rocket", new[] { "Rocket" }),
+            ("Core.Bomb", new[] { "Bomb" }),
+            ("Core.Torpedo", new[] { "Torpedo" }),
+            ("Core.Shell", new[] { "Shell" }),
+            ("Core.Bullet", new[] { "Bullet" }),
+            ("Core.Space", new[] { "Space" }),
+            ("Core.Air", new[] { "Air" }),
+            ("Core.Sea", new[] { "Sea" }),
+            ("Core.Weapon", new[] { "Weapon" }),
+            ("Core.Vehicle", new[] { "Vehicle" }),
+            ("Core.Watercraft", new[] { "Watercraft" }),
+            ("Core.Human", new[] { "Human" }),
+            ("Core.Biologic", new[] { "Biologic" }),
+            ("Core.Infantry", new[] { "Infantry" }),
+            ("Core.Building", new[] { "Building" }),
+            ("Core.Container", new[] { "Container" }),
+            ("Core.Waypoint", new[] { "Waypoint" }),
+            ("Core.Bullseye", new[] { "Bullseye" }),
+            ("Core.Shrapnel", new[] { "Shrapnel" }),
+        };
+
+        /// <summary>The Core object of the first type whose tags an object has all of, or Core.Default.</summary>
+        internal static string CoreFor(string[][] types)
+        {
+            if (types != null)
+                foreach ((string id, string[] tags) in _coreTypes)
+                    if (types.Any(set => set != null && tags.All(t => set.Contains(t, System.StringComparer.OrdinalIgnoreCase)))) return id;
+            return "Core.Default";
+        }
+
+        /// <summary>The centre of a shape's vehicle type, the same for every name it has, or zero for none.</summary>
+        private static Vector3 CentreOf(IEnumerable<string> names, IReadOnlyDictionary<string, Vector3> centres, string shape, Result result)
+        {
+            if (centres == null) return Vector3.zero;
+            var found = names.Where(centres.ContainsKey).Select(n => (name: n, centre: centres[n])).ToList();
+            if (found.Count == 0) return Vector3.zero;
+            foreach (var other in found.Skip(1).Where(f => (f.centre - found[0].centre).sqrMagnitude > 1e-4f))
+                result.Warnings.Add($"{found[0].name} and {other.name} share {Path.GetFileName(shape)} but have different centres, so it's moved by {found[0].name}'s.");
+            return found[0].centre;
         }
 
         #region OBJ
 
         /// <summary>
-        /// A model's meshes as one OBJ in Tacview's axes, as the table shows it: relative to the model's root, at its scale.
-        /// Places within 0.1 mm are one; Tacview works out its own normals and ignores materials, so they're left out.
+        /// A model's meshes as one OBJ in Tacview's axes, as the table shows it: relative to the model's root, at its scale,
+        /// less the vehicle's centre, since Tacview puts a model's origin where the recorder recorded it. Places within 0.1 mm
+        /// are one; Tacview works out its own normals and ignores materials, so they're left out.
         /// </summary>
-        internal static string ObjOf(GameObject model, out int faces)
+        internal static string ObjOf(GameObject model, Vector3 centre, out int faces)
         {
             faces = 0;
             if (!model) return "";
@@ -205,7 +268,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 var index = new int[vertices.Length];
                 for (int i = 0; i < vertices.Length; i++)
                 {
-                    Vector3 place = matrix.MultiplyPoint3x4(vertices[i]);
+                    Vector3 place = matrix.MultiplyPoint3x4(vertices[i]) - centre;
                     place.z = -place.z;
                     Vector3Int key = Vector3Int.RoundToInt(place * 10000f);
                     if (!placeOf.TryGetValue(key, out int at))
@@ -230,6 +293,23 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 }
             }
             return obj.Append(faceLines).ToString();
+        }
+
+        /// <summary>An OBJ in Tacview's axes with its places less a centre in Unity's, so Z the other way.</summary>
+        internal static string MovedObj(string obj, Vector3 centre)
+        {
+            string[] lines = obj.Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (!lines[i].StartsWith("v ")) continue;
+                string[] parts = lines[i].TrimEnd('\r').Split(new[] { ' ' }, System.StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 4) continue;
+                float x = float.Parse(parts[1], CultureInfo.InvariantCulture) - centre.x;
+                float y = float.Parse(parts[2], CultureInfo.InvariantCulture) - centre.y;
+                float z = float.Parse(parts[3], CultureInfo.InvariantCulture) + centre.z;
+                lines[i] = "v " + Number(x) + " " + Number(y) + " " + Number(z) + string.Concat(parts.Skip(4).Select(p => " " + p)) + (lines[i].EndsWith("\r") ? "\r" : "");
+            }
+            return string.Join("\n", lines);
         }
 
         /// <summary>Adds a face reversed, since Z is, unless it's mirrored too. Faces welded down to a line are left out.</summary>

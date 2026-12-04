@@ -184,11 +184,28 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 if (path.StartsWith(project)) path = path.Substring(project.Length);
             }
 
-            TV_TacviewInstaller.Result result = TV_TacviewInstaller.Make(database, groups, world, path);
+            TV_TacviewInstaller.Result result = TV_TacviewInstaller.Make(database, groups, world, path, VehicleCentres());
             TV_ModelSettings.SaveInstaller(groups.OrderBy(g => g, System.StringComparer.Ordinal).ToArray(), world, path);
             foreach (string warning in result.Warnings) Debug.LogWarning("[Tacview] Tacview installer: " + warning);
             Debug.Log($"[Tacview] Made the Tacview installer {path}: {result.Models.Count} names, {result.Models.Select(m => m.file).Distinct().Count()} models.");
             EditorUtility.RevealInFinder(path);
+        }
+
+        /// <summary>
+        /// Each vehicle type's centre in the open scenes, the point its recorder records, from the tracked transform along its
+        /// axes, as <see cref="TV_Recorder"/> works it out. The first vehicle of a type gives it.
+        /// </summary>
+        private static Dictionary<string, Vector3> VehicleCentres()
+        {
+            var centres = new Dictionary<string, Vector3>();
+            foreach (var vehicle in Object.FindObjectsByType<TV_VehicleRecorder>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (string.IsNullOrEmpty(vehicle.VehicleType) || centres.ContainsKey(vehicle.VehicleType)) continue;
+                Transform tracked = vehicle.TrackedTransform, centre = vehicle.Centre;
+                centres.Add(vehicle.VehicleType, Quaternion.Inverse(tracked.rotation) * (centre.position - tracked.position));
+            }
+            if (centres.Count == 0) Debug.LogWarning("[Tacview] Tacview installer: no vehicle recorders in the open scenes, so the models keep their pivots instead of the vehicles' centres. Open the world's scene and make it again.");
+            return centres;
         }
 
         #endregion // TACVIEW INSTALLER
