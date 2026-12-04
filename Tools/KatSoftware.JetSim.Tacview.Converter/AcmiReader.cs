@@ -635,6 +635,8 @@ public static class AcmiReader
             if (ended) _ends.Add(new WeaponEnd(thing.End, thing.Places[^1], owner));
         }
 
+        private const float _GRAVITY_STEPS = 8f; // Per 1 g.
+
         /// <summary>Bullets fly with gravity and nothing else here, so a bullet's velocity is the one that takes it from its first place to its last.</summary>
         private List<Recording.Bullet> Bullets()
         {
@@ -655,6 +657,7 @@ public static class AcmiReader
                 {
                     double off = thing.Places[middle].Y - (from.Y + (to.Y - from.Y) * (t / life));
                     scale = (float)Math.Clamp(2d * off / (t * (t - life)) / _gravity.Y, 0d, 2d);
+                    scale = MathF.Round(scale * _GRAVITY_STEPS) / _GRAVITY_STEPS; // The table draws each scale with its own particle system.
                 }
 
                 int owner = Owner(thing, _GUN_RANGE);

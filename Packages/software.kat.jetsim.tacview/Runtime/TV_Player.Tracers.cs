@@ -47,6 +47,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // nearly in spawn order until the next gun's or burst's, which starts a new run.
         private const float _PREPARE_MILLISECONDS = 1f; // On top of the replay itself.
         private const int _PREPARE_CHUNK = 16; // Bullets between clock checks.
+        private const int _EXACT_SYSTEMS = 8; // Tracer systems for exact gravity scales, before they're rounded.
+        private const float _GRAVITY_STEPS = 8f; // Per 1 g, that tracer systems are made for after that.
         private const int _MAX_SHIFT = 16; // How many places back a bullet moves within its run. Past that, it starts a new one.
         private System.Diagnostics.Stopwatch _prepareWatch;
         private bool _preparing;
@@ -311,11 +313,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _tracerWidth = Mathf.Max(_TRACER_WIDTH * _inverseScale * _objectScale, _MIN_TRACER_WIDTH * _preferredScale);
         }
 
+        /// <summary>
+        /// The tracer system for a gravity scale. Past the first few scales, it's rounded to an eighth of a g, so a file with
+        /// a scale for each bullet, such as an older conversion from another game, doesn't make a system for each.
+        /// </summary>
         private int TracerSystemFor(float gravityScale)
         {
             int scaleCount = _tracerScales.Length;
             for (int s = 0; s < scaleCount; s++)
                 if (Mathf.Approximately(_tracerScales[s], gravityScale)) return s;
+            if (scaleCount >= _EXACT_SYSTEMS)
+            {
+                gravityScale = Mathf.Round(gravityScale * _GRAVITY_STEPS) / _GRAVITY_STEPS;
+                for (int s = 0; s < scaleCount; s++)
+                    if (Mathf.Approximately(_tracerScales[s], gravityScale)) return s;
+            }
 
             int count = _tracerSystems.Length;
             var systems = new ParticleSystem[count + 1];
