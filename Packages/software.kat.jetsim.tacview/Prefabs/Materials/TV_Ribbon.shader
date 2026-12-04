@@ -196,6 +196,9 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
             Step v = RibbonStep(input);
 
             v.normal *= _WidthScale;
+            // Turning more than it flies, as when taxiing round, its wing tips would sweep a fan over itself, so it narrows to a line.
+            float flown = length(v.tangent.xyz);
+            if (v.tangent.w > 0) v.normal *= saturate(2 - 2 * v.tangent.w / max(flown, 1e-6));
             float halfWidth = length(v.normal);
             float widened = max(halfWidth, _MinHalfWidth / max(_MapScale, 1e-9));
             float3 local = v.vertex + v.normal * (widened / max(halfWidth, 1e-6));
