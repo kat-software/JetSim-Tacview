@@ -1,5 +1,7 @@
 # Testing in VRChat
 
+The package's editor tests, in `Tests/Editor`, cover the Tacview installer. To see them in Unity's Test Runner, add the package to the project's `Packages/manifest.json` as a testable: `"testables": ["software.kat.jetsim.tacview"]`. The converter's tests are in `Tools` and run on GitHub.
+
 The headless tests run everything in ClientSim, which has one player and doesn't sync. These checks need the VRChat client. Use a world with the `Tacview` and `Tacview Table` prefabs and a few vehicles.
 
 **Setup:** two clients, A and B, on different accounts, with A as the instance owner. Build & Test can start two clients on one PC. A third client, C, is for the late-joiner checks. Everyone needs the same version of the world. Write down how long each step marked "time it" takes. Do the two-client checks first, then VR, a real dogfight against Tacview, and Quest.
