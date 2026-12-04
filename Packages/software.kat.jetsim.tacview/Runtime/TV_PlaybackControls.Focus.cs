@@ -7,8 +7,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <remarks>
     /// The focus slots' buttons and their picker. Each button says what's in its slot and opens a list of what can go in
-    /// it: all the aircraft, or nothing for the second, each aircraft, and the weapons in the air at the time. Like the zoom,
-    /// the slots are the table's view, the same for everyone, unless someone turned that off. Live's are aircraft only.
+    /// it: nothing, each aircraft, and the weapons in the air at the time. With both empty, the table follows all the
+    /// aircraft, as it did when the first one said All Aircraft. Like the zoom, the slots are the table's view, the same
+    /// for everyone, unless someone turned that off. Live's are aircraft only.
     /// </remarks>
     public partial class TV_PlaybackControls
     {
@@ -30,7 +31,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("A strip in each row in its side's colour.")]
         [SerializeField] private Graphic[] pickerSwatches = System.Array.Empty<Graphic>();
 
-        private const string _ALL_AIRCRAFT = "All Aircraft";
         private const string _NO_SLOT = "None";
 
         private int _ownSlot0 = TV_Player._NO_TARGET; // The local player's, kept while the table's view shows.
@@ -70,7 +70,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 pickerRows[r].SetActive(shown);
                 if (!shown) continue;
                 int target = r == 0 ? TV_Player._NO_TARGET : _pickerTargets[r - 1];
-                string name = r == 0 ? (slot == 0 ? _ALL_AIRCRAFT : _NO_SLOT) : player._TargetName(target);
+                string name = r == 0 ? _NO_SLOT : player._TargetName(target);
                 // What's in the slot now is bold. The rows' own colours are the highlight's, so they stay.
                 if (r < pickerTexts.Length && pickerTexts[r])
                     pickerTexts[r].text = target == current ? "<b><noparse>" + name + "</noparse></b>  <color=#FFFFFF99>(now)</color>" : "<noparse>" + name + "</noparse>";
@@ -157,14 +157,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (shown != _slotsShown)
             {
                 _slotsShown = shown;
-                if (slot0Text) slot0Text.text = "Slot 1\n<noparse>" + (a != "" ? a : _ALL_AIRCRAFT) + "</noparse>";
+                if (slot0Text) slot0Text.text = "Slot 1\n<noparse>" + (a != "" ? a : _NO_SLOT) + "</noparse>";
                 if (slot1Text) slot1Text.text = "Slot 2\n<noparse>" + (b != "" ? b : _NO_SLOT) + "</noparse>";
             }
-            bool can = (!TableView() || CanControl()) && player.IsLoaded;
+            bool can = _CanPickSlots();
             if (slot0Button) TV_Utils.SetInteractable(slot0Button, can);
             if (slot1Button) TV_Utils.SetInteractable(slot1Button, can);
             if (!can && pickerRoot && pickerRoot.activeSelf) pickerRoot.SetActive(false);
         }
+
+        /// <summary>Whether the local player can change what's in the slots now.</summary>
+        /// <remarks>Called by TV_Graph, for its own slot buttons.</remarks>
+        internal bool _CanPickSlots() => (!TableView() || CanControl()) && player.IsLoaded;
 
         /// <summary>The zoom slider and text, when the zoom changed by itself, as it does fitting both slots.</summary>
         private void ShowZoom()
