@@ -126,6 +126,7 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
             Blend SrcAlpha OneMinusSrcAlpha
             CGPROGRAM
             #pragma vertex vert
+            #pragma target 3.5 // For TV_Placement.cginc.
             #pragma fragment frag
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
@@ -148,6 +149,7 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
             }
             CGPROGRAM
             #pragma vertex vertBehind
+            #pragma target 3.5 // For TV_Placement.cginc.
             #pragma fragment fragBehind
             #pragma multi_compile_instancing
             #pragma multi_compile_fog

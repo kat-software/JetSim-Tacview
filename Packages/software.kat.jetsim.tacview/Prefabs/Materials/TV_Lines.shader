@@ -128,6 +128,7 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
         {
             CGPROGRAM
             #pragma vertex vert
+            #pragma target 3.5 // For TV_Placement.cginc.
             #pragma fragment frag
             #pragma multi_compile_instancing
             ENDCG
@@ -146,6 +147,7 @@ Shader "KatSoftware/JetSim/Tacview/Lines"
             }
             CGPROGRAM
             #pragma vertex vert
+            #pragma target 3.5 // For TV_Placement.cginc.
             #pragma fragment fragBehind
             #pragma multi_compile_instancing
             ENDCG

@@ -10,11 +10,11 @@ Shader "KatSoftware/JetSim/Tacview/Label"
         _Border ("Border width, in metres", Float) = 0.0014
         _Corner ("Corner radius, in metres", Float) = 0.004
         [HideInInspector] _BarOpacity ("Bars' opacity", Float) = 1
-        [HideInInspector] _Fade ("Fade", Float) = 1
         [HideInInspector] _Bars ("Health, its middle, fuel, its middle. Negative for none", Vector) = (-1, 0, -1, 0)
         [HideInInspector] _BarHalf ("Half a bar's height, of the panel's", Float) = 0
         [HideInInspector] _TVVehicle ("The vehicle TV_Player places it over, or -1", Float) = -1
         [HideInInspector] _TVRise ("How far over it, in map units", Float) = 0
+        [HideInInspector] _TVOther ("Halfway to this vehicle, or -1", Float) = -1
     }
 
     SubShader
@@ -39,9 +39,9 @@ Shader "KatSoftware/JetSim/Tacview/Label"
             UNITY_DEFINE_INSTANCED_PROP(fixed4, _Color)
             UNITY_DEFINE_INSTANCED_PROP(float4, _Bars)
             UNITY_DEFINE_INSTANCED_PROP(float, _BarHalf)
-            UNITY_DEFINE_INSTANCED_PROP(float, _Fade)
             UNITY_DEFINE_INSTANCED_PROP(float, _TVVehicle)
             UNITY_DEFINE_INSTANCED_PROP(float, _TVRise)
+            UNITY_DEFINE_INSTANCED_PROP(float, _TVOther)
         UNITY_INSTANCING_BUFFER_END(Props)
 
         struct appdata
@@ -67,7 +67,8 @@ Shader "KatSoftware/JetSim/Tacview/Label"
             UNITY_INITIALIZE_OUTPUT(v2f, o);
             UNITY_TRANSFER_INSTANCE_ID(v, o);
             UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-            float4x4 objectToWorld = mul(TV_LabelPlacement(UNITY_ACCESS_INSTANCED_PROP(Props, _TVVehicle), UNITY_ACCESS_INSTANCED_PROP(Props, _TVRise), o.share),
+            float4x4 objectToWorld = mul(TV_LabelPlacement(UNITY_ACCESS_INSTANCED_PROP(Props, _TVVehicle), UNITY_ACCESS_INSTANCED_PROP(Props, _TVOther),
+                UNITY_ACCESS_INSTANCED_PROP(Props, _TVRise), o.share),
                 unity_ObjectToWorld);
             float2 size = float2(length(objectToWorld._m00_m10_m20), length(objectToWorld._m01_m11_m21));
             // A pixel bigger, for the outside of its soft edge.
@@ -128,7 +129,7 @@ Shader "KatSoftware/JetSim/Tacview/Label"
             #endif
             Bar(c, i, flat_, bars.x, bars.y, barHalf, health, empty);
             Bar(c, i, flat_, bars.z, bars.w, barHalf, fuel, empty);
-            c.a *= UNITY_ACCESS_INSTANCED_PROP(Props, _Fade) * i.share;
+            c.a *= i.share;
             clip(c.a - 0.004);
             return c;
         }
@@ -152,6 +153,7 @@ Shader "KatSoftware/JetSim/Tacview/Label"
             }
             CGPROGRAM
             #pragma vertex vert
+            #pragma target 3.5 // For TV_Placement.cginc.
             #pragma fragment frag
             #pragma multi_compile_instancing
             ENDCG
@@ -170,6 +172,7 @@ Shader "KatSoftware/JetSim/Tacview/Label"
             }
             CGPROGRAM
             #pragma vertex vert
+            #pragma target 3.5 // For TV_Placement.cginc.
             #pragma fragment fragBehind
             #pragma multi_compile_instancing
             ENDCG

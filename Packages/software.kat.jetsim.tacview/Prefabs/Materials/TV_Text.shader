@@ -20,6 +20,7 @@ Shader "KatSoftware/JetSim/Tacview/Text"
         _Sharpness ("Sharpness", Range(-1, 1)) = 0
         [HideInInspector] _TVVehicle ("The vehicle TV_Player places it over, or -1", Float) = -1
         [HideInInspector] _TVRise ("How far over it, in map units", Float) = 0
+        [HideInInspector] _TVOther ("Halfway to this vehicle, or -1", Float) = -1
     }
 
     SubShader
@@ -45,6 +46,7 @@ Shader "KatSoftware/JetSim/Tacview/Text"
         float _Udon_TV_LabelSeeThrough; // How see-through labels are. TV_Player sets it.
         float _TVVehicle; // Each label's own text, so not per instance.
         float _TVRise;
+        float _TVOther;
 
         struct appdata
         {
@@ -70,7 +72,7 @@ Shader "KatSoftware/JetSim/Tacview/Text"
             UNITY_INITIALIZE_OUTPUT(v2f, o);
             UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
             float share;
-            float4x4 objectToWorld = mul(TV_LabelPlacement(_TVVehicle, _TVRise, share), unity_ObjectToWorld);
+            float4x4 objectToWorld = mul(TV_LabelPlacement(_TVVehicle, _TVOther, _TVRise, share), unity_ObjectToWorld);
             o.pos = share > 0 ? UnityWorldToClipPos(mul(objectToWorld, float4(v.vertex.xyz, 1)).xyz) : float4(0, 0, 0, 1);
             o.color = v.color * _FaceColor;
             o.color.a *= share;
@@ -109,6 +111,7 @@ Shader "KatSoftware/JetSim/Tacview/Text"
         {
             CGPROGRAM
             #pragma vertex vert
+            #pragma target 3.5 // For TV_Placement.cginc.
             #pragma fragment frag
             #pragma multi_compile_instancing
             ENDCG
@@ -127,6 +130,7 @@ Shader "KatSoftware/JetSim/Tacview/Text"
             }
             CGPROGRAM
             #pragma vertex vert
+            #pragma target 3.5 // For TV_Placement.cginc.
             #pragma fragment fragBehind
             #pragma multi_compile_instancing
             ENDCG
@@ -145,6 +149,7 @@ Shader "KatSoftware/JetSim/Tacview/Text"
             }
             CGPROGRAM
             #pragma vertex vert
+            #pragma target 3.5 // For TV_Placement.cginc.
             #pragma fragment fragBehindLabel
             #pragma multi_compile_instancing
             ENDCG

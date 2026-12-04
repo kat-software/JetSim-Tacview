@@ -28,6 +28,7 @@ Shader "KatSoftware/JetSim/Tacview/Outline Depth"
         {
             CGPROGRAM
             #pragma vertex vert
+            #pragma target 3.5 // For TV_Placement.cginc.
             #pragma fragment frag
             #pragma multi_compile_instancing
             #include "TV_Outline.cginc"
