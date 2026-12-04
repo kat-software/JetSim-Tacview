@@ -8,6 +8,7 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
     {
         _Color ("Color", Color) = (1, 1, 1, 1)
         _MainTex ("Texture (alpha fades it)", 2D) = "white" {}
+        _Opacity ("Opacity, on top of the colour's, so a see-through part fades with its model", Range(0, 1)) = 1
         [ToggleUI] _ZWrite ("Write depth", Float) = 1
         [ToggleUI] _Behind ("Show through the terrain (what writes depth has its outline for that)", Float) = 0
         [Enum(Keep,0,Zero,1)] _StencilPass ("Stencil (Zero for what writes depth)", Float) = 1
@@ -28,6 +29,7 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
         #include "TV_Pixels.cginc"
 
         float _Behind;
+        float _Opacity;
         float4x4 _WorldToTable;
         float4 _TableView;
         sampler2D _MainTex;
@@ -81,6 +83,7 @@ Shader "KatSoftware/JetSim/Tacview/Fade"
             UNITY_SETUP_INSTANCE_ID(i);
             UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
             fixed4 c = tex2D(_MainTex, i.uv) * UNITY_ACCESS_INSTANCED_PROP(Props, _Color);
+            c.a *= _Opacity;
             c.a *= ViewShare(mul(_WorldToTable, float4(i.world, 1)).xyz, _TableView); // Only weapons' materials have a view.
             float3 normal = normalize(i.normal);
             UNITY_LIGHT_ATTENUATION(attenuation, i, i.world)
