@@ -99,6 +99,8 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - Change a table model and build. Its outline follows the new shape.
 - With JetSim - Tacview Models in the world, load a converted DCS recording. Helicopters, tanks, SAM sites, ships and tankers show as models of their kind, not the SF-1.
 - In the same recording, rotors and propellers are see-through discs in their side's colour, with no outline, from above, the side and below. They fade with the aircraft at the View Radius and when it's destroyed.
+- In VR, walk round the table and tilt your head: every label stays upright and turned the same way in both eyes, with no doubled text. In a mirror, the labels face the mirror's camera. Labels, outlines and lines stay with their aircraft while playing, paused, scrubbing and zooming, and when the table is moved.
+- With two tables in the world, play on both. The second one's aircraft, labels and lines are where they should be too (that table moves them in Udon).
 - On Quest, everything on the table shows in both eyes, the controls work, and a recording shared from PC loads and stays in step. Write down the frame rate at the table during a replay, in VR on PC too.
 
 ## Loading from a URL
