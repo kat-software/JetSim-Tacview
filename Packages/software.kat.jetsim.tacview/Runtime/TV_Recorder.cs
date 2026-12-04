@@ -154,7 +154,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int[] _eventOthers = new int[_INITIAL_EVENT_CAPACITY]; // The killer's slot, or -1. How many, for flares and chaff.
         private string[] _eventTexts = new string[_INITIAL_EVENT_CAPACITY];
 
-        private TV_Player _placingPlayer; // The table whose aircraft the shaders place. Shader globals are the world's, so only one's can be.
+        private TV_PlaybackControls _shownTable; // The table whose replay is on view. Only one's is.
 
         #endregion // PRIVATE FIELDS
 
@@ -654,13 +654,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region TABLES
 
-        /// <summary>Whether a table can have its aircraft placed by the shaders: the first to ask can.</summary>
-        /// <remarks>Called by TV_Player.</remarks>
-        internal bool _ClaimPlacement(TV_Player player)
+        /// <summary>
+        /// Puts a table's replay on view, and sends the table that had it to sleep, as if the local player had walked away from
+        /// it. The shaders that place the aircraft read the world's globals, so only one table's replay can show.
+        /// </summary>
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal void _ShowTable(TV_PlaybackControls table)
         {
-            if (_placingPlayer && _placingPlayer != player) return false;
-            _placingPlayer = player;
-            return true;
+            if (_shownTable && _shownTable != table) _shownTable._Yield();
+            _shownTable = table;
+        }
+
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal void _HideTable(TV_PlaybackControls table)
+        {
+            if (_shownTable == table) _shownTable = null;
         }
 
         #endregion // TABLES

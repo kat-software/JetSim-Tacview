@@ -264,6 +264,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             player._SetMarksListener(this);
             if (!_IsNear()) Sleep();
+            else recorder_Singleton._ShowTable(this); // A table without a zone, the only one.
             UpdateFollowHeightUI();
             ApplyState();
             ApplyView();
@@ -1020,9 +1021,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _near = near;
             if (!near)
             {
+                recorder_Singleton._HideTable(this);
                 Sleep();
                 return;
             }
+            recorder_Singleton._ShowTable(this);
             if (uiRoot) uiRoot.SetActive(true);
             player._SetAwake(true);
             share._OnNear();
@@ -1036,6 +1039,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             else ApplyState();
             StartProgress();
             if (savedRecordings) savedRecordings._OnNear();
+        }
+
+        /// <summary>Another table came on view, so this one sleeps until the local player comes back to it.</summary>
+        /// <remarks>Called by TV_Recorder.</remarks>
+        internal void _Yield()
+        {
+            if (!_near) return;
+            _near = false;
+            Sleep();
         }
 
         private void Sleep()
