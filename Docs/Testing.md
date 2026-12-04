@@ -130,8 +130,9 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 ## Zoom
 
 - Drag **Zoom** in the preview and in a shared replay, paused and playing. The view follows the fight smoothly, tracers and missiles stay with the aircraft, nothing shows past the View Radius, and the other client's table doesn't zoom. The terrain moves and grows with the aircraft, and is cut off at the table's edges. Labels, trails and the trim handles look right in VR, in both eyes. Drag it with a VR laser too.
-- Zoom goes from all the way in at the left to the whole map at the right, faster further out. Aircraft never shrink below their least size.
-- Loading a recording opens zoomed on where its aircraft are, not on the whole map.
+- Zoom is the fit in the middle of the slider, says 100% there, goes all the way in at the left and out to the whole map at the right, faster further from the middle. Aircraft never shrink below their least size.
+- Loading a recording opens zoomed on where its aircraft are, not on the whole map, and the slider stays in the middle.
+- Turn **Zoom to Fit** on and play a fight where the aircraft spread out and come together again: the zoom follows them smoothly every frame, without lagging or jumping, and the slider doesn't move. Put two far apart aircraft in the slots: both stay near the edge of the view, every frame. Drag the slider in a little: the view stays that much closer than the fit while it changes. Then off: the zoom goes back to the busy area's.
 
 ## Graph
 
