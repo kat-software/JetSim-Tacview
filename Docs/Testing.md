@@ -22,11 +22,12 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 
 - A zooms, turns Follow Height on and changes the labels in the preferences. B's table changes the same way at once, and so does C's when C joins. B points at an aircraft in VR, and A sees the same one there.
 - A locks the controls. B's zoom slider is grey, B's preferences say it's locked, and B can't change the table's view. B turns **Same View for Everyone** off, and then zooms and changes labels just for B. Turning it on again brings back the table's.
-- In the preview and live, A's own view shows, and A's changes there don't change B's table.
+- In the preview, A's own view shows, and A's changes there don't change B's table.
 
 ## Live
 
-- A clicks **Live** while B flies and shoots. A's table shows B's aircraft, trails, tracers, missiles, flares and a kill, a little behind, and smoothly. B's table doesn't change. The lock is grey for A.
+- A clicks **Live** while B flies and shoots. A's table shows B's aircraft, trails, tracers, missiles, flares and a kill, a little behind, and smoothly. A's tablet stays where it is.
+- Live is the table's: B's table goes live too, and so does C's when C joins. A zooms, follows an aircraft in a slot and turns Follow Height on; B's table does the same, and B points at an aircraft in VR and A sees the same one there. A and B each keep their own labels. A goes back with **-10**; B's table stays live. A locks the table; B can't stop live or zoom. A clicks **Stop Live**: both go back to the shared replay, and A's tablet stays where it is.
 - A records while watching live, stops, and goes back across the moments it started and stopped with **-10**. It goes on without a gap. The preview of that recording starts where the recording did, and its export opens in Tacview from there.
 - A binds keys to **Back 10 Seconds**, **Forward 10 Seconds** and **Live**, and uses them in live.
 - A goes back with **-10** and the timeline to watch the kill again, then clicks **Live**. Then A goes back and plays at 200% until it catches up. A clips the kill, saves it with **Save As**, exports it, and plays it for everyone. An earlier recording of A's that wasn't saved is still there and unsaved.
