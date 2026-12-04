@@ -41,6 +41,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             public string[][] Types; // Each a set of tags the object has all of, such as Air and Rotorcraft.
             public string Shape; // Its own, or null.
             public float Priority; // Its file's.
+            public XElement Node; // As it is in its file.
         }
 
         private readonly Dictionary<string, Entry> _entries = new Dictionary<string, Entry>();
@@ -82,6 +83,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                             Types = criteria?.Elements("Type").Select(t => Tags(t.Value)).Where(t => t.Length > 0).ToArray() ?? new string[0][],
                             Shape = node.Element("Properties")?.Element("Shape")?.Value.Trim(),
                             Priority = priority,
+                            Node = node,
                         };
                         if (string.IsNullOrEmpty(entry.Id)) continue;
                         if (_entries.TryGetValue(entry.Id, out Entry other) && other.Priority > entry.Priority) continue;
@@ -94,6 +96,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
         public static string GroupKey(Source source, string group) => source.Name + ": " + group;
 
         private static string[] Tags(string type) => type.Split('+').Select(t => t.Trim()).Where(t => t.Length > 0).ToArray();
+
+        public Entry Find(string id) => id != null && _entries.TryGetValue(id, out Entry entry) ? entry : null;
 
         private Entry BaseOf(Entry entry) => entry.Base != null && _entries.TryGetValue(entry.Base, out Entry parent) ? parent : null;
 
@@ -130,7 +134,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             return depth;
         }
 
-        private IEnumerable<Entry> In(ICollection<string> groups) => _entries.Values
+        /// <summary>The objects in these groups, the winning ones first.</summary>
+        public IEnumerable<Entry> In(ICollection<string> groups) => _entries.Values
             .Where(e => groups.Contains(GroupKey(e.Source, e.Group)))
             .OrderByDescending(e => e.Priority).ThenByDescending(e => e.Source.Rank).ThenBy(e => e.Id, System.StringComparer.Ordinal);
 
