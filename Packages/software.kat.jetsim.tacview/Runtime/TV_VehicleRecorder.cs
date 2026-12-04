@@ -45,8 +45,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("The point that's recorded, which the aircraft turns around. It has to move with the tracked transform. Leave it empty to use the flight system's centre of mass, or the tracked transform if there's none.")]
         [SerializeField] private Transform centre;
 
-        [Tooltip("The model TV_Player shows for this vehicle type on the table, at its real size in metres. The table scales it with the map. Leave it empty to use the player's fallback model.")]
-        [SerializeField] private GameObject tableModel;
+        // From before the model databases: TV_ModelImporter moves it into the project's database on build. Kept until 2.0.0 so older scenes move over.
+        [SerializeField, HideInInspector] private GameObject tableModel;
 
         private int _recordingIndex = -1;
 
@@ -65,7 +65,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public string Coalition => coalition;
         public string Country => country;
         public float FullFuelKilograms => fullFuelKilograms;
-        public GameObject TableModel => tableModel;
 
         /// <summary>The transform whose rotation gets recorded.</summary>
         public Transform TrackedTransform

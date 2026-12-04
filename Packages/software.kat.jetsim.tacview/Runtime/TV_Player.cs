@@ -24,41 +24,32 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region VRRefAssist
 
         [SerializeField, HideInInspector] private TV_Recorder recorder_Singleton;
-        [SerializeField, HideInInspector, FindObjectsOfType] private TV_VehicleRecorder[] vehicleRecorders;
 
-        // The table model for each vehicle type, worked out at build time.
+        // The models from the model databases, given by TV_ModelImporter on build: by name, and by object type, best first.
+        [SerializeField, HideInInspector] private string[] modelNames = System.Array.Empty<string>();
+        [SerializeField, HideInInspector] private GameObject[] namedModels = System.Array.Empty<GameObject>();
+        [SerializeField, HideInInspector] private string[] modelObjectTypes = System.Array.Empty<string>();
+        [SerializeField, HideInInspector] private GameObject[] typeModels = System.Array.Empty<GameObject>();
+
+        // The model for each name and type, worked out at build time.
         [SerializeField, HideInInspector] private string[] modelTypes;
         [SerializeField, HideInInspector] private string[] modelKeys; // The same names as Key makes them, for a loose match.
-        [SerializeField, HideInInspector] private GameObject[] modelPrefabs;
+        [SerializeField, HideInInspector] private GameObject[] modelPrefabs; // The named ones, then the ones by type.
         [SerializeField, HideInInspector] private float[] modelSpans; // How wide each is, in metres.
+        // The models by type, the most specific first, each with its tags in typeTags from its start to the next one's.
+        [SerializeField, HideInInspector] private string[] typeTags = System.Array.Empty<string>(); // Each as "+Air+", to find in "+Air+Rotorcraft+".
+        [SerializeField, HideInInspector] private int[] typeTagStarts = { 0 };
         [SerializeField, HideInInspector] private float fallbackSpan;
 
 #if !COMPILER_UDONSHARP
         [RunOnBuild(1001)] // After field automation
         private void RunOnBuild()
         {
-            int most = vehicleRecorders.Length + (namedModels != null ? namedModels.Length : 0);
-            var types = new string[most];
-            var prefabs = new GameObject[most];
-            int count = 0;
-            foreach (TV_VehicleRecorder vehicle in vehicleRecorders)
-            {
-                if (!vehicle.TableModel) continue;
-                int existing = System.Array.IndexOf(types, vehicle.VehicleType, 0, count);
-                if (existing < 0)
-                {
-                    types[count] = vehicle.VehicleType;
-                    prefabs[count] = vehicle.TableModel;
-                    count++;
-                }
-                else if (prefabs[existing] != vehicle.TableModel)
-                {
-                    Debug.LogWarning($"[Tacview] {vehicle.name} has a different table model from another {vehicle.VehicleType}. The table shows {prefabs[existing].name} for both.", vehicle);
-                }
-            }
-
-            // Then the models by name, for vehicles in loaded recordings that aren't in this world. A recorder's own wins.
+            // The models by name.
             int named = namedModels != null ? namedModels.Length : 0;
+            var types = new string[named];
+            var prefabs = new GameObject[named];
+            int count = 0;
             for (int i = 0; i < named; i++)
             {
                 string name = i < modelNames.Length ? modelNames[i] : null;
@@ -70,21 +61,52 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             if (modelNames.Length != named) Debug.LogWarning($"[Tacview] The player has {modelNames.Length} model names for {named} models by name. Each needs one.", this);
 
+            // Then the models by type, for names with no model, the ones with the most tags first: "Air+Rotorcraft" before "Air".
+            // Of ones with as many tags, the database's order: the better match first.
+            int typed = typeModels != null ? typeModels.Length : 0;
+            if (modelObjectTypes.Length != typed) Debug.LogWarning($"[Tacview] The player has {modelObjectTypes.Length} object types for {typed} models by type. Each needs one.", this);
+            var byType = new System.Collections.Generic.List<(string[] tags, GameObject model)>();
+            for (int i = 0; i < typed; i++)
+            {
+                string objectType = i < modelObjectTypes.Length ? modelObjectTypes[i] : null;
+                if (string.IsNullOrEmpty(objectType) || !typeModels[i]) continue;
+                string[] tags = objectType.Split(new[] { '+' }, System.StringSplitOptions.RemoveEmptyEntries);
+                if (tags.Length > 0) byType.Add((tags, typeModels[i]));
+            }
+            for (int i = 1; i < byType.Count; i++) // Keeps the order of ones with as many tags.
+            {
+                var entry = byType[i];
+                int j = i;
+                for (; j > 0 && byType[j - 1].tags.Length < entry.tags.Length; j--) byType[j] = byType[j - 1];
+                byType[j] = entry;
+            }
+
             modelTypes = new string[count];
             modelKeys = new string[count];
             for (int i = 0; i < count; i++) modelKeys[i] = Key(types[i]);
-            modelPrefabs = new GameObject[count];
-            modelSpans = new float[count];
-            var spans = new System.Collections.Generic.Dictionary<GameObject, float>(); // Many names share a model.
-            for (int i = 0; i < count; i++)
-            {
-                if (!spans.TryGetValue(prefabs[i], out modelSpans[i])) spans.Add(prefabs[i], modelSpans[i] = Span(prefabs[i]));
-            }
-            fallbackSpan = fallbackModel ? Span(fallbackModel) : 10f;
+            modelPrefabs = new GameObject[count + byType.Count];
             System.Array.Copy(types, modelTypes, count);
             System.Array.Copy(prefabs, modelPrefabs, count);
+            var tagList = new System.Collections.Generic.List<string>();
+            typeTagStarts = new int[byType.Count + 1];
+            for (int i = 0; i < byType.Count; i++)
+            {
+                typeTagStarts[i] = tagList.Count;
+                foreach (string tag in byType[i].tags) tagList.Add("+" + tag.Trim() + "+");
+                modelPrefabs[count + i] = byType[i].model;
+            }
+            typeTagStarts[byType.Count] = tagList.Count;
+            typeTags = tagList.ToArray();
 
-            if (!fallbackModel) Debug.LogError("[Tacview] The player needs a fallback model for vehicles without a table model.", this);
+            modelSpans = new float[modelPrefabs.Length];
+            var spans = new System.Collections.Generic.Dictionary<GameObject, float>(); // Many names share a model.
+            for (int i = 0; i < modelPrefabs.Length; i++)
+            {
+                if (!spans.TryGetValue(modelPrefabs[i], out modelSpans[i])) spans.Add(modelPrefabs[i], modelSpans[i] = Span(modelPrefabs[i]));
+            }
+            fallbackSpan = fallbackModel ? Span(fallbackModel) : 10f;
+
+            if (!fallbackModel) Debug.LogError("[Tacview] The player needs a fallback model for vehicles with no model in the model databases.", this);
         }
 
         /// <summary>How wide a model is along its x, the way it's shown: at its root's scale.</summary>
@@ -115,14 +137,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region PRIVATE FIELDS
 
         [SerializeField] private TV_Table table;
-        [Tooltip("The model shown for vehicles without a table model, at its real size in metres.")]
+        [Tooltip("The model shown for vehicles whose name and type have no model in the model databases, at its real size in metres.")]
         [SerializeField] private GameObject fallbackModel;
         [Tooltip("How much bigger than real the aircraft and weapons are. 1 is their real size next to the terrain, which is tiny until you zoom in.")]
         [SerializeField] private float modelScale = 1f;
-        [Tooltip("Vehicle names, as recordings and ACMI files have them, each shown with the model at the same place in Models By Name. For vehicles that aren't in this world, such as in a loaded ACMI file. A vehicle in the world uses its own table model.")]
-        [SerializeField] private string[] modelNames = System.Array.Empty<string>();
-        [Tooltip("The model for each name in Model Names, at its real size in metres, nose along +Z.")]
-        [SerializeField] private GameObject[] namedModels = System.Array.Empty<GameObject>();
         [Tooltip("Gives each model the colour of its side.")]
         [SerializeField] private bool tintModels = true;
         [Tooltip("The trail behind each aircraft. Needs a MeshFilter and a MeshRenderer with the Ribbon shader. Leave it empty for no trails.")]
@@ -155,11 +173,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private ParticleSystem flarePrefab;
         [Tooltip("Shows chaff, like the flares. Leave it empty for no chaff.")]
         [SerializeField] private ParticleSystem chaffPrefab;
-        [Tooltip("Shown for each missile in the air, at its real size in metres, nose along +Z. Leave it empty for no missiles.")]
+        [Tooltip("Shown for each missile in the air whose name and type have no model in the model databases, at its real size in metres, nose along +Z. Leave it empty for none.")]
         [SerializeField] private GameObject missileModel;
-        [Tooltip("Shown for each ground attack missile in the air, at its real size in metres, nose along +Z. Leave it empty to show them as the other missiles.")]
+        [Tooltip("Shown for each ground attack missile in the air whose name and type have no model in the model databases, at its real size in metres, nose along +Z. Leave it empty to show them as the other missiles.")]
         [SerializeField] private GameObject groundMissileModel;
-        [Tooltip("Shown for each bomb in the air, at its real size in metres, nose along +Z. Leave it empty for no bombs.")]
+        [Tooltip("Shown for each bomb in the air whose name and type have no model in the model databases, at its real size in metres, nose along +Z. Leave it empty for none.")]
         [SerializeField] private GameObject bombModel;
         [Tooltip("Lists the kills of the last few seconds as the replay plays, such as a TextMeshPro beside the table. Optional.")]
         [SerializeField] private TMP_Text killFeedText;
@@ -188,6 +206,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Vector3[] _positions; // [frame * _vehicleCount + vehicle], in world space without the origin offset.
         private Quaternion[] _rotations;
         private string[] _vehicleTypes;
+        private string[] _vehicleObjectTypes;
         private string[] _callsigns;
         private string[] _pilots;
 
@@ -333,6 +352,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _positions = recorder_Singleton.Positions;
             _rotations = recorder_Singleton.Rotations;
             _vehicleTypes = recorder_Singleton.VehicleNames;
+            _vehicleObjectTypes = recorder_Singleton.VehicleObjectTypes;
             _callsigns = recorder_Singleton.VehicleCallsigns;
             _pilots = recorder_Singleton.VehiclePilots;
             _colorNames = recorder_Singleton.VehicleColors;
@@ -368,6 +388,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _positions = reader.Positions;
             _rotations = reader.Rotations;
             _vehicleTypes = reader.VehicleNames;
+            _vehicleObjectTypes = reader.VehicleObjectTypes;
             _callsigns = reader.VehicleCallsigns;
             _pilots = reader.VehiclePilots;
             _colorNames = reader.VehicleColors;
@@ -442,12 +463,28 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>
-        /// Which model a vehicle type gets, or -1 for the fallback model: its exact name, then its name without case or
-        /// punctuation, then the longest known name that its name starts with up to a space or a mark, so "F-16C_50" gets an
-        /// "F-16C" but "Su-27" never gets an "Su-2". Tacview's database only says it finds the best match, and recordings name the
-        /// same aircraft in many ways.
+        /// Which model a vehicle gets, or -1 for the fallback model: its exact name, then its name without case or punctuation,
+        /// then the longest known name that its name starts with up to a space or a mark, so "F-16C_50" gets an "F-16C" but
+        /// "Su-27" never gets an "Su-2". Tacview's database only says it finds the best match, and recordings name the same
+        /// aircraft in many ways. A name with no model gets the model of the most specific object type it has, as in Tacview.
         /// </summary>
-        private int ModelFor(string type)
+        private int ModelFor(string type, string objectType)
+        {
+            int found = ModelForName(type);
+            if (found >= 0 || string.IsNullOrEmpty(objectType)) return found;
+            string tags = "+" + objectType + "+";
+            int typed = typeTagStarts.Length - 1;
+            for (int i = 0; i < typed; i++)
+            {
+                int end = typeTagStarts[i + 1];
+                int t = typeTagStarts[i];
+                while (t < end && tags.Contains(typeTags[t])) t++;
+                if (t == end) return modelTypes.Length + i;
+            }
+            return -1;
+        }
+
+        private int ModelForName(string type)
         {
             if (string.IsNullOrEmpty(type)) return -1;
             int found = System.Array.IndexOf(modelTypes, type);
@@ -485,7 +522,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             for (int i = 0; i < _vehicleCount; i++)
             {
-                int type = ModelFor(_vehicleTypes[i]);
+                int type = ModelFor(_vehicleTypes[i], _vehicleObjectTypes != null && i < _vehicleObjectTypes.Length ? _vehicleObjectTypes[i] : null);
                 GameObject prefab = type >= 0 ? modelPrefabs[type] : fallbackModel;
                 _halfSpans[i] = (type >= 0 ? modelSpans[type] : fallbackSpan) * 0.5f;
                 if (_modelSources[i] != prefab)
@@ -603,9 +640,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _models[i].localScale = _modelSources[i].transform.localScale * scale;
                 _centreOffsets[i] = _centres[i] * scale;
             }
-            foreach (Transform missile in _missiles) missile.localScale = missileModel.transform.localScale * scale;
-            foreach (Transform missile in _groundMissiles) missile.localScale = groundMissileModel.transform.localScale * scale;
-            foreach (Transform bomb in _bombs) bomb.localScale = bombModel.transform.localScale * scale;
+            for (int i = 0; i < _weaponPoolCount; i++) _weaponPool[i].localScale = WeaponPrefab(_weaponPoolModels[i]).transform.localScale * scale;
             ScaleLines();
         }
 

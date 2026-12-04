@@ -275,8 +275,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (count == before && _liveDone == count) return; // None in the air.
 
             if (_trackKinds.Length < count || _liveRoom.Length < count) GrowTracks(Mathf.Max(32, count * 2));
-            CopyTracks(count, r.TrackKinds, r.TrackStarts, r.TrackEnds, r.TrackExploded, r.TrackEndPositions, r.TrackReleaseTimes,
-                r.TrackReleasePositions, r.TrackReleaseVelocities, r.TrackDrags, r.TrackFixedSteps, r.TrackLaunchers);
+            CopyTracks(count, r.TrackKinds, r.TrackNames, r.TrackStarts, r.TrackEnds, r.TrackExploded, r.TrackEndPositions, r.TrackReleaseTimes,
+                r.TrackReleasePositions, r.TrackReleaseVelocities, r.TrackDrags, r.TrackFixedSteps, r.TrackLaunchers, before);
             for (int t = before; t < count; t++)
             {
                 _trackOrder[t] = t; // They come in the order they're launched.
@@ -353,8 +353,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _trackSampleCounts = GrownInts(_trackSampleCounts, capacity);
             _liveRoom = GrownInts(_liveRoom, capacity);
             _liveTrailSteps = GrownInts(_liveTrailSteps, capacity);
+            _trackModels = GrownInts(_trackModels, capacity);
             _trackKinds = new int[capacity];
-            _trackGroundAttack = new bool[capacity];
             _trackLaunchers = new int[capacity];
             _trackStarts = new float[capacity];
             _trackEnds = new float[capacity];

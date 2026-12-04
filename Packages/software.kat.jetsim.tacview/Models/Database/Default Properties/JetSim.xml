@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<DefaultPropertiesCollection Priority="0.0" version="1.0">
+
+	<!--
+		JetSim - Tacview's own models, in Tacview's format. Each object's names are matched against the names of vehicles and
+		weapons in recordings, and Shape is the model it's drawn with: a model in the project by its path, or an OBJ file in
+		Meshes next to Database. Add your own objects in Assets/KatSoftware/JetSim/Tacview/Models/Database/Default Properties.
+		Objects named * are for every name of their object type, as Tacview's Core.Air is.
+	-->
+
+	<DefaultProperties Id="JetSim.SF-1">
+		<Criteria>
+			<Type>Air+FixedWing</Type>
+			<Name>SF-1</Name>
+		</Criteria>
+		<Properties>
+			<Shape>Packages/software.kat.jetsim.tacview/Prefabs/Models/SF-1.fbx</Shape>
+		</Properties>
+	</DefaultProperties>
+
+	<DefaultProperties Id="JetSim.AAM">
+		<Criteria>
+			<Type>Weapon+Missile</Type>
+			<Name>AAM</Name>
+		</Criteria>
+		<Properties>
+			<Shape>Packages/software.kat.jetsim.tacview/Prefabs/Models/AAM.fbx</Shape>
+		</Properties>
+	</DefaultProperties>
+
+	<DefaultProperties Id="JetSim.AGM">
+		<Criteria>
+			<Type>Weapon+Missile</Type>
+			<Name>AGM</Name>
+		</Criteria>
+		<Properties>
+			<Shape>Packages/software.kat.jetsim.tacview/Prefabs/Models/AGM.fbx</Shape>
+		</Properties>
+	</DefaultProperties>
+
+	<DefaultProperties Id="JetSim.Bomb">
+		<Criteria>
+			<Type>Weapon+Bomb</Type>
+			<Name>Bomb</Name>
+		</Criteria>
+		<Properties>
+			<Shape>Packages/software.kat.jetsim.tacview/Prefabs/Models/Bomb.fbx</Shape>
+		</Properties>
+	</DefaultProperties>
+
+</DefaultPropertiesCollection>

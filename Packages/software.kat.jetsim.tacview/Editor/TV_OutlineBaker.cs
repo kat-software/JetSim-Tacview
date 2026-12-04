@@ -67,9 +67,9 @@ namespace KatSoftware.JetSim.Tacview.Editor
         private static GameObject[] Models(SerializedObject player)
         {
             var own = new[] { "fallbackModel", "missileModel", "groundMissileModel", "bombModel" }.Select(field => (GameObject)player.FindProperty(field).objectReferenceValue);
-            SerializedProperty named = player.FindProperty("namedModels");
-            var byName = Enumerable.Range(0, named.arraySize).Select(i => (GameObject)named.GetArrayElementAtIndex(i).objectReferenceValue);
-            return Object.FindObjectsOfType<TV_VehicleRecorder>(true).Select(vehicle => vehicle.TableModel).Concat(own).Concat(byName).Where(model => model).Distinct().ToArray();
+            var listed = new[] { "namedModels", "typeModels" }.Select(player.FindProperty)
+                .SelectMany(list => Enumerable.Range(0, list.arraySize).Select(i => (GameObject)list.GetArrayElementAtIndex(i).objectReferenceValue));
+            return own.Concat(listed).Where(model => model).Distinct().ToArray();
         }
 
         /// <remarks>
@@ -90,7 +90,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             foreach (MeshFilter filter in model.GetComponentsInChildren<MeshFilter>(true))
             {
                 var renderer = filter.GetComponent<MeshRenderer>();
-                if (!filter.sharedMesh || !renderer || !renderer.enabled || !IsShown(filter.transform, model.transform)) continue;
+                if (!filter.sharedMesh || !renderer || !renderer.enabled || !IsShown(filter.transform, model.transform) || IsSeeThrough(renderer)) continue;
                 Matrix4x4 matrix = toRoot * filter.transform.localToWorldMatrix;
                 bool mirrored = matrix.determinant < 0f;
                 Read(filter.sharedMesh, out Vector3[] source, out int[] corners);
@@ -220,6 +220,13 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Vector3 normal = Vector3.Cross(ab, ac).normalized;
             normals[a] += normal * (Vector3.Angle(ab, ac) * Mathf.Deg2Rad);
             if (firsts[a] == Vector3.zero) firsts[a] = normal;
+        }
+
+        /// <summary>A part that doesn't write depth, such as a see-through rotor disc, has no outline: it's no part of the shape.</summary>
+        private static bool IsSeeThrough(Renderer renderer)
+        {
+            Material material = renderer.sharedMaterial;
+            return material && material.HasProperty("_ZWrite") && material.GetFloat("_ZWrite") < 0.5f;
         }
 
         /// <summary>Whether a part of a model shows once the model's root is turned on.</summary>
