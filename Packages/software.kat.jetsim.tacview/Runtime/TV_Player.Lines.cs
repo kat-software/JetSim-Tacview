@@ -94,8 +94,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector3 prefabScale = _modelSources[vehicle].transform.localScale;
             Vector3 centre = _centres[vehicle];
             _lines[vehicle].localPosition = new Vector3(centre.x / prefabScale.x, centre.y / prefabScale.y, centre.z / prefabScale.z);
+        }
+
+        /// <summary>In its side's colour, and which vehicle the shader places them as.</summary>
+        private void SetLinesBlock(int vehicle)
+        {
+            if (!_lines[vehicle]) return;
+            _propertyBlock.Clear();
             _propertyBlock.SetColor("_Color", _topColors[vehicle]);
+            _propertyBlock.SetFloat(_vehicleId, _placed[vehicle] ? vehicle : -1f);
             _lines[vehicle].GetComponent<MeshRenderer>().SetPropertyBlock(_propertyBlock);
+            _propertyBlock.Clear();
         }
 
         /// <summary>The models have the map's scale, so their lines take it back out.</summary>

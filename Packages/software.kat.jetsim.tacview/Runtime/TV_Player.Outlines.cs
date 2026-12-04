@@ -212,11 +212,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!outline) return;
             Color color = _outlineColor;
             color.a *= Mathf.Max(1f - (1f - alpha) * _OUTLINE_FADE, 0f);
+            _propertyBlock.Clear();
             _propertyBlock.SetColor("_Color", color);
             Color side = _sideColors[vehicle];
             side.a *= alpha;
             _propertyBlock.SetColor("_Side", side);
+            _propertyBlock.SetFloat(_vehicleId, _placed[vehicle] ? vehicle : -1f);
             outline.SetPropertyBlock(_propertyBlock);
+            _propertyBlock.Clear();
         }
 
         #endregion // OUTLINES

@@ -154,6 +154,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int[] _eventOthers = new int[_INITIAL_EVENT_CAPACITY]; // The killer's slot, or -1. How many, for flares and chaff.
         private string[] _eventTexts = new string[_INITIAL_EVENT_CAPACITY];
 
+        private TV_Player _placingPlayer; // The table whose aircraft the shaders place. Shader globals are the world's, so only one's can be.
+
         #endregion // PRIVATE FIELDS
 
         #region FIELD VALIDATION
@@ -649,6 +651,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         #endregion // VEHICLES
+
+        #region TABLES
+
+        /// <summary>Whether a table can have its aircraft placed by the shaders: the first to ask can.</summary>
+        /// <remarks>Called by TV_Player.</remarks>
+        internal bool _ClaimPlacement(TV_Player player)
+        {
+            if (_placingPlayer && _placingPlayer != player) return false;
+            _placingPlayer = player;
+            return true;
+        }
+
+        #endregion // TABLES
 
         #region EXPORT
 

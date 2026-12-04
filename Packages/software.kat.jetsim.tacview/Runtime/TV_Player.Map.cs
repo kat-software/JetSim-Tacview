@@ -170,6 +170,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 material.SetMatrix(_worldToTableId, worldToTable);
                 material.SetVector(_tableViewId, view);
             }
+            UploadMap(worldToTable);
         }
 
         #endregion // MAP

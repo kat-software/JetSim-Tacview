@@ -243,25 +243,31 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <summary>
         /// Colours and fades a model's renderers through the fade colour property: its side's colour, or its first material's.
-        /// Opaque materials ignore the alpha, so those planes just vanish at the end.
+        /// Opaque materials ignore the alpha, so those planes just vanish at the end. A placed one's block also says which
+        /// vehicle it is.
         /// </summary>
         private void SetModelAlpha(int vehicle, float alpha)
         {
             _modelAlpha[vehicle] = alpha;
             Renderer[] renderers = _modelRenderers[vehicle];
-            if (renderers == null || !_modelFades[vehicle]) return;
+            bool placed = _placed[vehicle];
+            if (renderers == null || (!_modelFades[vehicle] && !placed)) return;
 
-            // Unfaded and untinted, it goes back to its materials' own colours.
+            // Unfaded, untinted and not placed, it goes back to its materials' own colours.
+            bool colored = _modelFades[vehicle] && (alpha < 1f || tintModels);
             MaterialPropertyBlock block = null;
-            if (alpha < 1f || tintModels)
+            if (colored || placed)
             {
                 block = _propertyBlock;
+                block.Clear();
+                if (placed) block.SetFloat(_vehicleId, vehicle);
                 Color color = tintModels ? _sideColors[vehicle] : _modelColors[vehicle];
                 color.a *= alpha;
-                block.SetColor(fadeColorProperty, color);
+                if (colored) block.SetColor(fadeColorProperty, color);
             }
             foreach (Renderer modelRenderer in renderers)
                 modelRenderer.SetPropertyBlock(block);
+            _propertyBlock.Clear();
             SetOutlineAlpha(vehicle, alpha);
         }
 

@@ -315,10 +315,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
                 ApplyTime();
             }
-            else if (_isLoaded && FacesViewer())
+            else if (_isLoaded && (FacesViewer() || _placing))
             {
-                FaceLabels();
-                if (ShowsLabels()) UpdateNextLabel();
+                // Placed aircraft follow the table in their shaders, which need its place even while nothing moves.
+                if (FacesViewer())
+                {
+                    FaceLabels();
+                    if (ShowsLabels()) UpdateNextLabel();
+                }
                 UpdateCut();
             }
             else if (!_preparing && _ribbonSlot < 0 && _weaponTrailWanted < 0 && !_fitting)
@@ -432,6 +436,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _planeAlpha = new float[_vehicleCount];
             _fullAlpha = new float[_vehicleCount];
             for (int i = 0; i < _vehicleCount; i++) _fullAlpha[i] = 1f;
+            PreparePlacement();
+            PrepareTurns();
             PrepareSides();
             PrepareEvents();
             PrepareModels();
@@ -555,8 +561,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _models[i].localScale = prefab.transform.localScale * (_inverseScale * _objectScale);
                 _centreOffsets[i] = _centres[i] * (_inverseScale * _objectScale);
                 if (_held != null && _held.Length > i) _held[i] = false;
-                SetModelAlpha(i, 1f);
                 PrepareLines(i);
+                // Its model, outline and lines are its children.
+                _placed[i] = _placing && i < _PLACED_MAX && _labelsPlaceable && CanPlace(_models[i].GetComponentsInChildren<Renderer>(true));
+                SetModelAlpha(i, 1f);
+                SetLinesBlock(i);
+                Park(i);
 
                 if (!labelPrefab) continue;
                 if (!_labels[i])
@@ -576,7 +586,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _labelPairs[i] = _UNWRITTEN; // So it's written once it shows.
                 _labelEdges[i] = 1f;
                 _labelBars[i] = _NO_BARS;
-                ApplyLabel(i);
+                PlaceLabel(i);
+                Park(i);
             }
             ScaleLines();
         }
@@ -593,6 +604,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             var modelAlpha = new float[_vehicleCount];
             var onMap = new bool[_vehicleCount];
             var visible = new bool[_vehicleCount];
+            var placed = new bool[_vehicleCount];
+            _placed = placed;
+            _labelRises = new float[_vehicleCount];
             _models.CopyTo(models, 0);
             _modelRenderers.CopyTo(modelRenderers, 0);
             _modelColors.CopyTo(modelColors, 0);
@@ -648,6 +662,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _models[i].localScale = _modelSources[i].transform.localScale * scale;
                 _centreOffsets[i] = _centres[i] * scale;
                 if (_held != null && _held.Length > i) _held[i] = false;
+                if (!_placed[i]) continue;
+                Park(i);
+                if (_labels[i]) PlaceLabel(i);
             }
             for (int i = 0; i < _weaponPoolCount; i++) _weaponPool[i].localScale = WeaponPrefab(_weaponPoolModels[i]).transform.localScale * scale;
             ScaleLines();
@@ -702,10 +719,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             UpdateTracerSpeed();
         }
 
-        /// <summary>Update runs while playing, while getting missiles and bullets ready, or while paused with labels to turn.</summary>
+        /// <summary>
+        /// Update runs while playing, while getting missiles and bullets ready, or while paused with labels to turn or aircraft the
+        /// shaders place, which follow the table.
+        /// </summary>
         private void UpdateEnabled()
         {
-            if (_awake && (_live || _isPlaying || _preparing || _ribbonSlot >= 0 || _weaponTrailWanted >= 0 || (_isLoaded && FacesViewer()))) enabled = true;
+            if (_awake && (_live || _isPlaying || _preparing || _ribbonSlot >= 0 || _weaponTrailWanted >= 0 || (_isLoaded && (FacesViewer() || _placing)))) enabled = true;
         }
 
         private void Play_Internal()
@@ -789,6 +809,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float s2 = s * s;
             Vector3 powers = new Vector3(s, s2, s2 * s);
             if (_zoomed) SetShift(_focusCurve.MultiplyPoint3x4(powers));
+            if (_placing) VRCShader.SetGlobalVector(_powersId, new Vector4(s, s2, s2 * s, 1f));
             UpdateCut();
             if (_ribbonRoot) _ribbonMaterial.SetFloat(_ribbonNowId, _time);
             ApplyEvents();
@@ -816,6 +837,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 float alpha = _planeAlpha[i];
                 bool visible = _onMap[i] && _present[i] && alpha > 0f;
+                if (_placed[i])
+                {
+                    // The shaders move it, and fade and hide it at the view's edge. Links need to know that here.
+                    if (hasLinks && visible)
+                    {
+                        Vector3 place = _curves[i].MultiplyPoint3x4(powers);
+                        visible = IsOverTable(place) && EdgeShare(place) > 0f;
+                        _places[i] = place;
+                    }
+                    if (_visible[i] != visible) SetVisible(i, visible);
+                    if (visible && _modelAlpha[i] != alpha) SetModelAlpha(i, alpha);
+                    continue;
+                }
                 Vector3 position = visible ? _curves[i].MultiplyPoint3x4(powers) : Vector3.zero;
                 float edge = 1f;
                 if (visible)
@@ -945,6 +979,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _q1[i] = q1;
                 _onMap[i] = _mapBounds.Contains(p0) || _mapBounds.Contains(p1);
             }
+            UploadPair(pair, next);
             ChooseRibbons();
         }
 
@@ -982,7 +1017,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Quaternion rotation = LabelRotation();
             for (int i = 0; i < _vehicleCount; i++)
             {
-                if (_visible[i]) _labels[i].rotation = rotation;
+                if (_visible[i] && !_placed[i]) _labels[i].rotation = rotation;
                 if (_linkShown[i]) _linkLabels[i].rotation = rotation;
             }
         }

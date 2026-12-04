@@ -291,6 +291,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _propertyBlock.SetVector("_Bars", _labelBars[vehicle]);
             _propertyBlock.SetFloat("_BarHalf", _labelBarHalves[vehicle]);
             _propertyBlock.SetFloat("_Fade", edge);
+            _propertyBlock.SetFloat(_vehicleId, _placed[vehicle] ? vehicle : -1f);
+            _propertyBlock.SetFloat(_riseId, _labelRises[vehicle]);
             panelRenderer.SetPropertyBlock(_propertyBlock);
             _propertyBlock.Clear();
         }
