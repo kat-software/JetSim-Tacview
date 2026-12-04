@@ -148,6 +148,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _TICK_INTERVAL = 0.25f; // How often the time text and the drift check run while playing.
         private const float _MAX_DRIFT = 0.25f; // Seconds of recording time before a client seeks back into step.
         private const float _MIN_TRIM = 1f; // Seconds the trim keeps at least, so the handles can't cross.
+        private const float _MARK_GAP = 0.002f; // How close, as a share of the timeline, two marks of one kind can be before the second is left out.
         private const float _TWEEN_MATCH = 0.001f; // How close, as a share of the timeline, a value must be to the tween's to be the tween's.
 
         private VRCPlayerApi _localPlayer;
@@ -183,6 +184,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _JUMP_MARGIN = 0.05f; // So a jump doesn't land where it already is.
         private GameObject[] _marks = new GameObject[0];
         private int _markCount;
+        private float _markGap;
         private int _marksVersion = -1; // What of the player's the marks were made for.
         private VRCTweenHandle _progressTick;
         private TV_CompactReader _loading; // Whose recording is being opened in the preview, the last time.
@@ -900,20 +902,29 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _marks = new GameObject[events + weapons + bursts];
                 _markTimes = new float[events + weapons + bursts];
             }
+            // A mark of the same kind closer than this to the last one would sit on it, and a big recording has thousands.
+            _markGap = _live ? 0f : duration * _MARK_GAP;
             // The kills last, so they're over the others.
+            float lastGun = float.MinValue, lastMissile = float.MinValue, lastBomb = float.MinValue;
             if (gunMark)
             {
                 float[] burstTimes = player._GetBurstTimes();
-                for (int i = 0; i < bursts; i++) AddMark(gunMark, burstTimes[i], duration);
+                for (int i = 0; i < bursts; i++) AddMark(gunMark, burstTimes[i], duration, ref lastGun);
             }
-            for (int i = 0; i < weapons; i++) AddMark(player._IsBomb(i) ? bombMark : missileMark, player._GetWeaponTime(i), duration);
+            for (int i = 0; i < weapons; i++)
+            {
+                if (player._IsBomb(i)) AddMark(bombMark, player._GetWeaponTime(i), duration, ref lastBomb);
+                else AddMark(missileMark, player._GetWeaponTime(i), duration, ref lastMissile);
+            }
+            float lastTakeOff = float.MinValue, lastLanding = float.MinValue, lastKill = float.MinValue;
             for (int e = 0; e < events; e++)
             {
                 int kind = kinds[e];
-                if (kind == 2 || kind == 3) AddMark(kind == 2 ? takeOffMark : landingMark, times[e], duration);
+                if (kind == 2) AddMark(takeOffMark, times[e], duration, ref lastTakeOff);
+                else if (kind == 3) AddMark(landingMark, times[e], duration, ref lastLanding);
             }
             for (int e = 0; e < events; e++)
-                if (kinds[e] == 1) AddMark(killMark, times[e], duration);
+                if (kinds[e] == 1) AddMark(killMark, times[e], duration, ref lastKill);
         }
 
         private void ClearMarks()
@@ -922,9 +933,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _markCount = 0;
         }
 
-        private void AddMark(GameObject template, float time, float duration)
+        private void AddMark(GameObject template, float time, float duration, ref float last)
         {
             if (!template || time < 0f || time > duration) return;
+            if (time >= last && time - last < _markGap) return;
+            last = time;
             GameObject mark = Instantiate(template);
             mark.SetActive(true);
             var rect = (RectTransform)mark.transform;
