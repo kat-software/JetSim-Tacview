@@ -278,7 +278,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _frameCount;
         private float[] _frameTimes = new float[0];
         private Vector3[] _positions = new Vector3[0];
-        private Quaternion[] _rotations = new Quaternion[0];
+        private Vector4[] _rotations = new Vector4[0]; // Quaternions, as vectors so trails can copy them into a mesh.
         private float[] _speeds = new float[0];
         private bool[] _frameKept = new bool[0];
         private bool[] _rotationKept = new bool[0];
@@ -595,7 +595,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _frameTimes = new float[frameCount];
                 int slots = frameCount * _vehicleCount;
                 _positions = new Vector3[slots];
-                _rotations = new Quaternion[slots];
+                _rotations = new Vector4[slots];
                 _speeds = new float[slots];
                 _healths = new float[slots];
                 _fuels = new float[slots];
@@ -988,7 +988,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             // Hermite, TurnAt and SetFrame by hand, as the same sums: this runs for every frame of every vehicle, and Udon's calls cost.
             int[] times = _times;
             Vector3[] positions = _positions;
-            Quaternion[] rotations = _rotations;
+            Vector4[] rotations = _rotations;
             float[] frameSpeeds = _speeds;
             float speedSpan = speed1 - speed0;
             int slot = start * n + vehicle;
@@ -998,7 +998,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 float s2 = s * s;
                 float s3 = s2 * s;
                 positions[slot] = (2f * s3 - 3f * s2 + 1f) * p0 + (s3 - 2f * s2 + s) * m0 + (3f * s2 - 2f * s3) * p1 + (s3 - s2) * m1;
-                rotations[slot] = f < _turnEnd && _turnLength > 0f ? Quaternion.Slerp(_turnFrom, _turnTo, (times[f] - _turnStart) / _turnLength) : TurnAt(f);
+                Quaternion q = f < _turnEnd && _turnLength > 0f ? Quaternion.Slerp(_turnFrom, _turnTo, (times[f] - _turnStart) / _turnLength) : TurnAt(f);
+                rotations[slot] = new Vector4(q.x, q.y, q.z, q.w);
                 frameSpeeds[slot] = speed0 + speedSpan * s;
                 slot += n;
             }
@@ -1018,12 +1019,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int n = _vehicleCount;
             int end = to * n + _vehicle;
             Vector3[] positions = _positions;
-            Quaternion[] rotations = _rotations;
+            Vector4[] rotations = _rotations;
+            Vector4 turn = new Vector4(rotation.x, rotation.y, rotation.z, rotation.w);
             float[] speeds = _speeds;
             for (int slot = from * n + _vehicle; slot < end; slot += n)
             {
                 positions[slot] = position;
-                rotations[slot] = rotation;
+                rotations[slot] = turn;
                 speeds[slot] = speed;
             }
         }
@@ -1037,7 +1039,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void SetFrame(int slot, Vector3 position, Quaternion rotation, float speed)
         {
             _positions[slot] = position;
-            _rotations[slot] = rotation;
+            _rotations[slot] = new Vector4(rotation.x, rotation.y, rotation.z, rotation.w);
             _speeds[slot] = speed;
         }
 
@@ -1504,7 +1506,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (last <= 0)
             {
                 _posePosition = _positions[vehicle];
-                _poseRotation = _rotations[vehicle];
+                Vector4 still = _rotations[vehicle];
+                _poseRotation = new Quaternion(still.x, still.y, still.z, still.w);
                 _poseVelocity = Vector3.zero;
                 return;
             }
@@ -1519,7 +1522,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float s = length > 0f ? Mathf.Clamp01((time - times[a]) / length) : 0f;
             int slot = a * n + vehicle;
             _posePosition = Vector3.Lerp(_positions[slot], _positions[slot + n], s);
-            _poseRotation = Quaternion.Slerp(_rotations[slot], _rotations[slot + n], s);
+            Vector4 r0 = _rotations[slot];
+            Vector4 r1 = _rotations[slot + n];
+            _poseRotation = Quaternion.Slerp(new Quaternion(r0.x, r0.y, r0.z, r0.w), new Quaternion(r1.x, r1.y, r1.z, r1.w), s);
             _poseVelocity = Vector3.Lerp(FrameVelocity(a, vehicle, last), FrameVelocity(a + 1, vehicle, last), s);
         }
 
@@ -2072,7 +2077,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public int FrameCount => _frameCount;
         public float[] FrameTimes => _frameTimes;
         public Vector3[] Positions => _positions;
-        public Quaternion[] Rotations => _rotations;
+        public Vector4[] Rotations => _rotations;
         public float[] Speeds => _speeds;
         /// <summary>From 0 to 1, and NaN where it isn't known.</summary>
         public float[] Healths => _healths;

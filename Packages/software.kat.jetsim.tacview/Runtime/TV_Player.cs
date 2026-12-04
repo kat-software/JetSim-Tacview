@@ -205,7 +205,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _frameCount;
         private float[] _frameTimes;
         private Vector3[] _positions; // [frame * _vehicleCount + vehicle], in world space without the origin offset.
-        private Quaternion[] _rotations;
+        private Vector4[] _rotations; // Quaternions.
         private string[] _vehicleTypes;
         private string[] _vehicleObjectTypes;
         private string[] _callsigns;

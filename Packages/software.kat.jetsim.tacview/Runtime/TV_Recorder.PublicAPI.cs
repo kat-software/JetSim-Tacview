@@ -132,7 +132,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public Vector3[] Positions => _positions;
 
         [PublicAPI]
-        public Quaternion[] Rotations => _rotations;
+        public Vector4[] Rotations => _rotations;
 
         /// <summary>True airspeed in m/s.</summary>
         [PublicAPI]

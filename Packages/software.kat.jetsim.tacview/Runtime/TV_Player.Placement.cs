@@ -137,10 +137,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 texels[at] = curve.GetRow(0);
                 texels[at + 1] = curve.GetRow(1);
                 texels[at + 2] = curve.GetRow(2);
-                Quaternion q1 = _rotations[row1 + i];
+                Vector4 q1 = _rotations[row1 + i];
                 texels[at + to] = new Color(q1.x, q1.y, q1.z, q1.w);
                 if (stepped) continue;
-                Quaternion q0 = _rotations[row0 + i];
+                Vector4 q0 = _rotations[row0 + i];
                 texels[at + from] = new Color(q0.x, q0.y, q0.z, q0.w);
             }
             _turnsPair = next == pair + 1 ? pair : -1;

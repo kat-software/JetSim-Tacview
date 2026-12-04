@@ -97,7 +97,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // Made when the first recording starts, so a world where nobody records pays nothing for them.
         private float[] _frameTimes = new float[0];
         private Vector3[] _positions = new Vector3[0]; // [frame * _vehicleCount + vehicle]
-        private Quaternion[] _rotations = new Quaternion[0];
+        private Vector4[] _rotations = new Vector4[0]; // Quaternions, as vectors so trails can copy them into a mesh.
         private float[] _speeds = new float[0];
         private float[] _verticalGs = new float[0]; // Only for the export, like the rest of the telemetry. NaN where it isn't known.
         private float[] _throttles = new float[0];
@@ -380,7 +380,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < _vehicleCount; i++)
             {
                 _positions[slot] = vehicleCentres[i].position - originOffset;
-                _rotations[slot] = vehicleTransforms[i].rotation;
+                Quaternion turn = vehicleTransforms[i].rotation;
+                _rotations[slot] = new Vector4(turn.x, turn.y, turn.z, turn.w);
                 // Others' vehicles can have physics on too, but their position is synced and set by scripts.
                 Rigidbody body = _vehicleBodies[i];
                 _vehiclePhysics[i] = body && !body.isKinematic && Networking.IsOwner(body.gameObject);
@@ -416,7 +417,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     Vector3 here = vehicleCentres[i].position - originOffset;
                     bool jumped = (here - _positions[slot]).sqrMagnitude > _JUMP * _JUMP;
                     _positions[slot] = jumped ? here : Vector3.Lerp(_positions[slot], here, blend);
-                    _rotations[slot] = jumped ? tracked.rotation : Quaternion.Slerp(_rotations[slot], tracked.rotation, blend);
+                    Vector4 was = _rotations[slot];
+                    Quaternion turn = jumped ? tracked.rotation : Quaternion.Slerp(new Quaternion(was.x, was.y, was.z, was.w), tracked.rotation, blend);
+                    _rotations[slot] = new Vector4(turn.x, turn.y, turn.z, turn.w);
                 }
                 _speeds[slot] = active ? vehicleDescriptors[i].GetTrueAirSpeed() : 0f;
                 CaptureTelemetry(i, slot, active);
@@ -500,7 +503,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int slots = _maxFrames * _vehicleCount;
             _frameTimes = new float[_maxFrames];
             _positions = new Vector3[slots];
-            _rotations = new Quaternion[slots];
+            _rotations = new Vector4[slots];
             _speeds = new float[slots];
             _verticalGs = new float[slots];
             _throttles = new float[slots];
@@ -1031,7 +1034,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < _vehicleCount; i++)
             {
                 Vector3 p = _positions[slot];
-                Quaternion q = _rotations[slot];
+                Vector4 q = _rotations[slot];
                 AddToken(TV_Utils.Format(p.x, "0.###"));
                 AddToken(TV_Utils.Format(p.y, "0.###"));
                 AddToken(TV_Utils.Format(p.z, "0.###"));

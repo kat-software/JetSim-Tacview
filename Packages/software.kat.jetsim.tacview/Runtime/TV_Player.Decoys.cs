@@ -166,7 +166,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector3 to = _positions[next * n + vehicle];
             Vector3 start = Vector3.Lerp(from, to, s);
             Vector3 velocity = length > 0f ? (to - from) / length : Vector3.zero;
-            Quaternion rotation = Quaternion.Slerp(_rotations[low * n + vehicle], _rotations[next * n + vehicle], s);
+            Vector4 r0 = _rotations[low * n + vehicle];
+            Vector4 r1 = _rotations[next * n + vehicle];
+            Quaternion rotation = Quaternion.Slerp(new Quaternion(r0.x, r0.y, r0.z, r0.w), new Quaternion(r1.x, r1.y, r1.z, r1.w), s);
 
             float since = time - dropped;
             float slowed = Mathf.Exp(-_DECOY_DRAG * since);

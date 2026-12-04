@@ -94,7 +94,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector3 acceleration;
             MotionAt(vehicle, frame, out velocity, out acceleration);
             bool flying = velocity.magnitude >= _SLOW;
-            Quaternion rotation = _rotations[slot];
+            Vector4 turn = _rotations[slot];
+            Quaternion rotation = new Quaternion(turn.x, turn.y, turn.z, turn.w);
             switch (what)
             {
                 case _GRAPH_VERTICAL_SPEED: return velocity.y * _FEET_PER_MINUTE;

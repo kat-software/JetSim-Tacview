@@ -439,7 +439,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             // Parked, these lines stay, so a label doesn't change its size.
             bool flying = speed >= _SLOW;
-            Quaternion rotation = _rotations[slot];
+            Vector4 turn = _rotations[slot];
+            Quaternion rotation = new Quaternion(turn.x, turn.y, turn.z, turn.w);
             if ((shown & TV_Preferences._ANGLE_OF_ATTACK) != 0)
                 AddLabelLine("AoA " + (flying ? TV_Flight.AngleOfAttack(velocity, rotation).ToString("0.0") : "–"));
             if ((shown & TV_Preferences._G_FORCE) != 0)

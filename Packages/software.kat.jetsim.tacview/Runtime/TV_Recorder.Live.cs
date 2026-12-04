@@ -114,7 +114,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int from = cut * n;
             int slots = keep * n;
             System.Array.Copy((Vector3[])recording[2], from, _positions, 0, slots);
-            System.Array.Copy((Quaternion[])recording[3], from, _rotations, 0, slots);
+            System.Array.Copy((Vector4[])recording[3], from, _rotations, 0, slots);
             System.Array.Copy((float[])recording[4], from, _speeds, 0, slots);
             System.Array.Copy((float[])recording[5], from, _verticalGs, 0, slots);
             System.Array.Copy((float[])recording[6], from, _throttles, 0, slots);
@@ -384,7 +384,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _frameCount = (int)packed[i++];
             _frameTimes = (float[])packed[i++];
             _positions = (Vector3[])packed[i++];
-            _rotations = (Quaternion[])packed[i++];
+            _rotations = (Vector4[])packed[i++];
             _speeds = (float[])packed[i++];
             _verticalGs = (float[])packed[i++];
             _throttles = (float[])packed[i++];

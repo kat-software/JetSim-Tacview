@@ -407,7 +407,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _srcFrameCount;
         private float[] _srcFrameTimes = new float[0];
         private Vector3[] _srcPositions = new Vector3[0];
-        private Quaternion[] _srcRotations = new Quaternion[0];
+        private Vector4[] _srcRotations = new Vector4[0];
         private float[] _srcSpeeds = new float[0];
         private float[] _srcHealths = new float[0];
         private float[] _srcFuels = new float[0];
@@ -1324,13 +1324,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             int n = _srcVehicleCount;
             Vector3[] positions = _srcPositions;
-            Quaternion[] rotations = _srcRotations;
+            Vector4[] rotations = _srcRotations;
             float[] speeds = _srcSpeeds;
             int[] speed = _track[6];
             for (int f = from; f < to; f++)
             {
                 int slot = (_first + f) * n + vehicle;
-                QuantizeFrame(f, positions[slot], rotations[slot]);
+                Vector4 r = rotations[slot];
+                QuantizeFrame(f, positions[slot], new Quaternion(r.x, r.y, r.z, r.w));
                 speed[f] = Mathf.RoundToInt(speeds[slot] / _SPEED_UNIT);
             }
         }
@@ -2423,7 +2424,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (last <= 0)
             {
                 _posePosition = _srcPositions[vehicle];
-                _poseRotation = _srcRotations[vehicle];
+                Vector4 still = _srcRotations[vehicle];
+                _poseRotation = new Quaternion(still.x, still.y, still.z, still.w);
                 _poseVelocity = Vector3.zero;
                 return;
             }
@@ -2438,7 +2440,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float s = length > 0f ? Mathf.Clamp01((time - times[a]) / length) : 0f;
             int slot = a * n + vehicle;
             _posePosition = Vector3.Lerp(_srcPositions[slot], _srcPositions[slot + n], s);
-            _poseRotation = Quaternion.Slerp(_srcRotations[slot], _srcRotations[slot + n], s);
+            Vector4 r0 = _srcRotations[slot];
+            Vector4 r1 = _srcRotations[slot + n];
+            _poseRotation = Quaternion.Slerp(new Quaternion(r0.x, r0.y, r0.z, r0.w), new Quaternion(r1.x, r1.y, r1.z, r1.w), s);
             _poseVelocity = Vector3.Lerp(FrameVelocity(a, vehicle, last), FrameVelocity(a + 1, vehicle, last), s);
         }
 

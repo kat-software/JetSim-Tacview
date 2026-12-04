@@ -10,8 +10,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// and only the pieces the trails reach into have a mesh, for every aircraft together. The Ribbon shader works out the
     /// steps along each gap, 8 of them so one that rolls hard is smooth, along the same curve and rotations the models follow.
     /// So a step's vertices only carry the recorded places and rotations around its gap, which are slices of the recording:
-    /// a gap's every step, and both edges of the trail, have the same. Udon copies them in, and only turns the rotations into
-    /// something a mesh takes one by one, about a millisecond a frame. A playing replay only sets the time.
+    /// a gap's every step, and both edges of the trail, have the same. Udon copies them in, a part of the mesh at a time, about
+    /// a millisecond a frame. A playing replay only sets the time.
     /// </remarks>
     public partial class TV_Player
     {
@@ -21,7 +21,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _RIBBON_STEPS = 8; // Steps a frame gap, as in TV_Ribbon.shader.
         private const int _RIBBON_SLOTS = _RIBBON_SEGMENTS + 1; // A gap's places in a step's block, with its end after the last.
         private const int _RIBBON_FRAMES = _RIBBON_SEGMENTS + 3; // Staged frames: the one before, the piece's and its end, and one after.
-        private const int _RIBBON_TURN_CHUNK = 64; // Rotations between clock checks.
         private const int _RIBBON_TRIANGLE_CHUNK = 32;
         private const float _RIBBON_MILLISECONDS = 1f;
         private const float _LONG_SEEK = 1f; // Seconds. Dragging the timeline further than this a frame, pieces would never get done,
@@ -51,8 +50,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         // The mesh being made.
         private System.Diagnostics.Stopwatch _ribbonWatch;
         private int _ribbonSlot = -1; // Or -1 when there's none.
-        private int _ribbonCursor; // Rotations turned so far.
-        private int _ribbonStage; // Then which part of the mesh is next, from 1, as in BuildRibbon.
+        private int _ribbonStage; // Which part of the mesh is next, as in BuildRibbon.
         private float _ribbonWait;
         private Vector3[] _ribbonPlaceRows; // A row per staged frame, each every vehicle.
         private Vector4[] _ribbonTurnRows;
@@ -201,13 +199,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <summary>
         /// Stages a piece's frames: the one before it, or its first again at the start, then its own and two after, the last
-        /// frame again past the end. Their rotations are turned into vectors a few at a time, in MakeRibbon.
+        /// frame again past the end.
         /// </summary>
         private void StartRibbon(int slot)
         {
             _ribbonSlot = slot;
-            _ribbonCursor = 0;
-            _ribbonStage = 0;
+            _ribbonStage = 1;
             int n = _vehicleCount;
             int first = _ribbonPieces[slot] * _RIBBON_SEGMENTS;
             int lastFrame = _frameCount - 1;
@@ -215,6 +212,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             {
                 int frame = Mathf.Clamp(first + row - 1, 0, lastFrame);
                 System.Array.Copy(_positions, frame * n, _ribbonPlaceRows, row * n, n);
+                System.Array.Copy(_rotations, frame * n, _ribbonTurnRows, row * n, n);
                 _ribbonTimeRows[row] = _frameTimes[frame];
             }
             enabled = true;
@@ -226,7 +224,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             do
             {
                 if (_ribbonTrianglesMade < _RIBBON_SEGMENTS * _RIBBON_STEPS * _ribbonVehicles) MakeRibbonTriangles();
-                else if (_ribbonStage == 0) MakeRibbonTurns();
                 else BuildRibbon();
                 if (_ribbonSlot < 0) return;
             } while (_ribbonWatch.Elapsed.TotalMilliseconds < _RIBBON_MILLISECONDS);
@@ -262,29 +259,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 t += 6;
             }
             _ribbonTrianglesMade = end;
-        }
-
-        /// <summary>A few of the staged rotations into vectors, and the mesh once they're all done.</summary>
-        private void MakeRibbonTurns()
-        {
-            int n = _vehicleCount;
-            int first = _ribbonPieces[_ribbonSlot] * _RIBBON_SEGMENTS;
-            int lastFrame = _frameCount - 1;
-            int count = (_RIBBON_FRAMES - 2) * n; // Only the gaps' own frames and the end: rows 1 to 33.
-            int end = Mathf.Min(_ribbonCursor + _RIBBON_TURN_CHUNK, count);
-            Quaternion[] rotations = _rotations;
-            Vector4[] rows = _ribbonTurnRows;
-            for (int c = _ribbonCursor; c < end; c++)
-            {
-                int row = c / n + 1;
-                int vehicle = c - (row - 1) * n;
-                int frame = Mathf.Min(first + row - 1, lastFrame);
-                Quaternion q = rotations[frame * n + vehicle];
-                rows[row * n + vehicle] = new Vector4(q.x, q.y, q.z, q.w);
-            }
-            _ribbonCursor = end;
-            if (end < count) return;
-            _ribbonStage = 1;
         }
 
         /// <summary>
