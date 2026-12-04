@@ -241,6 +241,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private Matrix4x4[] _curves;
         private Quaternion[] _q0;
         private Quaternion[] _q1;
+        private bool[] _still; // Standing still at all four frames of the pair, unzoomed, so its curve is only a place.
+        private bool[] _held; // Still, and its model is already there, so it isn't moved again.
+        private Quaternion _labelRotationWas;
+        private bool _labelsWereShown;
 
         #endregion // PRIVATE FIELDS
 
@@ -423,6 +427,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _curves = new Matrix4x4[_vehicleCount];
             _q0 = new Quaternion[_vehicleCount];
             _q1 = new Quaternion[_vehicleCount];
+            _still = new bool[_vehicleCount];
+            _held = new bool[_vehicleCount];
             _planeAlpha = new float[_vehicleCount];
             _fullAlpha = new float[_vehicleCount];
             for (int i = 0; i < _vehicleCount; i++) _fullAlpha[i] = 1f;
@@ -548,6 +554,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _models[i].SetParent(_mapRoot, false);
                 _models[i].localScale = prefab.transform.localScale * (_inverseScale * _objectScale);
                 _centreOffsets[i] = _centres[i] * (_inverseScale * _objectScale);
+                if (_held != null && _held.Length > i) _held[i] = false;
                 SetModelAlpha(i, 1f);
                 PrepareLines(i);
 
@@ -640,6 +647,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (_models.Length <= i || !_models[i]) continue;
                 _models[i].localScale = _modelSources[i].transform.localScale * scale;
                 _centreOffsets[i] = _centres[i] * scale;
+                if (_held != null && _held.Length > i) _held[i] = false;
             }
             for (int i = 0; i < _weaponPoolCount; i++) _weaponPool[i].localScale = WeaponPrefab(_weaponPoolModels[i]).transform.localScale * scale;
             ScaleLines();
@@ -799,6 +807,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             Quaternion labelRotation = hasLabels || hasLinks ? Quaternion.Inverse(_mapRoot.rotation) * LabelRotation() : Quaternion.identity;
             float labelRise = _inverseScale * _objectScale * _LABEL_RISE;
+            // Labels of vehicles that stand still only move when they turn, or come back.
+            bool placeLabels = hasLabels && (!_labelsWereShown || !labelRotation.Equals(_labelRotationWas));
+            _labelRotationWas = labelRotation;
+            _labelsWereShown = hasLabels;
 
             for (int i = 0; i < _vehicleCount; i++)
             {
@@ -817,12 +829,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (!visible) continue;
                 if (_modelAlpha[i] != alpha) SetModelAlpha(i, alpha);
 
-                Quaternion rotation = Quaternion.Slerp(_q0[i], _q1[i], s);
-                _models[i].SetLocalPositionAndRotation(position - rotation * _centreOffsets[i], rotation);
+                bool held = _held[i];
+                if (!held)
+                {
+                    Quaternion rotation = Quaternion.Slerp(_q0[i], _q1[i], s);
+                    _models[i].SetLocalPositionAndRotation(position - rotation * _centreOffsets[i], rotation);
+                    _held[i] = _still[i];
+                }
 
                 if (hasLinks) _places[i] = position;
                 if (!hasLabels) continue;
                 if (_labelEdges[i] != edge) SetLabelEdge(i, edge);
+                if (held && !placeLabels) continue;
                 _labels[i].SetLocalPositionAndRotation(position + new Vector3(0f, Mathf.Max(labelHeight, _halfSpans[i] * labelRise), 0f), labelRotation);
             }
             if (hasLinks) PlaceLinks(labelRotation);
@@ -896,15 +914,35 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 centreAfter = _focusAfter;
                 _focusCurve = new Matrix4x4(centreBefore - centre, centre0 - centre, centre1 - centre, centreAfter - centre) * basis;
             }
+            bool zoomed = _zoomed;
             for (int i = 0; i < n; i++)
             {
+                Vector3 w0 = _positions[row0 + i];
+                Vector3 w1 = _positions[row1 + i];
+                Vector3 wBefore = _positions[rowBefore + i];
+                Vector3 wAfter = _positions[rowAfter + i];
+                Quaternion q0 = _rotations[row0 + i];
+                Quaternion q1 = _rotations[row1 + i];
                 // Relative to what's in the table's middle, so the matrices only scale. MultiplyPoint3x4 ignores their bottom row.
-                Vector3 p0 = _positions[row0 + i] - centre0;
-                Vector3 p1 = _positions[row1 + i] - centre1;
-                Matrix4x4 points = new Matrix4x4(_positions[rowBefore + i] - centreBefore, p0, p1, _positions[rowAfter + i] - centreAfter);
-                _curves[i] = points * basis;
-                _q0[i] = _rotations[row0 + i];
-                _q1[i] = _rotations[row1 + i];
+                Vector3 p0 = w0 - centre0;
+                Vector3 p1 = w1 - centre1;
+                bool still = !zoomed && w0.Equals(w1) && w0.Equals(wBefore) && w0.Equals(wAfter) && q0.Equals(q1);
+                if (still)
+                {
+                    // Only the place: the other columns would come out as rounding errors, which would move it a little.
+                    Matrix4x4 was = _curves[i];
+                    Matrix4x4 place = new Matrix4x4(Vector4.zero, Vector4.zero, Vector4.zero, new Vector4(p0.x * k, p0.y * k, p0.z * k, 0f));
+                    _held[i] = _held[i] && was.m03 == place.m03 && was.m13 == place.m13 && was.m23 == place.m23 && q0.Equals(_q0[i]);
+                    _curves[i] = place;
+                }
+                else
+                {
+                    _held[i] = false;
+                    _curves[i] = new Matrix4x4(wBefore - centreBefore, p0, p1, wAfter - centreAfter) * basis;
+                }
+                _still[i] = still;
+                _q0[i] = q0;
+                _q1[i] = q1;
                 _onMap[i] = _mapBounds.Contains(p0) || _mapBounds.Contains(p1);
             }
             ChooseRibbons();
@@ -914,6 +952,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (_visible[index] == visible) return;
             _visible[index] = visible;
+            if (visible) _held[index] = false; // Its label may have missed a turn.
             _models[index].gameObject.SetActive(visible);
             if (!_labels[index]) return;
             visible = visible && ShowsLabels();
