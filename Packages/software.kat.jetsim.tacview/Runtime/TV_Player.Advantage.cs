@@ -75,21 +75,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         /// <summary>
         /// A label's advantage line, over a bar from its middle: how much, below 0 when defensive, then offensive, neutral
-        /// or defensive, as in "ADV -40% (Defensive)".
+        /// or defensive, as in "-40% (Defensive)". With no one to be against, "?% (None)".
         /// </summary>
         private void AddAdvantage(int vehicle)
         {
             float advantage = AdvantageAt(vehicle, AdversaryAt(vehicle, _pair), _pair);
             if (float.IsNaN(advantage))
             {
-                AddLabelLine("ADV –");
+                AddLabelLine("?% (None)");
                 return;
             }
             string state = advantage >= _CLEAR_ADVANTAGE ? "Offensive" : advantage <= -_CLEAR_ADVANTAGE ? "Defensive" : "Neutral";
             _barAdvantage = Mathf.Clamp(advantage, -1f, 1f);
             _barAdvantageLine = _labelLines;
             // Adding 0 makes a -0 that rounds from just under it 0, so it doesn't read -0%.
-            AddBarLine("ADV " + (Mathf.Round(advantage * 100f) + 0f).ToString("0") + "% (" + state + ")");
+            AddBarLine((Mathf.Round(advantage * 100f) + 0f).ToString("0") + "% (" + state + ")");
         }
 
         /// <summary>From here on, it's more than neutral.</summary>
