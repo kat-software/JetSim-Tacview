@@ -139,7 +139,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - Open **Graph** with a VR laser and a mouse. It covers the whole tablet, and only **Close** closes it. Its lines and names are in the sides' colours, a second aircraft of a side in a colour of its own, and the list has each aircraft's callsign and type. Read the lines and the 0 on the left in VR, in both eyes, from a step back.
 - Its playback buttons and timeline work like the table's, on A and on B in a shared replay, and grey out for B when A locks. Clicking the chart does nothing.
 - Put two aircraft from a real dogfight in **Slot 1** and **Slot 2** from the graph. The bar moves to slot 1's end when slot 1 gets behind slot 2 pointing at its tail, to slot 2's when slot 2 does, and stays near the middle when they're side by side or tail to tail. A head-on pass is neutral on the bar, and both labels say DEF. Compare it with what the pilots say happened.
-- Turn on **Advantage** in the preferences: each label has an ADV bar, such as ADV 5% (Neutral) or ADV -40% (Defensive), filling right in green when offensive and left in red when defensive, and it changes when the slots change.
+- Turn on **Advantage** in the preferences: each label has an advantage bar, such as 5% (Neutral) or -40% (Defensive), filling right in green when offensive and left in red when defensive, and it changes when the slots change.
 - On Quest, open the graph during a replay and write down the frame rate with it open and closed.
 
 ## Walking away
