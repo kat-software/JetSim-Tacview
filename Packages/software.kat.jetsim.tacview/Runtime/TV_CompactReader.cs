@@ -160,6 +160,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const int _EVENT_CHUNK = 4;
         private const int _SEGMENTS_PER_CHECK = 8;
         private const int _FRAMES_PER_CALL = 32; // Frames to rebuild at once. A parked vehicle's segment can be a whole recording.
+        private const int _HOLD_FRAMES = 256; // Frames to hold at once, before a vehicle's first kept frame or after its last, which is much quicker.
         private const int _TRACK_FIELDS = 11; // What StepTrack reads, then a vehicle's kept flags and the frames before the first.
         private const int _SECTION_TIMES = 0;
         private const int _SECTION_VEHICLES = 1;
@@ -598,6 +599,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _speeds = new float[slots];
                 _healths = new float[slots];
                 _fuels = new float[slots];
+                // Without a level, a frame's is NaN. Most vehicles from other games have none, so they're skipped later.
+                if (slots > 0)
+                {
+                    _healths[0] = float.NaN;
+                    for (int filled = 1; filled < slots; filled *= 2) Array.Copy(_healths, 0, _healths, filled, filled < slots - filled ? filled : slots - filled);
+                    Array.Copy(_healths, _fuels, slots);
+                }
                 _frameKept = new bool[slots];
                 _rotationKept = new bool[slots];
                 _field = 0;
@@ -678,8 +686,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector3 position = KeptPosition(0);
             float speed = _channels[6][0] * _SPEED_UNIT;
             int frames = _kept[0] + 1;
-            int stop = ChunkEnd(frames);
-            for (int f = _cursor; f < stop; f++) SetFrame(f * n + _vehicle, position, TurnAt(f), speed);
+            int held = _turned[0] + 1 < frames ? _turned[0] + 1 : frames; // Up to its first kept rotation, it doesn't turn.
+            int stop;
+            if (_cursor < held)
+            {
+                stop = _cursor + _HOLD_FRAMES < held ? _cursor + _HOLD_FRAMES : held;
+                Hold(_cursor, stop, position, TurnAt(_cursor), speed);
+            }
+            else
+            {
+                stop = ChunkEnd(frames);
+                for (int f = _cursor; f < stop; f++) SetFrame(f * n + _vehicle, position, TurnAt(f), speed);
+            }
             _cursor = stop;
             if (_cursor < frames) return;
             _segment = 0;
@@ -934,9 +952,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 Vector3 lastPosition = KeptPosition(last);
                 float lastSpeed = speeds[last] * _SPEED_UNIT;
                 int from = _kept[last] + 1 + _filled;
-                int to = from + _FRAMES_PER_CALL < _frameCount ? from + _FRAMES_PER_CALL : _frameCount;
-                for (int f = from; f < to; f++) SetFrame(f * n + vehicle, lastPosition, TurnAt(f), lastSpeed);
-                _filled += _FRAMES_PER_CALL;
+                int turning = _turned[_turnedCount - 1] + 1; // From its last kept rotation on, it doesn't turn.
+                int to;
+                if (from < turning)
+                {
+                    to = from + _FRAMES_PER_CALL < turning ? from + _FRAMES_PER_CALL : turning;
+                    if (to > _frameCount) to = _frameCount;
+                    for (int f = from; f < to; f++) SetFrame(f * n + vehicle, lastPosition, TurnAt(f), lastSpeed);
+                }
+                else
+                {
+                    to = from + _HOLD_FRAMES < _frameCount ? from + _HOLD_FRAMES : _frameCount;
+                    if (from < to) Hold(from, to, lastPosition, TurnAt(from), lastSpeed);
+                }
+                _filled += to - from;
                 if (to >= _frameCount) NextVehicle();
                 return;
             }
@@ -956,10 +985,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float speed1 = speeds[k + 1] * _SPEED_UNIT;
             int start = f0 + 1 + _filled;
             int end = start + _FRAMES_PER_CALL < f1 ? start + _FRAMES_PER_CALL : f1;
+            // Hermite, TurnAt and SetFrame by hand, as the same sums: this runs for every frame of every vehicle, and Udon's calls cost.
+            int[] times = _times;
+            Vector3[] positions = _positions;
+            Quaternion[] rotations = _rotations;
+            float[] frameSpeeds = _speeds;
+            float speedSpan = speed1 - speed0;
+            int slot = start * n + vehicle;
             for (int f = start; f < end; f++)
             {
-                float s = length > 0f ? (_times[f] - t0) / length : 0f;
-                SetFrame(f * n + vehicle, Hermite(p0, p1, m0, m1, s), TurnAt(f), speed0 + (speed1 - speed0) * s);
+                float s = length > 0f ? (times[f] - t0) / length : 0f;
+                float s2 = s * s;
+                float s3 = s2 * s;
+                positions[slot] = (2f * s3 - 3f * s2 + 1f) * p0 + (s3 - 2f * s2 + s) * m0 + (3f * s2 - 2f * s3) * p1 + (s3 - s2) * m1;
+                rotations[slot] = f < _turnEnd && _turnLength > 0f ? Quaternion.Slerp(_turnFrom, _turnTo, (times[f] - _turnStart) / _turnLength) : TurnAt(f);
+                frameSpeeds[slot] = speed0 + speedSpan * s;
+                slot += n;
             }
             if (end < f1)
             {
@@ -969,6 +1010,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             SetFrame(f1 * n + vehicle, p1, TurnAt(f1), speed1);
             _segment++;
             _filled = 0;
+        }
+
+        /// <summary>The current vehicle at frames from up to to, all in the same place.</summary>
+        private void Hold(int from, int to, Vector3 position, Quaternion rotation, float speed)
+        {
+            int n = _vehicleCount;
+            int end = to * n + _vehicle;
+            Vector3[] positions = _positions;
+            Quaternion[] rotations = _rotations;
+            float[] speeds = _speeds;
+            for (int slot = from * n + _vehicle; slot < end; slot += n)
+            {
+                positions[slot] = position;
+                rotations[slot] = rotation;
+                speeds[slot] = speed;
+            }
         }
 
         private Vector3 KeptPosition(int k) => new Vector3(_channels[0][k], _channels[1][k], _channels[2][k]);
@@ -1213,20 +1270,27 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return;
             }
 
+            // Each level holds until the next. Frames are NaN already, so only the levels that are known are written.
             float[] values = fuel ? _fuels : _healths;
             int n = _vehicleCount;
-            int stop = ChunkEnd(_frameCount);
-            float value = _levelHeld < 0 ? float.NaN : _levelHeld / 100f;
-            for (int f = _cursor; f < stop; f++)
+            int vehicle = _vehicle;
+            if (_levelCount == 0) _cursor = _frameCount;
+            else if (_cursor < _levelFrames[0]) _cursor = _levelFrames[0];
+            int stop = _cursor + _HOLD_FRAMES < _frameCount ? _cursor + _HOLD_FRAMES : _frameCount;
+            int f = _cursor;
+            while (f < stop)
             {
-                while (_levelNext < _levelCount && _levelFrames[_levelNext] <= f)
+                while (_levelNext < _levelCount && _levelFrames[_levelNext] <= f) _levelHeld = _levelPercents[_levelNext++];
+                int runEnd = _levelNext < _levelCount && _levelFrames[_levelNext] < stop ? _levelFrames[_levelNext] : stop;
+                if (_levelHeld >= 0)
                 {
-                    _levelHeld = _levelPercents[_levelNext++];
-                    value = _levelHeld < 0 ? float.NaN : _levelHeld / 100f;
+                    float value = _levelHeld / 100f;
+                    int end = runEnd * n + vehicle;
+                    for (int slot = f * n + vehicle; slot < end; slot += n) values[slot] = value;
                 }
-                values[f * n + _vehicle] = value;
+                f = runEnd;
             }
-            _cursor = stop;
+            if (_cursor < stop) _cursor = stop;
             if (_cursor < _frameCount) return;
 
             _field = -1;
