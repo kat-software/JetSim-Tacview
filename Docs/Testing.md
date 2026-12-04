@@ -52,7 +52,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 ## Preferences
 
 - Open **Preferences** with a VR laser and a mouse. A click on the UI around the window closes it; one on the window, or dragging its list and letting go outside it, doesn't. Scroll it, and pick each **Declutter Level**. The labels and lines change straight away, only for whoever picked it. Changing one setting makes the level Custom.
-- **Text Size**, **Scale**, **Enlarge When Zoomed Out**, **Outline Thickness** and **Trail Opacity** change straight away, only for whoever set them, paused and playing, and leave the declutter level alone. Enlarged, zoom in slowly: aircraft keep their size, then grow with the map.
+- **Text Size**, **Scale**, **Outline Thickness** and **Trail Opacity** change straight away, only for whoever set them, paused and playing, and leave the declutter level alone. Zoom in slowly from the whole map: aircraft keep their size, then grow with the map.
 - Pointing at a button plays a sound, in VR with a pulse in the hand that points at it, and not in the other, with either hand and with both on the UI. A click plays another: closing and cancelling, opening, on and off, and steps differ. Greyed-out buttons do neither, and nor does the dark part around the window. Lists still scroll by dragging a row. On the recording panel by the runway too.
 - **Reset to the World's Defaults** asks first, then puts every setting back, also after rejoining. A fresh player starts with the world's defaults.
 - **Credits** opens over the preferences and scrolls, **Back** goes back to them, and a click beside the window closes both.
@@ -76,7 +76,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - In VR, in both eyes, from across the room: lines and trails stay whole and steady as you move your head, and get fainter with distance rather than broken. A trail seen edge on fades away.
 - In VR, in both eyes: the lift vector is solid red, the waterline dashed, and the lines stay on the aircraft while zooming and fade out at the edge of the view.
 - The white outline in VR, in both eyes, moving your head and zooming: it doesn't shimmer, and it's the same width on every side. Turn it off and on in the preferences. A plane that's destroyed fades without turning white. A near plane keeps its line in front of a far one, and labels behind a plane are hidden by it. Lines and trails show over planes behind them, and a plane, also a taxiing one, isn't covered by its own trail.
-- Judge the defaults: 200% text, 200% scale, not enlarged, a 2 px outline, 20% trails, callsign and type, fuel in percent, and the distance lines.
+- Judge the defaults: 200% text, 200% scale, a 2 px outline, 20% trails, callsign and type, fuel in percent, and the distance lines.
 - **Fuel** on the label matches the cockpit gauge, in percent, in pounds with **Full Fuel Kilograms** set, or both. In a shared and a saved recording it changes in steps of about 10 seconds.
 - **HP** on the label is 100%, drops as the plane is hit in the replay, and is the same in a shared and a saved recording.
 - Labels, lines and effects behind the menu don't show through it, and ones in front of it do show.
