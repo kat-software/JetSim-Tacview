@@ -3,9 +3,10 @@
 // and the last row's first pixel says how many samples there are, the lowest and highest value the chart shows, and which
 // aircraft have a line. Its second says which column has the oldest sample, how far past the newest sample the right
 // edge is, in samples, so the lines scroll smoothly between samples, the seconds between samples and the newest sample's
-// place on their grid, so its time. Each line is drawn by its distance to the segments near the pixel, so it's as wide
+// place on their grid, so its time. From its third on are the aircraft's colours, in TV_Graph's order. Each line is drawn by its distance to the segments near the pixel, so it's as wide
 // everywhere and its edges fade over a pixel. Under them is a grid, a line at round times and round values, which moves
-// with the lines; its lines are a pixel wide at any size, by the same distances in pixels. Like Udonity's graph, Udon only
+// with the lines; its lines are a pixel wide at any size, by the same distances in pixels. The line at 0 is brighter, so
+// it's easy to see which side of it a line is on. Like Udonity's graph, Udon only
 // writes numbers; the shader does the drawing.
 Shader "KatSoftware/JetSim/Tacview/Graph"
 {
@@ -14,6 +15,7 @@ Shader "KatSoftware/JetSim/Tacview/Graph"
         [PerRendererData] _MainTex ("Data", 2D) = "black" {}
         _Width ("Line width, in pixels", Float) = 2.5
         _GridOpacity ("Grid opacity", Range(0, 1)) = 0.12
+        _ZeroOpacity ("Opacity of the grid's line at 0", Range(0, 1)) = 0.4
         // Unity's UI sets these for masks.
         [HideInInspector] _StencilComp ("Stencil Comparison", Float) = 8
         [HideInInspector] _Stencil ("Stencil ID", Float) = 0
@@ -53,15 +55,7 @@ Shader "KatSoftware/JetSim/Tacview/Graph"
             float4 _MainTex_TexelSize;
             float _Width;
             float _GridOpacity;
-
-            // TV_Graph's palette, in the same order.
-            static const float3 _PALETTE[16] =
-            {
-                float3(0.35, 0.75, 1), float3(1, 0.45, 0.35), float3(0.5, 0.9, 0.4), float3(1, 0.8, 0.25),
-                float3(0.8, 0.5, 1), float3(0.3, 0.95, 0.85), float3(1, 0.55, 0.8), float3(0.95, 0.95, 0.95),
-                float3(0.2, 0.45, 1), float3(0.9, 0.25, 0.2), float3(0.25, 0.65, 0.25), float3(0.85, 0.6, 0.1),
-                float3(0.55, 0.3, 0.85), float3(0.15, 0.7, 0.65), float3(0.85, 0.3, 0.55), float3(0.6, 0.6, 0.6),
-            };
+            float _ZeroOpacity;
             static const int _REACH = 3; // Samples to either side whose segments are looked at.
             static const float _TIME_STEPS[10] = { 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300 }; // Seconds between grid lines.
             static const float _GRID_LINES = 8; // At most, across, for the times; about 6 up for the values.
@@ -164,7 +158,8 @@ Shader "KatSoftware/JetSim/Tacview/Graph"
                 float time = (where.w + past) * where.z - (1 - i.uv.x) * seconds;
                 float value = info.y + i.uv.y * range;
                 float grid = max(GridLine(time, TimeStep(seconds), seconds / pixels.x), GridLine(value, ValueStep(range), range / pixels.y));
-                float4 result = float4(1, 1, 1, 1) * (grid * _GridOpacity); // White, which is the same in either colour space.
+                float zero = info.y < 0 && info.z > 0 ? saturate(1 - abs(value) / (range / pixels.y)) : 0; // A pixel wide, like the others.
+                float4 result = float4(1, 1, 1, 1) * max(grid * _GridOpacity, zero * _ZeroOpacity); // White, which is the same in either colour space.
                 float half_ = _Width * 0.5;
                 for (int group = 0; group < 4; group++)
                 {
@@ -195,7 +190,7 @@ Shader "KatSoftware/JetSim/Tacview/Graph"
                         int row = group * 4 + c;
                         if (((mask >> row) & 1) == 0) continue;
                         float alpha = saturate(half_ + 0.5 - nearestDistance[c]);
-                        float3 color = _PALETTE[row];
+                        float3 color = Texel(2 + row, 4).rgb; // TV_Graph's, by side.
                         #ifndef UNITY_COLORSPACE_GAMMA
                         color = GammaToLinearSpace(color);
                         #endif

@@ -1429,10 +1429,40 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void UpdateTimeText()
         {
+            if (timeText) timeText.text = _TimeText();
+            if (speedText) speedText.text = _SpeedText();
+        }
+
+        /// <summary>What the time text says: the time and how long it is, or in live, how far behind live it is.</summary>
+        /// <remarks>Called by TV_Graph, for its own.</remarks>
+        internal string _TimeText()
+        {
+            if (_live) return player._IsFollowingLive() ? "<color=#FF5A4D>Live</color>" : "-" + TV_Utils.FormatTime(player._GetLiveTime() - player.CurrentTime);
             float duration = player.IsLoaded ? player.Duration : 0f;
             float time = player.IsLoaded ? player.CurrentTime : 0f;
-            if (timeText) timeText.text = TV_Utils.FormatTime(time) + " / " + TV_Utils.FormatTime(duration);
-            if (speedText) speedText.text = ((IsLocal() ? player.Speed : _syncedSpeed) * 100f).ToString("0") + "%";
+            return TV_Utils.FormatTime(time) + " / " + TV_Utils.FormatTime(duration);
+        }
+
+        /// <remarks>Called by TV_Graph, for its own.</remarks>
+        internal string _SpeedText() => ((IsLocal() ? player.Speed : _syncedSpeed) * 100f).ToString("0") + "%";
+
+        /// <summary>Where the clock is along the timeline, from 0 to 1: from the first frame to the end, or to live.</summary>
+        /// <remarks>Called by TV_Graph, for its own timeline.</remarks>
+        internal float _TimelineShare()
+        {
+            if (!player.IsLoaded) return 0f;
+            float first = _live ? player.FirstTime : 0f;
+            float end = _live ? player._GetLiveTime() : player.Duration;
+            return end > first ? Mathf.Clamp01((player.CurrentTime - first) / (end - first)) : 1f;
+        }
+
+        /// <summary>A seek from another timeline, from 0 to 1 like this one, if the local player may.</summary>
+        /// <remarks>Called by TV_Graph, for its own timeline.</remarks>
+        internal void _SeekShare(float share)
+        {
+            if (!(IsLocal() || CanControl()) || !player.IsLoaded) return;
+            float first = player.FirstTime;
+            Seek_Internal(first + share * ((_live ? player._GetLiveTime() : player.Duration) - first));
         }
 
         private void UpdatePermissionUI()

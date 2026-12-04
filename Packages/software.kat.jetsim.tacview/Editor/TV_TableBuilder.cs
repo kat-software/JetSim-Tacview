@@ -229,7 +229,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             MakeText(c, "Zoom Label", "Zoom", 20f, 480f, 80f, 40f, 26f);
             Slider zoom = MakeSlider(c, "Zoom", 100f, 485f, 190f, 30f, playback, "_OnZoomChanged", true);
             TextMeshProUGUI zoomText = MakeText(c, "Zoom Text", "100%", 296f, 480f, 66f, 40f, 20f);
-            Button slot0 = SlotButton(c, "Slot 1", "All Aircraft", 368f, playback, "_OpenSlot0");
+            Button slot0 = SlotButton(c, "Slot 1", "None", 368f, playback, "_OpenSlot0");
             Button slot1 = SlotButton(c, "Slot 2", "None", 486f, playback, "_OpenSlot1");
             Button followHeight = MakeButton(c, "Follow Height", 604f, 476f, 156f, 48f, playback, "_ToggleFollowHeight");
             Set(controls, ("slot0Button", slot0), ("slot0Text", slot0.GetComponentInChildren<TextMeshProUGUI>()), ("slot1Button", slot1), ("slot1Text", slot1.GetComponentInChildren<TextMeshProUGUI>()));
@@ -283,8 +283,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             // Last, so it covers everything else while it asks.
             MakeSaveAs(c, saved, saving, 1500f, 700f);
             MakeModal(c, saved, saving, 1500f, 700f);
-            BuildFocusPicker(c, controls, 1500f, 700f);
             BuildGraph(c, root.GetComponentInChildren<TV_Player>(true), controls, 1500f, 700f);
+            BuildFocusPicker(c, controls, 1500f, 700f); // Over the graph, which has the slots' buttons too.
             BuildPreferences(c, preferences, 1500f, 700f);
             TV_UIFeedback feedback = AddFeedback(canvasObject);
             Set(preferences, ("feedback", feedback));
@@ -633,6 +633,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             };
             CheckRow(list, "HP", "Health (HP, percent)", 0f, udon, "_ToggleHealth", laterChecks);
             CheckRow(list, "DTB", "Distance to Bandit (nm)", 0f, udon, "_ToggleBanditDistance", checks);
+            GameObject advantage = BuildAdvantage(list, preferences);
             HeadingRow(list, "Lines");
             CheckRow(list, "Lift Line", "Lift Vector Line", 0f, udon, "_ToggleLiftLine", checks);
             CheckRow(list, "3-9 Line", "3-9 Line", 0f, udon, "_ToggleWingLine", checks);
@@ -641,6 +642,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             checks.AddRange(laterChecks);
             checks.AddRange(poundsCheck);
             checks.Add(altitude);
+            checks.Add(advantage);
             TextMeshProUGUI opacity = StepRow(list, "Trail Opacity", udon, "_TrailsFainter", "_TrailsStronger"); // Nothing to do with the declutter level either.
 
             // Not labels', and nothing to do with the declutter level.
@@ -728,6 +730,14 @@ namespace KatSoftware.JetSim.Tacview.Editor
             return checks[0];
         }
 
+        /// <summary>Returns its check mark.</summary>
+        public static GameObject BuildAdvantage(RectTransform list, TV_Preferences preferences)
+        {
+            var checks = new List<GameObject>();
+            CheckRow(list, "ADV", "Advantage (ADV: offensive, neutral, defensive)", 0f, Udon(preferences), "_ToggleAdvantage", checks);
+            return checks[0];
+        }
+
         public static void BuildLineThickness(RectTransform list, TV_Preferences preferences) =>
             Set(preferences, ("lineText", StepRow(list, "Line Thickness", Udon(preferences), "_LinesThinner", "_LinesThicker")));
 
@@ -748,26 +758,28 @@ namespace KatSoftware.JetSim.Tacview.Editor
 
         private const int _PICKER_ROWS = 40; // As many as TV_PlaybackControls has _Pick events.
         private const int _GRAPH_PLANES = 16; // As many as TV_Graph has _Plane events.
-        private static readonly string[] _graphValues = { "(KE + PE) / Mass", "IAS", "TAS", "Mach", "Altitude", "Vertical Speed", "AoA", "G", "Turn Rate", "Turn Radius", "KE", "PE", "SE", "Fuel", "HP", "Distance to Bandit" };
+        private static readonly string[] _graphValues = { "(KE + PE) / Mass", "IAS", "TAS", "Mach", "Altitude", "Vertical Speed", "AoA", "G", "Turn Rate", "Turn Radius", "KE", "PE", "SE", "Fuel", "HP", "Distance to Bandit", "Advantage" };
 
         /// <summary>
         /// A Graph button by the recordings' owner, and the window it opens over the whole UI: the chart across it, with a
-        /// line per aircraft over the last few seconds, and a dropdown with what it plots and which aircraft.
+        /// line per aircraft over the last few seconds, and a dropdown with what it plots and which aircraft. Under the chart
+        /// are the focus slots with the advantage between them, and the playback controls, whose buttons are the table's.
         /// </summary>
         public static TV_Graph BuildGraph(Transform canvas, TV_Player player, TV_PlaybackControls controls, float width, float height)
         {
             var graph = Add<TV_Graph>(Make("Graph View", canvas, typeof(RectTransform)));
             Stretch((RectTransform)graph.transform);
             UdonBehaviour udon = Udon(graph);
+            UdonBehaviour playback = Udon(controls);
             Button open = MakeButton(canvas, "Graph", 1110f, 16f, 180f, 44f, udon, "_OpenGraph");
             // Beside Preferences, under the windows.
             open.transform.SetSiblingIndex(canvas.Find("Preferences").GetSiblingIndex() + 1);
 
+            // The whole UI, so there's nothing beside it to click. It blocks clicks behind it.
             GameObject window = Make("Graph Window", graph.transform, typeof(RectTransform));
             Place((RectTransform)window.transform, 0f, 0f, width, height);
-            MakeOutside(window.transform, width, height, udon, "_Close");
-            Image panel = MakeImage(window.transform, "Graph Panel", 20f, 20f, width - 40f, height - 40f, new Color(0.14f, 0.15f, 0.17f, 1f)); // Blocks clicks behind it.
-            float right = width - 40f - 20f; // The panel's inside right edge.
+            Image panel = MakeImage(window.transform, "Graph Panel", 0f, 0f, width, height, new Color(0.14f, 0.15f, 0.17f, 1f));
+            float right = width - 20f; // The panel's inside right edge.
             MakeButton(panel.transform, "Close", right - 130f, 14f, 130f, 44f, udon, "_Close").name = "Close Graph"; // The preferences have a Close.
             float valuesX = right - 130f - 10f - 260f;
             MakeButton(panel.transform, "Values and Aircraft", valuesX, 14f, 260f, 44f, udon, "_Menu");
@@ -782,8 +794,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             OneLine(title);
 
             // The plot across the whole panel, on a darker back, with the highest value at its top left, the lowest at its
-            // bottom left, how long ago its left edge is and "Now" under it, and which line is which under those.
-            const float plotX = 80f, plotY = 80f, plotHeight = 480f;
+            // bottom left, 0 where it is, how long ago its left edge is and "Now" under it, and which line is which under those.
+            const float plotX = 80f, plotY = 70f, plotHeight = 340f;
             float plotWidth = right - plotX;
             MakeImage(panel.transform, "Chart Back", plotX, plotY, plotWidth, plotHeight, new Color(0.09f, 0.1f, 0.11f, 1f)).raycastTarget = false;
             GameObject plotObject = Make("Chart", panel.transform, typeof(RectTransform), typeof(RawImage));
@@ -794,21 +806,52 @@ namespace KatSoftware.JetSim.Tacview.Editor
             lines.renderQueue = -1;
             plot.material = lines;
             plot.raycastTarget = false;
-            RectTransform chart = plot.rectTransform;
             TextMeshProUGUI top = MakeText(panel.transform, "Top", "", 0f, plotY - 10f, 74f, 30f, 18f);
             top.alignment = TextAlignmentOptions.Right;
             TextMeshProUGUI bottom = MakeText(panel.transform, "Bottom", "", 0f, plotY + plotHeight - 20f, 74f, 30f, 18f);
             bottom.alignment = TextAlignmentOptions.Right;
-            TextMeshProUGUI start = MakeText(panel.transform, "Start", "", plotX, plotY + plotHeight + 4f, 200f, 30f, 18f);
-            TextMeshProUGUI end = MakeText(panel.transform, "End", "", right - 200f, plotY + plotHeight + 4f, 200f, 30f, 18f);
+            // Left of the plot, at a height TV_Graph sets by its anchors.
+            TextMeshProUGUI zero = MakeText(plotObject.transform, "Zero", "0", 0f, 0f, 74f, 30f, 18f);
+            zero.rectTransform.pivot = new Vector2(1f, 0.5f);
+            zero.rectTransform.anchorMin = zero.rectTransform.anchorMax = new Vector2(0f, 0.5f);
+            zero.rectTransform.anchoredPosition = new Vector2(-6f, 0f);
+            zero.alignment = TextAlignmentOptions.Right;
+            zero.gameObject.SetActive(false);
+            TextMeshProUGUI start = MakeText(panel.transform, "Start", "", plotX, plotY + plotHeight + 4f, 200f, 26f, 18f);
+            TextMeshProUGUI end = MakeText(panel.transform, "End", "", right - 200f, plotY + plotHeight + 4f, 200f, 26f, 18f);
             end.alignment = TextAlignmentOptions.Right;
-            TextMeshProUGUI legend = MakeText(panel.transform, "Legend", "", plotX, plotY + plotHeight + 40f, plotWidth, 40f, 22f);
+            TextMeshProUGUI legend = MakeText(panel.transform, "Legend", "", plotX, plotY + plotHeight + 30f, plotWidth, 34f, 22f);
             legend.alignment = TextAlignmentOptions.Center;
             OneLine(legend);
-            Slider seek = MakeSlider(chart, "Seek", 0f, 0f, plotWidth, plotHeight, udon, "_OnSeek", true);
-            foreach (Graphic g in seek.GetComponentsInChildren<Graphic>(true)) g.color = Color.clear; // Only there to be clicked and dragged.
-            seek.transition = Selectable.Transition.None;
-            seek.SetValueWithoutNotify(1f); // Its right end is now.
+
+            // The slots either side of a bar with the advantage between them: slot 1 offensive at its left end, slot 2 at its right.
+            const float slotsY = 484f, slotWidth = 150f;
+            Button slot0 = SlotButton(panel.transform, "Slot 1", "None", 20f, playback, "_OpenSlot0", slotsY, slotWidth);
+            Button slot1 = SlotButton(panel.transform, "Slot 2", "None", right - slotWidth, playback, "_OpenSlot1", slotsY, slotWidth);
+            float barX = 20f + slotWidth + 20f, barWidth = right - slotWidth - 20f - barX;
+            Image bar = MakeImage(panel.transform, "Advantage Bar", barX, slotsY + 2f, barWidth, 22f, new Color(0.09f, 0.1f, 0.11f, 1f));
+            bar.raycastTarget = false;
+            Image left = Anchored(bar.transform, "Slot 1 Half", 0f, 0.5f, Color.gray);
+            Image rightHalf = Anchored(bar.transform, "Slot 2 Half", 0.5f, 1f, Color.gray);
+            Image fill = Anchored(bar.transform, "Fill", 0.5f, 0.5f, Color.clear);
+            Image middle = Anchored(bar.transform, "Neutral", 0.5f, 0.5f, new Color(1f, 1f, 1f, 0.5f));
+            middle.rectTransform.sizeDelta = new Vector2(2f, 0f);
+            Image marker = Anchored(bar.transform, "Marker", 0.5f, 0.5f, Color.white);
+            marker.rectTransform.sizeDelta = new Vector2(4f, 8f); // A little past the bar, above and below.
+            TextMeshProUGUI advantage = MakeText(panel.transform, "Advantage", "", barX, slotsY + 26f, barWidth, 28f, 20f);
+            advantage.alignment = TextAlignmentOptions.Center;
+            OneLine(advantage);
+
+            // The playback controls: the time, a timeline and the table's buttons, which go to TV_PlaybackControls.
+            const float timeY = 550f, buttonsY = 600f;
+            TextMeshProUGUI time = MakeText(panel.transform, "Graph Time", "0:00 / 0:00", 20f, timeY, 270f, 40f, 24f);
+            OneLine(time);
+            Slider timeline = MakeSlider(panel.transform, "Graph Timeline", 300f, timeY + 5f, right - 300f, 30f, udon, "_OnTimeline", true);
+            _locked.Add(timeline);
+            string[] names = { "Restart", "-10", "Play / Pause", "+10", "Slower", "Faster", "Previous Kill", "Next Kill" };
+            string[] events = { "_Restart", "_Back10", "_TogglePlay", "_Forward10", "_Slower", "_Faster", "_PreviousKill", "_NextKill" };
+            float gap = 12f, buttonWidth = (right - 20f - gap * (names.Length - 1)) / names.Length;
+            for (int i = 0; i < names.Length; i++) _locked.Add(MakeButton(panel.transform, names[i], 20f + i * (buttonWidth + gap), buttonsY, buttonWidth, 56f, playback, events[i]));
 
             // What it plots, and which aircraft: a dropdown under its button, over the plot, which a click beside closes.
             Vector2 panelSize = panel.rectTransform.sizeDelta;
@@ -816,7 +859,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Place((RectTransform)menu.transform, 0f, 0f, panelSize.x, panelSize.y);
             MakeOutside(menu.transform, panelSize.x, panelSize.y, udon, "_Menu");
             const float menuWidth = 720f; // As wide as the preferences', for the checks beside the scroll bar.
-            RectTransform list = MakeList(menu.transform, "Graph List", right - menuWidth, 64f, menuWidth, 520f);
+            RectTransform list = MakeList(menu.transform, "Graph List", right - menuWidth, 64f, menuWidth, 560f);
             var valueChecks = new List<GameObject>();
             HeadingRow(list, "Value");
             for (int i = 0; i < _graphValues.Length; i++) CheckRow(list, "Value " + i, _graphValues[i], 0f, udon, "_Value" + i, valueChecks);
@@ -838,8 +881,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
             }
             menu.SetActive(false);
             window.SetActive(false);
-            Set(graph, ("player", player), ("controls", controls), ("window", window), ("plot", plot), ("seekSlider", seek), ("spanText", span),
-                ("titleText", title), ("topText", top), ("bottomText", bottom), ("startText", start), ("endText", end), ("legendText", legend), ("menu", menu));
+            Set(graph, ("player", player), ("controls", controls), ("window", window), ("plot", plot), ("spanText", span), ("titleText", title), ("topText", top),
+                ("bottomText", bottom), ("zeroText", zero), ("startText", start), ("endText", end), ("legendText", legend), ("menu", menu),
+                ("timeline", timeline), ("timeText", time), ("slot0Button", slot0), ("slot0Text", slot0.GetComponentInChildren<TextMeshProUGUI>()),
+                ("slot1Button", slot1), ("slot1Text", slot1.GetComponentInChildren<TextMeshProUGUI>()), ("advantageLeft", left), ("advantageRight", rightHalf),
+                ("advantageFill", fill), ("advantageMarker", marker.rectTransform), ("advantageText", advantage));
             SetArray(graph, "valueChecks", valueChecks);
             SetArray(graph, "planeRows", planeRows);
             SetArray(graph, "planeTexts", planeTexts);
@@ -847,6 +893,20 @@ namespace KatSoftware.JetSim.Tacview.Editor
             SetArray(graph, "planeSwatches", swatches);
             udon.enabled = false; // Until it's opened.
             return graph;
+        }
+
+        /// <summary>An image from one share of its parent's width to another, as tall as it, that only shows.</summary>
+        private static Image Anchored(Transform parent, string name, float from, float to, Color color)
+        {
+            Image image = MakeImage(parent, name, 0f, 0f, 0f, 0f, color);
+            RectTransform rect = image.rectTransform;
+            rect.anchorMin = new Vector2(from, 0f);
+            rect.anchorMax = new Vector2(to, 1f);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = Vector2.zero;
+            image.raycastTarget = false;
+            return image;
         }
 
         /// <summary>
@@ -864,9 +924,9 @@ namespace KatSoftware.JetSim.Tacview.Editor
         }
 
         /// <summary>A focus slot's button, which says what's in it on a second line.</summary>
-        private static Button SlotButton(Transform parent, string label, string empty, float x, UdonBehaviour target, string eventName)
+        private static Button SlotButton(Transform parent, string label, string empty, float x, UdonBehaviour target, string eventName, float y = 476f, float width = 110f)
         {
-            Button button = MakeButton(parent, label, x, 476f, 110f, 48f, target, eventName);
+            Button button = MakeButton(parent, label, x, y, width, 48f, target, eventName);
             TextMeshProUGUI text = button.GetComponentInChildren<TextMeshProUGUI>();
             text.text = label + "\n" + empty;
             text.enableWordWrapping = false;
@@ -1235,7 +1295,9 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 if (button.onClick.GetPersistentEventCount() == 0 || button.transform.Find("Icon") == null) continue;
                 string eventName = EventOf(button);
                 var icon = button.transform.Find("Icon").GetComponent<RawImage>();
-                if (eventName == "_TogglePlay") Set(controls, ("playIcon", icon));
+                var graph = button.GetComponentInParent<TV_Graph>(true);
+                if (eventName == "_TogglePlay" && graph) Set(graph, ("playIcon", icon));
+                else if (eventName == "_TogglePlay") Set(controls, ("playIcon", icon));
                 else if (eventName == "_ToggleShown") Set(controls, ("shownIcon", icon), ("shownText", button.GetComponentInChildren<TextMeshProUGUI>(true)));
                 else if (eventName == "_ToggleLock") Set(controls, ("lockIcon", icon), ("lockText", button.GetComponentInChildren<TextMeshProUGUI>(true)));
             }

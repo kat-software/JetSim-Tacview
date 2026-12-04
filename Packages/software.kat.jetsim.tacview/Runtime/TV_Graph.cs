@@ -7,9 +7,11 @@ using UnityEngine.UI;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <summary>
-    /// A window on the table that plots one value over the last few seconds, a line per aircraft: anything a label can show,
-    /// or (KE + PE) / mass, which it starts with, for comparing two aircraft's energy through a fight. Its right edge is the
-    /// clock's time, and it covers a span the viewer picks at its top, 20 seconds at first. It works the same in live.
+    /// A window over the whole tablet that plots one value over the last few seconds, a line per aircraft: anything a label
+    /// can show, the advantage, or (KE + PE) / mass, which it starts with, for comparing two aircraft's energy through a
+    /// fight. Its right edge is the clock's time, and it covers a span the viewer picks at its top, 20 seconds at first.
+    /// Under it are the playback controls, the focus slots and a bar with the advantage between what's in them. It works
+    /// the same in live.
     /// </summary>
     /// <remarks>
     /// Only for the local player, and only while it's open: the behaviour starts turned off, and turns itself off again once
@@ -19,6 +21,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// wrapped around the texture, so as the clock moves only the points that come into view are worked out, and the shader
     /// is told which column is the oldest and how far past the newest point the clock is. Opening it, picking another value,
     /// aircraft or span, or a jump further than the span works them all out again, one aircraft a frame.
+    /// Each line has its side's colour, like the rest of the UI. A second aircraft of one side gets a colour of its own, so
+    /// the two can be told apart. The colours go to the shader in the texture too.
+    /// The playback buttons under it send their events to TV_PlaybackControls itself, so they're the same buttons as the
+    /// table's, and its timeline seeks through it, so a shared replay seeks for everyone.
     /// </remarks>
     [AddComponentMenu("KatSoftware/JetSim/Tacview/Graph")]
     [UdonBehaviourSyncMode(BehaviourSyncMode.None)]
@@ -27,17 +33,17 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         #region PRIVATE FIELDS
 
         [SerializeField] private TV_Player player;
-        [Tooltip("Seeking goes through these, so a shared replay seeks for everyone, as the timeline does.")]
+        [Tooltip("Seeking and the slots go through these, so a shared replay seeks for everyone, as the timeline does.")]
         [SerializeField] private TV_PlaybackControls controls;
-        [Tooltip("The window, off until _OpenGraph opens it. Point its close buttons at _Close.")]
+        [Tooltip("The window, off until _OpenGraph opens it. Point its close button at _Close.")]
         [SerializeField] private GameObject window;
         [Tooltip("Where the lines go: a RawImage with TV_Graph's material, which gets the data texture.")]
         [SerializeField] private RawImage plot;
-        [Tooltip("A see-through slider over the plot. Point its On Value Changed at _OnSeek.")]
-        [SerializeField] private Slider seekSlider;
         [SerializeField] private TextMeshProUGUI titleText;
         [SerializeField] private TextMeshProUGUI topText;
         [SerializeField] private TextMeshProUGUI bottomText;
+        [Tooltip("Where 0 is, when it's in view. A child of the plot, which is moved up and down it by its anchors.")]
+        [SerializeField] private TextMeshProUGUI zeroText;
         [SerializeField] private TextMeshProUGUI startText;
         [SerializeField] private TextMeshProUGUI endText;
         [Tooltip("How long the plot covers. Its buttons call _Shorter and _Longer.")]
@@ -54,31 +60,52 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject[] planeChecks = System.Array.Empty<GameObject>();
         [SerializeField] private Graphic[] planeSwatches = System.Array.Empty<Graphic>();
 
+        [Header("Playback (optional)")]
+        [Tooltip("A timeline like the table's, from 0 to 1. Point its On Value Changed at _OnTimeline. The buttons beside it send their events to TV_PlaybackControls.")]
+        [SerializeField] private Slider timeline;
+        [SerializeField] private TextMeshProUGUI timeText;
+        [Tooltip("The play button's icon, which shows what a click does.")]
+        [SerializeField] private RawImage playIcon;
+        [Tooltip("The focus slots' buttons, which send _OpenSlot0 and _OpenSlot1 to TV_PlaybackControls.")]
+        [SerializeField] private Selectable slot0Button;
+        [SerializeField] private TextMeshProUGUI slot0Text;
+        [SerializeField] private Selectable slot1Button;
+        [SerializeField] private TextMeshProUGUI slot1Text;
+
+        [Header("Advantage Bar (optional)")]
+        [Tooltip("The bar's left half, in slot 1's colour, and its right half, in slot 2's.")]
+        [SerializeField] private Graphic advantageLeft;
+        [SerializeField] private Graphic advantageRight;
+        [Tooltip("Stretched from the middle to the advantage, in the colour of whoever has it, by its anchors.")]
+        [SerializeField] private Graphic advantageFill;
+        [Tooltip("A line at the advantage, moved by its anchors.")]
+        [SerializeField] private RectTransform advantageMarker;
+        [SerializeField] private TextMeshProUGUI advantageText;
+
         private const int _SAMPLES = 256; // Points a line, about two pixels apart on the chart.
         private const int _PLANES = 16; // Four rows of four channels.
         private const int _ROWS = 5; // And one for what the shader needs to know.
+        private const int _COLORS = 2; // The last row's pixel where the lines' colours start.
         private const float _MARGIN = 0.05f; // Of the range, above and below the lines.
+        private const float _ZERO_ROOM = 0.07f; // Of the plot's height: closer to its top or bottom, 0 isn't written, as the numbers there are.
         private const int _STEP_MOST = 8; // New points a frame, as the clock moves.
         private const float _RANGE_INTERVAL = 0.25f; // Seconds between working out the range and the names again.
+        private const float _CONTROLS_INTERVAL = 0.1f; // Seconds between writing the time and the slots again.
         private const int _USUAL_SPAN = 2; // 20 seconds.
+        private const float _CLOSE_COLOR = 0.35f; // How far apart, adding up red, green and blue, two lines' colours have to be.
 
         // In TV_Player's _GRAPH_ order.
-        private readonly string[] _NAMES = { "(KE + PE) / Mass", "IAS", "TAS", "Mach", "Altitude", "Vertical Speed", "AoA", "G", "Turn Rate", "Turn Radius", "KE", "PE", "SE", "Fuel", "HP", "Distance to Bandit" };
-        private readonly string[] _UNITS = { "kJ/kg", "kn", "kn", "", "ft", "ft/min", "°", "g", "°/s", "ft", "ft", "ft", "ft", "%", "%", "nm" };
-        private readonly string[] _HEX =
-        {
-            "59BFFF", "FF7359", "80E666", "FFCC40", "CC80FF", "4CF2D9", "FF8CCC", "F2F2F2",
-            "3373FF", "E64033", "40A640", "D9991A", "8C4CD9", "26B2A6", "D94C8C", "999999",
-        };
-        private readonly string[] _FORMATS = { "0.0", "0", "0", "0.00", "0", "0", "0.0", "0.0", "0.0", "0", "0", "0", "0", "0", "0", "0.0" };
+        private readonly string[] _NAMES = { "(KE + PE) / Mass", "IAS", "TAS", "Mach", "Altitude", "Vertical Speed", "AoA", "G", "Turn Rate", "Turn Radius", "KE", "PE", "SE", "Fuel", "HP", "Distance to Bandit", "Advantage" };
+        private readonly string[] _UNITS = { "kJ/kg", "kn", "kn", "", "ft", "ft/min", "°", "g", "°/s", "ft", "ft", "ft", "ft", "%", "%", "nm", "%" };
+        private readonly string[] _FORMATS = { "0.0", "0", "0", "0.00", "0", "0", "0.0", "0.0", "0.0", "0", "0", "0", "0", "0", "0", "0.0", "0" };
         private readonly float[] _SPANS = { 5f, 10f, 20f, 30f, 60f, 120f, 300f, 600f }; // Seconds.
         private readonly string[] _SPAN_NAMES = { "5 s", "10 s", "20 s", "30 s", "1 min", "2 min", "5 min", "10 min" };
 
-        // A colour each, so two aircraft on the same side can be told apart. TV_Graph.shader has the same, and the aircraft list shows them.
+        // For a second aircraft of a side, the first of these that isn't close to a colour already used.
         private readonly Color[] _PALETTE =
         {
-            new Color(0.35f, 0.75f, 1f), new Color(1f, 0.45f, 0.35f), new Color(0.5f, 0.9f, 0.4f), new Color(1f, 0.8f, 0.25f),
-            new Color(0.8f, 0.5f, 1f), new Color(0.3f, 0.95f, 0.85f), new Color(1f, 0.55f, 0.8f), new Color(0.95f, 0.95f, 0.95f),
+            new Color(0.35f, 0.75f, 1f), new Color(1f, 0.8f, 0.25f), new Color(0.5f, 0.9f, 0.4f), new Color(0.8f, 0.5f, 1f),
+            new Color(1f, 0.45f, 0.35f), new Color(0.3f, 0.95f, 0.85f), new Color(1f, 0.55f, 0.8f), new Color(0.95f, 0.95f, 0.95f),
             new Color(0.2f, 0.45f, 1f), new Color(0.9f, 0.25f, 0.2f), new Color(0.25f, 0.65f, 0.25f), new Color(0.85f, 0.6f, 0.1f),
             new Color(0.55f, 0.3f, 0.85f), new Color(0.15f, 0.7f, 0.65f), new Color(0.85f, 0.3f, 0.55f), new Color(0.6f, 0.6f, 0.6f),
         };
@@ -88,6 +115,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool[] _selected = new bool[0];
         private float[] _values = new float[_PLANES * _SAMPLES]; // A row of _SAMPLES per vehicle, by column.
         private Color[] _pixels = new Color[_SAMPLES * _ROWS];
+        private Color[] _colors = new Color[_PLANES]; // Each line's, and its name's.
+        private string[] _hex = new string[_PLANES];
         private Texture2D _texture;
         private int _vehicles;
         private float _step; // Seconds between points: a 255th of the span.
@@ -98,10 +127,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool _ready; // Every point in view is worked out.
         private bool _changed; // Points that aren't in the texture yet.
         private float _rangeWait;
+        private float _controlsWait;
         private bool _live;
         private int _frames; // The recording's, as last looked at, to tell another one apart from live growing.
         private float _first;
         private float _last;
+        private float _advantageShown = -2f; // Where the bar's marker is, from -1 to 1, or -2 for none.
+        private int _barFirst = -1; // Whose colours the bar has.
+        private int _barSecond = -1;
 
         #endregion // PRIVATE FIELDS
 
@@ -116,6 +149,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 enabled = false;
                 return;
             }
+            UpdateControls();
             if (Follow()) return;
             if (_next >= 0) WorkOutNext();
             else Scroll();
@@ -134,6 +168,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!window) return;
             window.SetActive(true);
             Refresh();
+            _controlsWait = 0f;
+            _advantageShown = -2f;
+            UpdateControls();
             enabled = true;
         }
 
@@ -156,14 +193,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _Longer() => ChooseSpan(_span + 1);
 
-        /// <summary>A click on the chart seeks to that time, which then becomes its right edge.</summary>
+        /// <summary>Dragging or clicking the timeline seeks, as the table's does. The graph sets it without a notify.</summary>
         /// <remarks>Public for a UI slider. Don't call this.</remarks>
-        public void _OnSeek()
+        public void _OnTimeline()
         {
-            if (!seekSlider || !_ready) return;
-            float value = seekSlider.value;
-            seekSlider.SetValueWithoutNotify(1f);
-            controls.Seek(player.CurrentTime - (1f - value) * _SPANS[_span]);
+            if (!timeline) return;
+            controls._SeekShare(timeline.value);
+            timeline.SetValueWithoutNotify(controls._TimelineShare()); // Back where it was, for someone who can't seek.
         }
 
         private void ChooseValue(int value)
@@ -207,17 +243,65 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _selected = selected;
             }
             _vehicles = vehicles;
+            PickColors();
+            _barFirst = -1; // Its colours too.
+            _advantageShown = -2f;
             int rows = planeRows.Length;
             for (int r = 0; r < rows; r++)
             {
                 bool shown = r < vehicles;
                 planeRows[r].SetActive(shown);
-                if (shown && r < planeSwatches.Length && planeSwatches[r]) planeSwatches[r].color = _PALETTE[r];
+                if (shown && r < planeSwatches.Length && planeSwatches[r]) planeSwatches[r].color = _colors[r];
             }
             UpdateChecks();
             UpdateNames();
             StartOver();
         }
+
+        /// <summary>
+        /// Each aircraft's colour: its side's, like the rest of the UI. Another of a side that already has one gets the first
+        /// colour from the palette that isn't close to one taken already.
+        /// </summary>
+        private void PickColors()
+        {
+            for (int v = 0; v < _vehicles; v++)
+            {
+                string side = player._SideOf(v);
+                bool again = false;
+                for (int u = 0; u < v; u++)
+                    if (player._SideOf(u) == side) again = true;
+                Color color = player._TargetColor(v);
+                if (again)
+                {
+                    color = _PALETTE[v % _PLANES];
+                    int count = _PALETTE.Length;
+                    for (int p = 0; p < count; p++)
+                    {
+                        if (IsTaken(_PALETTE[p], v)) continue;
+                        color = _PALETTE[p];
+                        break;
+                    }
+                }
+                color.a = 1f;
+                _colors[v] = color;
+                _hex[v] = Hex(color.r) + Hex(color.g) + Hex(color.b);
+                _pixels[4 * _SAMPLES + _COLORS + v] = color;
+            }
+            _changed = true;
+        }
+
+        /// <summary>Whether a colour is close to one of the first aircraft's.</summary>
+        private bool IsTaken(Color color, int before)
+        {
+            for (int u = 0; u < before; u++)
+            {
+                Color taken = _colors[u];
+                if (Mathf.Abs(color.r - taken.r) + Mathf.Abs(color.g - taken.g) + Mathf.Abs(color.b - taken.b) < _CLOSE_COLOR) return true;
+            }
+            return false;
+        }
+
+        private static string Hex(float channel) => Mathf.RoundToInt(Mathf.Clamp01(channel) * 255f).ToString("X2");
 
         /// <summary>Every point in view worked out again, one aircraft a frame, with the clock's time as the newest.</summary>
         private void StartOver()
@@ -340,7 +424,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #region DRAWING
 
-        /// <summary>The lowest and highest point in view, with a little room above and below, and the names, which change with the pilots.</summary>
+        /// <summary>
+        /// The lowest and highest point in view, with a little room above and below, and the names, which change with the
+        /// pilots. The advantage always goes from -100% to 100%, so its middle is neutral.
+        /// </summary>
         private void WorkOutRange()
         {
             _rangeWait = _RANGE_INTERVAL;
@@ -358,7 +445,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 }
             }
             bool any = low <= high && !float.IsInfinity(low) && !float.IsInfinity(high);
-            if (!any)
+            if (_value == TV_Player._GRAPH_ADVANTAGE)
+            {
+                low = -100f;
+                high = 100f;
+            }
+            else if (!any)
             {
                 low = 0f;
                 high = 1f;
@@ -373,13 +465,28 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _changed = true;
                 if (topText) topText.text = any ? high.ToString(_FORMATS[_value]) : "";
                 if (bottomText) bottomText.text = any ? low.ToString(_FORMATS[_value]) : "";
+                PlaceZero(any);
             }
             UpdateNames();
         }
 
+        /// <summary>A 0 on the left where the grid's line at 0 is, when it's in view and clear of the top and bottom numbers.</summary>
+        private void PlaceZero(bool any)
+        {
+            if (!zeroText) return;
+            float share = (0f - _low) / (_high - _low);
+            bool shown = any && share > _ZERO_ROOM && share < 1f - _ZERO_ROOM;
+            if (zeroText.gameObject.activeSelf != shown) zeroText.gameObject.SetActive(shown);
+            if (!shown) return;
+            RectTransform place = (RectTransform)zeroText.transform;
+            place.anchorMin = new Vector2(0f, share);
+            place.anchorMax = new Vector2(0f, share);
+        }
+
         /// <summary>
         /// The texture, with what the shader needs in the last row: how many points, the range and which aircraft have a line,
-        /// then the oldest point's column, how many steps the clock is past the newest point, the step and the newest point's place.
+        /// then the oldest point's column, how many steps the clock is past the newest point, the step and the newest point's
+        /// place, then each aircraft's colour.
         /// </summary>
         private void Upload()
         {
@@ -406,12 +513,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>No lines, with nothing loaded.</summary>
         private void ClearPlot()
         {
+            if (zeroText) zeroText.gameObject.SetActive(false);
+            if (topText) topText.text = "";
+            if (bottomText) bottomText.text = "";
             if (!_texture) return;
             _pixels[4 * _SAMPLES] = Color.clear;
             _texture.SetPixels(_pixels);
             _texture.Apply(false);
-            if (topText) topText.text = "";
-            if (bottomText) bottomText.text = "";
         }
 
         private void UpdateChecks()
@@ -423,7 +531,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             UpdateNames();
         }
 
-        /// <summary>Each aircraft by who flies it now, in the list and in its line's colour under the plot.</summary>
+        /// <summary>
+        /// Each aircraft by who flies it now, with its callsign and type in the list, and in its line's colour under the plot.
+        /// </summary>
         private void UpdateNames()
         {
             int rows = Mathf.Min(planeTexts.Length, _vehicles);
@@ -431,13 +541,102 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int v = 0; v < rows; v++)
             {
                 string name = "<noparse>" + player._PilotName(v) + "</noparse>";
-                if (planeTexts[v] && planeTexts[v].text != name) planeTexts[v].text = name;
-                if (_selected[v]) legend += (legend.Length > 0 ? "    " : "") + "<color=#" + _HEX[v] + ">" + name + "</color>";
+                string row = "<color=#" + _hex[v] + ">" + name + "</color>  <color=#FFFFFF99><noparse>" + player._CallsignAndType(v) + "</noparse></color>";
+                if (planeTexts[v] && planeTexts[v].text != row) planeTexts[v].text = row;
+                if (_selected[v]) legend += (legend.Length > 0 ? "    " : "") + "<color=#" + _hex[v] + ">" + name + "</color>";
             }
             if (legendText && legendText.text != legend) legendText.text = legend;
         }
 
         #endregion // DRAWING
+
+        #region PLAYBACK AND ADVANTAGE
+
+        /// <summary>
+        /// The timeline and the advantage every frame, so they move smoothly, and the time, the play icon and the slots' names
+        /// a few times a second.
+        /// </summary>
+        private void UpdateControls()
+        {
+            if (timeline) timeline.SetValueWithoutNotify(controls._TimelineShare());
+            UpdateAdvantage();
+            _controlsWait -= Time.deltaTime;
+            if (_controlsWait > 0f) return;
+            _controlsWait = _CONTROLS_INTERVAL;
+            if (timeText)
+            {
+                string time = controls._TimeText() + "   " + controls._SpeedText();
+                if (timeText.text != time) timeText.text = time;
+            }
+            if (playIcon) playIcon.uvRect = TV_Utils.IconRect(player.IsPlaying && player.Speed != 0f ? TV_UIIcons._PAUSE : TV_UIIcons._PLAY);
+            bool can = controls._CanPickSlots();
+            if (slot0Button) TV_Utils.SetInteractable(slot0Button, can);
+            if (slot1Button) TV_Utils.SetInteractable(slot1Button, can);
+            SetSlotText(slot0Text, 0);
+            SetSlotText(slot1Text, 1);
+        }
+
+        private void SetSlotText(TextMeshProUGUI text, int slot)
+        {
+            if (!text) return;
+            string name = player._TargetShortName(player.GetSlot(slot));
+            string shown = "Slot " + (slot + 1) + "\n<noparse>" + (name != "" ? name : "None") + "</noparse>";
+            if (text.text != shown) text.text = shown;
+        }
+
+        /// <summary>
+        /// The bar between the two slots: from the middle towards slot 1's end when slot 1 has the advantage, and towards slot
+        /// 2's when slot 2 has it, in the colour of whoever has it. Empty unless both slots have an aircraft.
+        /// </summary>
+        private void UpdateAdvantage()
+        {
+            if (!advantageFill) return;
+            int first = player.GetSlot(0);
+            int second = player.GetSlot(1);
+            bool both = player.IsLoaded && first >= 0 && second >= 0 && first < _vehicles && second < _vehicles && first != second;
+            float advantage = both ? player._AdvantageBetween(first, second, player._FrameAt(player.CurrentTime)) : float.NaN;
+            if (float.IsNaN(advantage)) advantage = both ? 0f : -2f;
+            if (Mathf.Abs(advantage - _advantageShown) < 0.005f) return;
+            bool wasShown = _advantageShown > -2f;
+            _advantageShown = advantage;
+            bool shown = advantage > -2f;
+            if (shown != wasShown || shown && (first != _barFirst || second != _barSecond)) ColorBar(first, second, shown);
+
+            // Slot 1's end is the left.
+            float at = shown ? 0.5f - advantage * 0.5f : 0.5f;
+            RectTransform fill = (RectTransform)advantageFill.transform;
+            fill.anchorMin = new Vector2(Mathf.Min(at, 0.5f), 0f);
+            fill.anchorMax = new Vector2(Mathf.Max(at, 0.5f), 1f);
+            advantageFill.color = advantage > 0f ? _colors[first] : shown ? _colors[second] : Color.clear;
+            if (advantageMarker)
+            {
+                advantageMarker.gameObject.SetActive(shown);
+                advantageMarker.anchorMin = new Vector2(at, 0f);
+                advantageMarker.anchorMax = new Vector2(at, 1f);
+            }
+            if (!advantageText) return;
+            string text;
+            if (!shown) text = "Put an aircraft in each slot to see who has the advantage";
+            else if (advantage >= TV_Player._CLEAR_ADVANTAGE) text = "<noparse>" + player._TargetShortName(first) + "</noparse> offensive " + (advantage * 100f).ToString("0") + "%";
+            else if (advantage <= -TV_Player._CLEAR_ADVANTAGE) text = "<noparse>" + player._TargetShortName(second) + "</noparse> offensive " + (-advantage * 100f).ToString("0") + "%";
+            else text = "Neutral";
+            if (advantageText.text != text) advantageText.text = text;
+        }
+
+        /// <summary>The bar's halves in the slots' colours, faint, or grey with an empty slot.</summary>
+        private void ColorBar(int first, int second, bool shown)
+        {
+            _barFirst = shown ? first : -1;
+            _barSecond = shown ? second : -1;
+            Color left = shown ? _colors[first] : Color.gray;
+            Color right = shown ? _colors[second] : Color.gray;
+            left.a = 0.3f;
+            right.a = 0.3f;
+            if (advantageLeft) advantageLeft.color = left;
+            if (advantageRight) advantageRight.color = right;
+        }
+
+        #endregion // PLAYBACK AND ADVANTAGE
 
         #region EVENTS
 
@@ -474,6 +673,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _Value14() => ChooseValue(14);
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _Value15() => ChooseValue(15);
+        /// <remarks>Public for a UI button. Don't call this.</remarks>
+        public void _Value16() => ChooseValue(16);
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
         public void _Plane0() => TogglePlane(0);
