@@ -90,13 +90,22 @@ Shader "KatSoftware/JetSim/Tacview/Label"
             return corner - length(max(q, 0)) - min(max(q.x, q.y), 0);
         }
 
+        // How much of a pixel a bar covers. Its rounded edge, and across its height as much of the pixel as it fills, so a bar
+        // thinner than a pixel is faint instead of half there.
+        float BarCoverage(float2 place, float2 halfBar, float pixel)
+        {
+            float rounded = saturate(Inside(place, halfBar, halfBar.y * 0.35) / pixel + 0.5);
+            float across = saturate((min(place.y + 0.5 * pixel, halfBar.y) - max(place.y - 0.5 * pixel, -halfBar.y)) / pixel);
+            return min(rounded, across);
+        }
+
         // A bar over what's there so far.
         void Bar(inout fixed4 c, v2f i, float pixel, float share, float middle, float halfHeight, fixed3 color, fixed3 empty)
         {
             if (share < 0) return;
             float2 halfBar = float2(i.halfSize.x - _Corner, halfHeight * 2 * i.halfSize.y);
             float2 place = float2(i.place.x, i.place.y - (middle * 2 - 1) * i.halfSize.y);
-            float there = saturate(Inside(place, halfBar, halfBar.y * 0.35) / pixel + 0.5) * _BarOpacity;
+            float there = BarCoverage(place, halfBar, pixel) * _BarOpacity;
             float filled = saturate((share * 2 * halfBar.x - (place.x + halfBar.x)) / pixel + 0.5);
             fixed3 bar = lerp(empty, color, filled);
             float alpha = there + c.a * (1 - there);
@@ -109,7 +118,7 @@ Shader "KatSoftware/JetSim/Tacview/Label"
         {
             float2 halfBar = float2(i.halfSize.x - _Corner, halfHeight * 2 * i.halfSize.y);
             float2 place = float2(i.place.x, i.place.y - (middle * 2 - 1) * i.halfSize.y);
-            float there = saturate(Inside(place, halfBar, halfBar.y * 0.35) / pixel + 0.5) * _BarOpacity;
+            float there = BarCoverage(place, halfBar, pixel) * _BarOpacity;
             float filled = saturate((place.x - from * halfBar.x) / pixel + 0.5) * saturate((to * halfBar.x - place.x) / pixel + 0.5);
             fixed3 bar = lerp(empty, color, filled);
             float alpha = there + c.a * (1 - there);
