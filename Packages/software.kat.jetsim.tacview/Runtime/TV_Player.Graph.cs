@@ -28,7 +28,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public const int _GRAPH_FUEL = 13; // Percent.
         public const int _GRAPH_HP = 14;
         public const int _GRAPH_BANDIT = 15; // Nautical miles to the nearest other aircraft.
-        public const int _GRAPH_COUNT = 16;
+        public const int _GRAPH_ADVANTAGE = 16; // Percent, offensive above 0 and defensive below.
+        public const int _GRAPH_COUNT = 17;
 
         /// <remarks>Called by TV_Graph.</remarks>
         internal int _GetFrameCount() => _isLoaded ? _frameCount : 0;
@@ -77,6 +78,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     return _healths[slot] * 100f;
                 case _GRAPH_BANDIT:
                     return NearestAt(vehicle, frame) / _NAUTICAL_MILE;
+                case _GRAPH_ADVANTAGE:
+                    return AdvantageAt(vehicle, AdversaryAt(vehicle, frame), frame) * 100f;
             }
             float airSpeed = _speeds[slot];
             if (airSpeed > _TELEPORT_SPEED) return float.NaN; // A jump, such as a respawn, rather than a speed.

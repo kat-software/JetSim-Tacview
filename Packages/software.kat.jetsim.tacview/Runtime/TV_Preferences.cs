@@ -53,11 +53,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public const int _HEALTH = 1 << 19;
         public const int _FUEL_POUNDS = 1 << 20;
         public const int _ALTITUDE = 1 << 21;
-        private const int _ALL = (1 << 22) - 1;
+        public const int _ADVANTAGE = 1 << 22; // Offensive, neutral or defensive.
+        private const int _ALL = (1 << 23) - 1;
 
         public const int _DEFAULT = _PILOT | _CALLSIGN | _IAS | _ALTITUDE | _G_FORCE | _FUEL_PERCENT | _HEALTH;
         /// <summary>For going over a fight afterwards.</summary>
-        public const int _DEBRIEF = _PILOT | _CALLSIGN | _IAS | _MACH | _ANGLE_OF_ATTACK | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _BANDIT_DISTANCE | _LIFT_LINE | _WATERLINE;
+        public const int _DEBRIEF = _PILOT | _CALLSIGN | _IAS | _MACH | _ANGLE_OF_ATTACK | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _BANDIT_DISTANCE | _ADVANTAGE | _LIFT_LINE | _WATERLINE;
 
         private const int _LEVEL_NONE = 0;
         private const int _LEVEL_NAMES = 1;
@@ -922,6 +923,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _ToggleFuelPounds() => Toggle(_FUEL_POUNDS);
         public void _ToggleHealth() => Toggle(_HEALTH);
         public void _ToggleBanditDistance() => Toggle(_BANDIT_DISTANCE);
+        public void _ToggleAdvantage() => Toggle(_ADVANTAGE);
         public void _ToggleLiftLine() => Toggle(_LIFT_LINE);
         public void _ToggleWingLine() => Toggle(_WING_LINE);
         public void _ToggleWaterline() => Toggle(_WATERLINE);

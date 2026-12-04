@@ -37,6 +37,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _slot0 = first;
             _slot1 = second;
             _focusPair = -1; // Starts at the new place, rather than easing there.
+            if ((_shown & TV_Preferences._ADVANTAGE) != 0) WriteLabelsAgain(); // It's against the other slot's.
             if (_isLoaded && _zoomed)
             {
                 _pair = -1;
@@ -193,6 +194,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             string pilot = _currentPilots[vehicle];
             return string.IsNullOrEmpty(pilot) ? _callsigns[vehicle] : pilot;
         }
+
+        /// <summary>An aircraft's callsign and type, as its label has them.</summary>
+        /// <remarks>Called by TV_Graph.</remarks>
+        internal string _CallsignAndType(int vehicle) => _callsigns[vehicle] + "  " + _vehicleTypes[vehicle];
+
+        /// <summary>An aircraft's side, by its colour's name, so two of one side can be told apart.</summary>
+        /// <remarks>Called by TV_Graph.</remarks>
+        internal string _SideOf(int vehicle) => _colorNames[vehicle];
 
         private string VehicleName(int vehicle)
         {

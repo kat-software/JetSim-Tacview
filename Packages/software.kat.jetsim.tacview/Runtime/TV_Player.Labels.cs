@@ -41,7 +41,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _STRAIGHT = 0.5f; // Degrees a second. Below it, there's no turn to have a radius.
         private const float _MAX_ACCELERATION = 400f; // m/s². Beyond it, it's a teleport.
         private const float _POUNDS = 2.204623f; // From kg.
-        private const int _ANY_LABEL = TV_Preferences._BANDIT_DISTANCE - 1 | TV_Preferences._FUEL_PERCENT | TV_Preferences._FUEL_POUNDS | TV_Preferences._HEALTH | TV_Preferences._ALTITUDE;
+        private const int _ANY_LABEL = TV_Preferences._BANDIT_DISTANCE - 1 | TV_Preferences._FUEL_PERCENT | TV_Preferences._FUEL_POUNDS | TV_Preferences._HEALTH | TV_Preferences._ALTITUDE | TV_Preferences._ADVANTAGE;
         private const int _ANY_DATA = _ANY_LABEL & ~(TV_Preferences._PILOT | TV_Preferences._CALLSIGN);
         private const int _ANY_MOTION = TV_Preferences._VERTICAL_SPEED | TV_Preferences._ANGLE_OF_ATTACK | TV_Preferences._G_FORCE | TV_Preferences._TURN_RATE | TV_Preferences._TURN_RADIUS;
 
@@ -388,6 +388,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if ((shown & TV_Preferences._SPECIFIC_ENERGY) != 0) AddLabelLine("SE " + ((altitude + kinetic) * _FEET).ToString("0"));
             if ((shown & (TV_Preferences._FUEL_PERCENT | TV_Preferences._FUEL_POUNDS)) != 0) AddFuel(vehicle, slot);
             if ((shown & TV_Preferences._HEALTH) != 0) AddHealth(slot);
+            if ((shown & TV_Preferences._ADVANTAGE) != 0) AddAdvantage(vehicle);
         }
 
         /// <summary>In pounds, as Tacview shows it, or in percent, or both. Pounds are percent where a full tank's weight isn't known. Nothing where the fuel isn't.</summary>
