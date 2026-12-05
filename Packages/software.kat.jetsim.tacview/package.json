@@ -1,6 +1,6 @@
 {
   "name": "software.kat.jetsim.tacview",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0-beta.2",
   "type": "tool",
   "displayName": "JetSim - Tacview",
   "description": "Records flights in VRChat worlds and exports them to the log, for a converter that writes Tacview .acmi files.",
