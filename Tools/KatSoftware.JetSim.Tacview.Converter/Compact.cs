@@ -175,9 +175,9 @@ public static class Compact
             for (int i = 0; i < turned.Length; i++) w.Write(yawContext + c, angles[c][i] - ByTime(angles[c], turnedTimes, i));
 
         (int[] moved, int[] movedTimes) = WriteKept(w, Keep(q, times, Part.Position), times, positionGapContext);
-        int[] speeds = hasSpeed ? moved.Select(f => q.Values[Quantized.Speed][f]).ToArray() : null;
+        int[] speeds = hasSpeed ? moved.Select(f => q.Values[Quantized.Speed][f]).ToArray() : [];
         for (int i = 0; hasSpeed && i < moved.Length; i++) w.Write(speedContext, speeds[i] - ByTime(speeds, movedTimes, i));
-        int[][] steps = hasSpeed ? NoseSteps(angles, turnedTimes, speeds, movedTimes) : null;
+        int[][]? steps = hasSpeed ? NoseSteps(angles, turnedTimes, speeds, movedTimes) : null;
         for (int c = 0; c < 3; c++)
         {
             int[] axis = moved.Select(f => q.Values[c][f]).ToArray();
@@ -226,7 +226,7 @@ public static class Compact
     /// the drift, which is how fast the last one was off, such as from the angle of attack. Without a speed, a
     /// straight line through the two before by time. Only the axis's own earlier values are needed.
     /// </summary>
-    static int PredictPosition(int[] axis, int[] times, int[] steps, int i)
+    static int PredictPosition(int[] axis, int[] times, int[]? steps, int i)
     {
         if (steps == null) return ByTime(axis, times, i);
         if (i == 0) return 0;
@@ -872,7 +872,7 @@ public static class Compact
             int[] speeds = channels[Quantized.Speed] = new int[k];
             for (int i = 0; i < k; i++) speeds[i] = r.Read(speedContext) + ByTime(speeds, movedTimes, i);
         }
-        int[][] steps = hasSpeed ? NoseSteps(channels[Quantized.Yaw..(Quantized.Roll + 1)], turnedTimes, channels[Quantized.Speed], movedTimes) : null;
+        int[][]? steps = hasSpeed ? NoseSteps(channels[Quantized.Yaw..(Quantized.Roll + 1)], turnedTimes, channels[Quantized.Speed], movedTimes) : null;
         for (int c = 0; c < 3; c++)
         {
             channels[c] = new int[k];
