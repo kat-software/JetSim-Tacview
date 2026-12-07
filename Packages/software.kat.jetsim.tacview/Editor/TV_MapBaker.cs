@@ -38,6 +38,28 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 content.localPosition = -table.WorldCentre / table.Scale;
                 if (serialized.FindProperty("bakeTerrain").boolValue && !content.Find(_NAME)) Bake(table);
             }
+            WarnAboutStrays();
+        }
+
+        /// <summary>
+        /// A baked terrain outside a table's Map Content is drawn at world scale, where it z-fights with the ground and makes it
+        /// flicker dark in the distance. It's only ever there by mistake, such as a duplicate dragged out of the table.
+        /// </summary>
+        private static void WarnAboutStrays()
+        {
+            var contents = new List<Transform>();
+            foreach (TV_Table table in Object.FindObjectsOfType<TV_Table>(true))
+            {
+                var content = (Transform)new SerializedObject(table).FindProperty("mapContent").objectReferenceValue;
+                if (content) contents.Add(content);
+            }
+            foreach (MeshFilter filter in Object.FindObjectsOfType<MeshFilter>(true))
+            {
+                bool baked = filter.name == _NAME || (filter.sharedMesh && AssetDatabase.GetAssetPath(filter.sharedMesh).StartsWith(_FOLDER + "/"));
+                if (!baked || contents.Exists(content => filter.transform.IsChildOf(content))) continue;
+                Debug.LogWarning("[Tacview] " + filter.name + " is a table's baked terrain outside its Map Content, so it's drawn at world scale and makes the ground flicker. Delete it: "
+                    + AnimationUtility.CalculateTransformPath(filter.transform, null), filter);
+            }
         }
 
         public static void Bake(TV_Table table)
