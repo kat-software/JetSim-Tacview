@@ -187,7 +187,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             }
             else mesh.SetIndexBufferData(triangles.ToArray(), 0, 0, triangles.Count);
             mesh.subMeshCount = 1;
-            mesh.SetSubMesh(0, new SubMeshDescriptor(0, triangles.Count) { bounds = bounds, vertexCount = vertices.Count });
+            // Unity can't work out bounds from half floats, and warns if it's asked to, so they're the ones worked out above.
+            mesh.SetSubMesh(0, new SubMeshDescriptor(0, triangles.Count) { bounds = bounds, vertexCount = vertices.Count }, MeshUpdateFlags.DontRecalculateBounds);
             mesh.bounds = bounds;
             return mesh;
         }
