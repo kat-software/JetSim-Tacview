@@ -103,7 +103,7 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 
 * **No Labels:** no labels and no lines.
 * **Names Only:** the pilot's name, and no lines.
-* **Default:** the pilot's name, callsign and type, IAS, ALT, G, and fuel and HP in percent, as bars, and no lines.
+* **Default:** the pilot's name, callsign and type, IAS, ALT, G, SE, fuel and HP in percent, as bars, the distance to the bandit, the lift vector line and the waterline.
 * **Debrief:** for going over a fight: the pilot's name, callsign and type, IAS, Mach, AoA, turn rate, turn radius, specific energy, the distance to the nearest bandit and the advantage, with the lift vector and waterline lines.
 * **Custom:** keeps everything as it is.
 
@@ -129,9 +129,9 @@ The UI is a plain starting point; restyle or replace it, keeping the buttons' ev
 
 The rest has nothing to do with the declutter level:
 
-* **Text Size:** the labels', 50% to 400% of the prefab's, 100% at first. Labels also grow with **Scale**, below, as the aircraft do.
+* **Text Size:** the labels', 50% to 400% of the prefab's, 200% at first. Labels also grow with **Scale**, below, as the aircraft do.
 * **Trail Opacity:** next to the aircraft, from where trails fade with age. Off, or 10% to 100%, 20% at first. Missiles and bombs have a thin line behind them, as in Tacview, which is always as strong. Off turns it off too.
-* **Scale:** how much bigger than real the aircraft and weapons are, 50% to 1,000%, 100% at first, with their explosions, trails, lines, labels, tracers, flares and chaff. It's on top of the player's **Model Scale**.
+* **Scale:** how much bigger than real the aircraft and weapons are, 50% to 1,000%, 200% at first, with their explosions, trails, lines, labels, tracers, flares and chaff. It's on top of the player's **Model Scale**.
 * Zoomed out, aircraft and weapons stay at least 1:600 times the **Scale**, so a 15 m jet is at least 25 mm on the table. Zoomed in past that, they grow with the map.
 * **White Outline:** around each aircraft, as Tacview's selected objects, and around missiles and bombs, where it's always as thick, so they show however small they are.
 * **Label Opacity** and **Label Text Opacity:** how see-through labels' backgrounds and outlines are, from off to 100%, and their text, from 1 to 100%. The background is 10% at first. **Text in the Outline's Color** gives the text its side's color, and is on at first.
