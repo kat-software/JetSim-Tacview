@@ -99,3 +99,5 @@ jobs:
             ${{ env.converterExe }}
             ${{ env.packagePath }}/package.json
           tag_name: ${{ env.version }}
+          # A version with a suffix, such as 1.0.0-beta.2, is a pre-release.
+          prerelease: ${{ contains(env.version, '-') }}
