@@ -100467,9 +100467,9 @@ MonoBehaviour:
   controls: {fileID: 7296723425515607984}
   defaultTableView: 1
   defaultLevel: 2
-  defaultTextSize: 100
+  defaultTextSize: 200
   defaultTrailOpacity: 20
-  defaultScale: 100
+  defaultScale: 200
   defaultOutline: 1
   defaultOutlineThickness: 2
   defaultLabelOpacity: 10
