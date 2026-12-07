@@ -31,6 +31,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
         private const string _MATERIAL_GUID = "c05c0830ed4eaa74bae2ea67ee197000"; // TV_Model.
         private const string _DISC_MATERIAL_GUID = "989049e7819542549221ccf48db88139"; // TV_RotorDisc.
         private const string _DISC = "Rotor Disc"; // The shared mesh every see-through disc is drawn with, and each disc's name.
+        private const string _COPY = " (Table Material)"; // After the name of a copy of a project's model, given the model material.
         private const string _MADE_LABEL = "TV_Model_2"; // On made prefabs. A prefab without it is from before rotor discs, and made again.
         private static readonly string[] _USUAL_GROUPS = { "Core", "FixedWing.Military", "Rotorcraft.Military" }; // Of other packages' databases.
         private const string _PACKAGE_NAME = "JetSim - Tacview";
@@ -242,7 +243,19 @@ namespace KatSoftware.JetSim.Tacview.Editor
                     string shape = shapes[i];
                     if (TV_ModelDatabase.IsAssetPath(shape))
                     {
-                        models.Add(shape, AssetDatabase.LoadAssetAtPath<GameObject>(shape));
+                        GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(shape);
+                        if (asset && HasDefaultMaterial(asset))
+                        {
+                            if (!AssetDatabase.IsValidFolder(prefabFolder))
+                            {
+                                Directory.CreateDirectory(prefabFolder); // Relative to the project.
+                                AssetDatabase.Refresh();
+                            }
+                            string copy = Path.GetFileNameWithoutExtension(shape) + _COPY;
+                            made.Add(copy);
+                            asset = CopyWithMaterial(asset, copy, prefabFolder, material, force);
+                        }
+                        models.Add(shape, asset);
                         continue;
                     }
                     if (EditorUtility.DisplayCancelableProgressBar("Table Models", Path.GetFileName(shape), (float)i / shapes.Length)) break;
@@ -277,6 +290,30 @@ namespace KatSoftware.JetSim.Tacview.Editor
             }
             Debug.Log($"[Tacview] Table models: {models.Count} models for {named.Length} names and {typed.Length} object types.");
             return named.Length;
+        }
+
+        /// <summary>Whether a model has a renderer with Unity's default material, or none, as an FBX imported without materials has.</summary>
+        private static bool HasDefaultMaterial(GameObject model) => model.GetComponentsInChildren<Renderer>(true)
+            .SelectMany(r => r.sharedMaterials).Any(m => !m || AssetDatabase.GetAssetPath(m) == "Resources/unity_builtin_extra");
+
+        /// <summary>
+        /// A copy of a model in the project that has Tacview's model material instead of Unity's default, which the table can't
+        /// place. Made if it isn't there yet.
+        /// </summary>
+        private static GameObject CopyWithMaterial(GameObject model, string name, string prefabFolder, Material material, bool force)
+        {
+            string prefabPath = $"{prefabFolder}/{name}.prefab";
+            var existing = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+            if (!force && existing && AssetDatabase.GetLabels(existing).Contains(_MADE_LABEL)) return existing;
+
+            GameObject copy = Object.Instantiate(model);
+            copy.name = name;
+            foreach (Renderer renderer in copy.GetComponentsInChildren<Renderer>(true))
+                renderer.sharedMaterials = Enumerable.Repeat(material, Mathf.Max(1, renderer.sharedMaterials.Length)).ToArray();
+            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(copy, prefabPath);
+            Object.DestroyImmediate(copy);
+            AssetDatabase.SetLabels(prefab, new[] { _MADE_LABEL });
+            return prefab;
         }
 
         /// <summary>The disc every see-through rotor and propeller disc is drawn with, so they're all drawn together, instanced.</summary>
