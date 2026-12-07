@@ -56,7 +56,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public const int _ADVANTAGE = 1 << 22; // Offensive, neutral or defensive.
         private const int _ALL = (1 << 23) - 1;
 
-        public const int _DEFAULT = _PILOT | _CALLSIGN | _IAS | _ALTITUDE | _G_FORCE | _FUEL_PERCENT | _HEALTH;
+        public const int _DEFAULT = _PILOT | _CALLSIGN | _IAS | _ALTITUDE | _G_FORCE | _SPECIFIC_ENERGY | _FUEL_PERCENT | _HEALTH | _BANDIT_DISTANCE | _LIFT_LINE | _WATERLINE;
         /// <summary>For going over a fight afterwards.</summary>
         public const int _DEBRIEF = _PILOT | _CALLSIGN | _IAS | _MACH | _ANGLE_OF_ATTACK | _TURN_RATE | _TURN_RADIUS | _SPECIFIC_ENERGY | _BANDIT_DISTANCE | _ADVANTAGE | _LIFT_LINE | _WATERLINE;
 
@@ -133,11 +133,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("What players have until they change it, and what Reset goes back to.")]
         [SerializeField] private TV_DeclutterLevel defaultLevel = TV_DeclutterLevel.Default;
         [Tooltip("In percent: 50, 75, 100, 125, 150, 175, 200, 250, 300 or 400. Another value is the nearest of those, as with the ones below.")]
-        [SerializeField] private float defaultTextSize = 100f;
+        [SerializeField] private float defaultTextSize = 200f;
         [Tooltip("Off, 0, or 10 to 100 percent.")]
         [SerializeField] private float defaultTrailOpacity = 20f;
         [Tooltip("In percent: 50, 75, 100, 150, 200, 300, 400, 500, 750 or 1000.")]
-        [SerializeField] private float defaultScale = 100f;
+        [SerializeField] private float defaultScale = 200f;
         [SerializeField] private bool defaultOutline = true;
         [Tooltip("In pixels: 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8.")]
         [SerializeField] private float defaultOutlineThickness = 2f;
