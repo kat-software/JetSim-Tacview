@@ -12,9 +12,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// player the table works as if they stood at it.
     /// </summary>
     /// <remarks>
-    /// It isn't synced, so nobody sees or takes anyone else's. Let go of, it stays where it is. Left behind, it goes home,
-    /// which is at the edge of what the table shows. Looking whether the player is near is once a second, or twice while
-    /// it's away from home.
+    /// It isn't synced, so nobody sees or takes anyone else's. Let go of, it stays where it is, even left behind: only the
+    /// keybind that puts it away sends it home, which is at the edge of what the table shows. Looking whether the player is
+    /// near is once a second, or twice while it's away from home.
     /// </remarks>
     [AddComponentMenu("KatSoftware/JetSim/Tacview/Tablet")]
     [DisallowMultipleComponent]
@@ -42,7 +42,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const float _REACH = 3f; // and away from home, where it can be put aside.
         private const float _HOME_INTERVAL = 1f;
         private const float _INTERVAL = 0.5f;
-        private const float _LEFT_SECONDS = 10f; // Away from it, until it goes home.
         private const float _BRING_DISTANCE = 0.65f; // In front of the head.
         private const float _BRING_DROP = 0.12f; // And lower.
 
@@ -52,7 +51,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float _homeScale = 1f;
         private bool _atHome = true;
         private bool _near;
-        private float _left; // Seconds nobody's been near.
         private VRCTweenHandle _check;
 
         #endregion // PRIVATE FIELDS
@@ -87,7 +85,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public override void OnPickup()
         {
             _atHome = false;
-            _left = 0f;
             SetNear(true);
             CheckSoon();
         }
@@ -123,12 +120,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!Utilities.IsValid(_localPlayer)) return;
             bool near = pickup.IsHeld || Vector3.Distance(_localPlayer.GetPosition() + Vector3.up, transform.position) < (_atHome ? _HOME_REACH : _REACH);
             SetNear(near);
-            if (near || _atHome) _left = 0f;
-            else
-            {
-                _left += _INTERVAL;
-                if (_left >= _LEFT_SECONDS) GoHome();
-            }
             CheckSoon();
         }
 
@@ -143,7 +134,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             if (pickup.IsHeld) pickup.Drop();
             _atHome = true;
-            _left = 0f;
             transform.SetPositionAndRotation(home.position, home.rotation);
         }
 
@@ -168,7 +158,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             Vector3 place = head.position + forward * (_BRING_DISTANCE * Mathf.Max(transform.localScale.x / _homeScale, 0.5f)) + Vector3.down * _BRING_DROP;
             transform.SetPositionAndRotation(place, Quaternion.LookRotation(place - head.position));
             _atHome = false;
-            _left = 0f;
             SetNear(true);
             CheckSoon();
         }
