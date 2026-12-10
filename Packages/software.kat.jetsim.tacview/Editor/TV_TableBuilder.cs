@@ -41,6 +41,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
         private const int _EFFECT_QUEUE = 2998; // As the labels' panels: over the trails and lines, and before any UI, which covers what's behind it.
         private const int _TEXT_QUEUE = 2999;
         private const int _ZONE_LAYER = 2; // Ignore Raycast, so it isn't in the way of hands and lasers.
+        private const float _HANDLE_WIDTH = 14f; // A slider's handle. Its middle slides between half of it in from each end.
         private const float _VIEW_RADIUS = 10f; // Metres, the table's. The zone and the tablet's home are built for it, and follow it at runtime.
 
         private static readonly List<Selectable> _locked = new List<Selectable>();
@@ -187,6 +188,9 @@ namespace KatSoftware.JetSim.Tacview.Editor
             _locked.Add(timeline);
             var marks = (RectTransform)Make("Marks", timeline.transform, typeof(RectTransform)).transform;
             Stretch(marks);
+            // Where the handle's middle goes, so a mark is under it at that time.
+            marks.offsetMin = new Vector2(_HANDLE_WIDTH * 0.5f, 0f);
+            marks.offsetMax = new Vector2(-_HANDLE_WIDTH * 0.5f, 0f);
             RectTransform timelineBefore = Shade(marks, "Cut Before");
             RectTransform timelineAfter = Shade(marks, "Cut After");
             BuildWeaponMarks(marks, controls);
@@ -197,7 +201,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             var trimHandles = Make("Trim", c, typeof(RectTransform));
             Stretch((RectTransform)trimHandles.transform);
             // One bar with two sliders on it, each only taking its own handle.
-            Image trimBar = MakeImage(trimHandles.transform, "Trim Bar", 20f, 104f, 740f, 34f, new Color(0.18f, 0.2f, 0.22f, 1f));
+            // As wide as the timeline's handle goes, so a time is at the same place on both.
+            Image trimBar = MakeImage(trimHandles.transform, "Trim Bar", 20f + _HANDLE_WIDTH * 0.5f, 104f, 740f - _HANDLE_WIDTH, 34f, new Color(0.18f, 0.2f, 0.22f, 1f));
             trimBar.raycastTarget = false;
             Image kept = MakeImage(trimBar.transform, "Kept", 0f, 0f, 0f, 0f, new Color(0.95f, 0.72f, 0.2f, 0.55f));
             Stretch(kept.rectTransform);
@@ -758,8 +763,6 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Set(preferences, ("fitSlotsCheck", check[0]));
         }
 
-        private const int _PICKER_ROWS = 40; // As many as TV_PlaybackControls has _Pick events.
-        private const int _GRAPH_PLANES = 16; // As many as TV_Graph has _Plane events.
         private static readonly string[] _graphValues = { "(KE + PE) / Mass", "IAS", "TAS", "Mach", "Altitude", "Vertical Speed", "AoA", "G", "Turn Rate", "Turn Radius", "KE", "PE", "SE", "Fuel", "HP", "Distance to Bandit", "Advantage" };
 
         /// <summary>
@@ -866,21 +869,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             HeadingRow(list, "Value");
             for (int i = 0; i < _graphValues.Length; i++) CheckRow(list, "Value " + i, _graphValues[i], 0f, udon, "_Value" + i, valueChecks);
             HeadingRow(list, "Aircraft");
-            var planeChecks = new List<GameObject>();
-            var planeRows = new List<GameObject>();
-            var planeTexts = new List<TextMeshProUGUI>();
-            var swatches = new List<Image>();
-            for (int i = 0; i < _GRAPH_PLANES; i++)
-            {
-                GameObject row = CheckRow(list, "Aircraft " + i, "", 14f, udon, "_Plane" + i, planeChecks);
-                Image swatch = MakeImage(row.transform, "Side", 0f, 0f, 10f, _ROW_HEIGHT, Color.white);
-                swatch.raycastTarget = false;
-                TextMeshProUGUI label = row.transform.Find("Label").GetComponent<TextMeshProUGUI>();
-                OneLine(label);
-                planeRows.Add(row);
-                planeTexts.Add(label);
-                swatches.Add(swatch);
-            }
+            TV_ListRow planeRow = ListRowTemplate(list, "Aircraft Template", true);
+            Set(planeRow, ("graph", graph));
             menu.SetActive(false);
             window.SetActive(false);
             Set(graph, ("player", player), ("controls", controls), ("window", window), ("plot", plot), ("spanText", span), ("titleText", title), ("topText", top),
@@ -888,11 +878,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 ("timeline", timeline), ("timeText", time), ("slot0Button", slot0), ("slot0Text", slot0.GetComponentInChildren<TextMeshProUGUI>()),
                 ("slot1Button", slot1), ("slot1Text", slot1.GetComponentInChildren<TextMeshProUGUI>()), ("advantageLeft", left), ("advantageRight", rightHalf),
                 ("advantageFill", fill), ("advantageMarker", marker.rectTransform), ("advantageText", advantage));
+            Set(graph, ("planeRowTemplate", planeRow));
             SetArray(graph, "valueChecks", valueChecks);
-            SetArray(graph, "planeRows", planeRows);
-            SetArray(graph, "planeTexts", planeTexts);
-            SetArray(graph, "planeChecks", planeChecks);
-            SetArray(graph, "planeSwatches", swatches);
             udon.enabled = false; // Until it's opened.
             return graph;
         }
@@ -951,25 +938,39 @@ namespace KatSoftware.JetSim.Tacview.Editor
             TextMeshProUGUI title = MakeText(panel.transform, "Title", "Slot 1", 30f, 14f, 400f, 44f, 30f);
             MakeButton(panel.transform, "Close", 600f, 14f, 130f, 44f, udon, "_ClosePicker").name = "Close Picker"; // The preferences have a Close.
             RectTransform list = MakeList(panel.transform, "Focus List", 20f, 72f, 700f, 568f);
-            var rows = new List<GameObject>();
-            var texts = new List<TextMeshProUGUI>();
-            var swatches = new List<Image>();
-            for (int i = 0; i < _PICKER_ROWS; i++)
-            {
-                GameObject row = Row(list, "Target " + i, new Color(0.16f, 0.18f, 0.2f, 1f), udon, "_Pick" + i);
-                Image swatch = MakeImage(row.transform, "Side", 0f, 0f, 10f, _ROW_HEIGHT, Color.white);
-                swatch.raycastTarget = false;
-                TextMeshProUGUI label = MakeText(row.transform, "Label", "", 24f, 3f, 640f, 40f, 24f);
-                OneLine(label);
-                rows.Add(row);
-                texts.Add(label);
-                swatches.Add(swatch);
-            }
+            TV_ListRow row = ListRowTemplate(list, "Target Template", false);
+            Set(row, ("controls", controls));
             window.SetActive(false);
-            Set(controls, ("pickerRoot", window), ("pickerTitle", title));
-            SetArray(controls, "pickerRows", rows);
-            SetArray(controls, "pickerTexts", texts);
-            SetArray(controls, "pickerSwatches", swatches);
+            Set(controls, ("pickerRoot", window), ("pickerTitle", title), ("pickerRowTemplate", row));
+        }
+
+        /// <summary>
+        /// The row a list copies for each entry: a TV_ListRow whose button calls its _Click, with a strip in the side's
+        /// colour, and a check box in the graph's menu. Its owner is set after.
+        /// </summary>
+        private static TV_ListRow ListRowTemplate(RectTransform list, string name, bool check)
+        {
+            const float indent = 14f; // In a menu, as the graph's check rows are.
+            GameObject go = Make(name, list, typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement), typeof(CanvasGroup));
+            go.GetComponent<LayoutElement>().preferredHeight = _ROW_HEIGHT;
+            go.GetComponent<Image>().color = check ? new Color(0.1f, 0.11f, 0.13f, 1f) : new Color(0.16f, 0.18f, 0.2f, 1f);
+            TextMeshProUGUI label = check ? MakeText(go.transform, "Label", "", 16f + indent, 3f, 560f - indent, 40f, 22f) : MakeText(go.transform, "Label", "", 24f, 3f, 640f, 40f, 24f);
+            OneLine(label);
+            Image swatch = MakeImage(go.transform, "Side", 0f, 0f, 10f, _ROW_HEIGHT, Color.white);
+            swatch.raycastTarget = false;
+            var row = Add<TV_ListRow>(go);
+            Set(row, ("button", go.GetComponent<Button>()), ("label", label), ("swatch", swatch));
+            if (check)
+            {
+                Image box = MakeImage(go.transform, "Box", 636f, 8f, 30f, 30f, new Color(0.08f, 0.09f, 0.1f, 1f));
+                box.raycastTarget = false;
+                Image mark = MakeImage(box.transform, "Check", 5f, 5f, 20f, 20f, new Color(0.35f, 0.65f, 0.95f, 1f));
+                mark.raycastTarget = false;
+                Set(row, ("check", mark.gameObject));
+            }
+            UnityEventTools.AddStringPersistentListener(go.GetComponent<Button>().onClick, Udon(row).SendCustomEvent, "_Click");
+            go.SetActive(false);
+            return row;
         }
 
         public static void BuildSpeedStep(RectTransform list, TV_Preferences preferences) =>
@@ -1671,17 +1672,27 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Image background = MakeImage(go.transform, "Background", 0f, 0f, width, height, new Color(0.18f, 0.2f, 0.22f, 1f));
             Stretch(background.rectTransform);
 
+            // The handle's middle slides between half its width in from each end, so all of it stays on the slider, and the
+            // fill ends at its middle. A slider without a handle fills from end to end.
+            float inset = interactable ? _HANDLE_WIDTH * 0.5f : 0f;
             var fillArea = (RectTransform)Make("Fill Area", go.transform, typeof(RectTransform)).transform;
             Stretch(fillArea);
+            fillArea.offsetMin = new Vector2(inset, 0f);
+            fillArea.offsetMax = new Vector2(-inset, 0f);
             Image fill = MakeImage(fillArea, "Fill", 0f, 0f, 0f, 0f, new Color(0.35f, 0.6f, 0.9f, 1f));
             Stretch(fill.rectTransform);
+            fill.rectTransform.offsetMin = new Vector2(-inset, 0f); // From the slider's own left end.
 
             var handleArea = (RectTransform)Make("Handle Slide Area", go.transform, typeof(RectTransform)).transform;
             Stretch(handleArea);
+            handleArea.offsetMin = new Vector2(inset, 0f);
+            handleArea.offsetMax = new Vector2(-inset, 0f);
             Image handle = MakeImage(handleArea, "Handle", 0f, 0f, 0f, 0f, new Color(0.9f, 0.92f, 0.95f, 1f));
             handle.rectTransform.anchorMin = new Vector2(0f, 0f);
             handle.rectTransform.anchorMax = new Vector2(0f, 1f);
-            handle.rectTransform.sizeDelta = new Vector2(14f, 0f);
+            handle.rectTransform.pivot = new Vector2(0.5f, 0.5f); // Its middle on the value, not its left edge.
+            handle.rectTransform.sizeDelta = new Vector2(_HANDLE_WIDTH, 0f);
+            handle.rectTransform.anchoredPosition = Vector2.zero;
 
             var slider = go.GetComponent<Slider>();
             slider.fillRect = fill.rectTransform;
