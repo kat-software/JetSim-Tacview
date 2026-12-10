@@ -688,7 +688,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int first = player.GetSlot(0);
             int second = player.GetSlot(1);
             bool both = player.IsLoaded && IsVehicle(first) && IsVehicle(second) && first != second;
-            float advantage = both ? player._AdvantageBetween(first, second, player._FrameAt(player.CurrentTime)) : float.NaN;
+            float advantage = both ? player._AdvantageBetweenNow(first, second) : float.NaN;
             if (float.IsNaN(advantage)) advantage = both ? 0f : -2f;
             if (Mathf.Abs(advantage - _advantageShown) < 0.005f) return;
             bool wasShown = _advantageShown > -2f;

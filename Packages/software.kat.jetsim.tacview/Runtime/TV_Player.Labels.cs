@@ -145,6 +145,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
         }
 
+        /// <summary>
+        /// The labels of the aircraft in the focus slots, every frame the clock moves, ahead of the others, which take turns.
+        /// They're the ones being looked at.
+        /// </summary>
+        private void WriteSlotLabels()
+        {
+            WriteSlotLabel(_slot0);
+            if (_slot1 != _slot0) WriteSlotLabel(_slot1);
+        }
+
+        private void WriteSlotLabel(int vehicle)
+        {
+            if (vehicle < 0 || vehicle >= _vehicleCount || !_visible[vehicle] || !ShowsOwnLabel(vehicle)) return;
+            SetLabelText(vehicle);
+        }
+
         private void SetLabelText(int vehicle)
         {
             TextMeshPro text = _labelTexts[vehicle];
@@ -153,7 +169,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!text) return;
 
             ComposeLabel(vehicle);
-            text.text = WrittenLabel();
+            _labelAdversaries[vehicle] = _addedAdversary;
+            _labelPercents[vehicle] = _addedPercent;
+            string written = WrittenLabel();
+            if (text.text != written) text.text = written; // TextMeshPro lays it out again even when it's the same.
             SetBars(vehicle);
 
             // The panel is about as big as the text needs. Udon can't ask the text itself.
@@ -178,6 +197,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _barHealth = -1f;
             _barFuel = -1f;
             _barAdvantageLine = -1;
+            _addedAdversary = -1;
+            _addedPercent = float.NaN;
             bool nameOnly = NameOnly(vehicle);
             if ((_shown & TV_Preferences._PILOT) != 0)
             {
@@ -535,6 +556,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Goes up whenever what labels say or look like changes, but for the time.</summary>
         /// <remarks>Called by TV_SlotLabel.</remarks>
         internal int _GetLabelRevision() => _labelRevision;
+
+        /// <summary>Whether labels show the advantage, which changes every frame the clock moves, not only with the pair.</summary>
+        /// <remarks>Called by TV_SlotLabel.</remarks>
+        internal bool _LabelsShowAdvantage() => (_shown & TV_Preferences._ADVANTAGE) != 0;
 
         /// <summary>
         /// An aircraft's label, as this table's is now, on a TV_SlotLabel's own: the same lines, layout, colours and bars, all

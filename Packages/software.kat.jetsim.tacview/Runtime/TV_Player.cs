@@ -571,6 +571,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _labels[i].SetParent(_mapRoot, false);
                 ScaleLabel(_labels[i]);
                 _labelPairs[i] = _UNWRITTEN; // So it's written once it shows.
+                _labelAdversaries[i] = -1;
                 _labelBars[i] = _NO_BARS;
                 _labelAdvantageBars[i] = _NO_ADVANTAGE_BAR;
                 PlaceLabel(i);
@@ -624,6 +625,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _labelBars = new Vector4[_vehicleCount];
             _labelBarHalves = new float[_vehicleCount];
             _labelAdvantageBars = new Vector4[_vehicleCount];
+            _labelAdversaries = new int[_vehicleCount];
+            _labelPercents = new float[_vehicleCount];
             _halfSpans = new float[_vehicleCount];
             _centreOffsets = new Vector3[_vehicleCount];
             _models = models;
@@ -790,6 +793,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
             if (pair != _pair) SetPair(pair);
             float s = _pairLength > 0f ? Mathf.Clamp01((_time - _pairStart) / _pairLength) : 0f;
+            _pairShare = s;
             float s2 = s * s;
             Vector3 powers = new Vector3(s, s2, s2 * s);
             if (!FitNow(powers)) return; // It laid everything out again, and applied the time.
@@ -826,7 +830,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (visible && _modelAlpha[i] != alpha) SetModelAlpha(i, alpha);
             }
             if (hasLinks) PlaceLinks();
-            if (hasLabels) GroupLabelsStep();
+            if (hasLabels)
+            {
+                GroupLabelsStep();
+                WriteSlotLabels();
+                UpdateAdvantages();
+            }
             if (!hasLabels || !_isPlaying) return;
             _labelWait -= Time.deltaTime;
             if (_labelWait <= 0f) UpdateNextLabel();

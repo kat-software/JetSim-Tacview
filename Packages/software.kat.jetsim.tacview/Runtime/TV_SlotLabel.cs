@@ -12,7 +12,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// </summary>
     /// <remarks>
     /// It asks the table 30 times a second whether anything changed, and only writes the label when the slot, the table's
-    /// frame or the preferences did. It hides when the slot is empty or has a weapon in it, and when the table shows no
+    /// frame or the preferences did. With the advantage shown, it's every frame the clock moves, as the table's labels'
+    /// advantage is. It hides when the slot is empty or has a weapon in it, and when the table shows no
     /// label for that aircraft. Its size is the object's: it doesn't follow the table's text size or aircraft scale, and it
     /// doesn't turn to face the viewer.
     /// </remarks>
@@ -41,6 +42,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _target = _UNWRITTEN;
         private int _pair;
         private int _revision;
+        private float _time;
 
         #endregion // PRIVATE FIELDS
 
@@ -52,13 +54,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void Update()
         {
+            float time = player.CurrentTime;
+            bool moved = time != _time && player._LabelsShowAdvantage();
             _wait -= Time.deltaTime;
-            if (_wait > 0f) return;
+            if (_wait > 0f && !moved) return;
             _wait = _INTERVAL;
             int target = player.GetSlot((int)slot);
             int pair = player._GetLabelPair();
             int revision = player._GetLabelRevision();
-            if (target == _target && pair == _pair && revision == _revision) return;
+            if (target == _target && pair == _pair && revision == _revision && !moved) return;
+            _time = time;
             _target = target;
             _pair = pair;
             _revision = revision;
