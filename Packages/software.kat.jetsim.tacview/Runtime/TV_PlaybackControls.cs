@@ -1655,9 +1655,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 float from = first + trimStartSlider.value * span;
                 float to = first + trimEndSlider.value * span;
                 float shortest = Mathf.Min(_MIN_TRIM, span);
-                if (!Mathf.Approximately(from, _clipStart)) from = Mathf.Min(from, to - shortest);
+                bool clipStartMoved = !Mathf.Approximately(from, _clipStart);
+                if (clipStartMoved) from = Mathf.Min(from, to - shortest);
                 else to = Mathf.Max(to, from + shortest);
                 SetClip(from, to);
+                Seek_Internal(clipStartMoved ? _clipStart : _clipEnd); // The view shows where the moved handle is.
                 return;
             }
 
@@ -1666,9 +1668,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             float start = trimStartSlider.value * duration;
             float end = trimEndSlider.value * duration;
             float least = Mathf.Min(_MIN_TRIM, duration);
-            if (!Mathf.Approximately(start, player.TrimStart)) start = Mathf.Min(start, end - least);
+            bool startMoved = !Mathf.Approximately(start, player.TrimStart);
+            if (startMoved) start = Mathf.Min(start, end - least);
             else end = Mathf.Max(end, start + least);
             SetTrim_Internal(start, end);
+            Seek_Internal(startMoved ? player.TrimStart : player.TrimEnd); // The view shows where the moved handle is.
         }
 
         /// <remarks>Public for a UI button. Don't call this.</remarks>
