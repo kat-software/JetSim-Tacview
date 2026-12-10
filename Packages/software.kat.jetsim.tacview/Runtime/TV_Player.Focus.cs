@@ -28,12 +28,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _slot0 = first;
             _slot1 = second;
             _focusPair = -1; // Starts at the new place, rather than easing there.
+            ForgetBandits(); // The distance line is between the slots.
             if ((_shown & TV_Preferences._ADVANTAGE) != 0 || _namesOutsideFocus) WriteLabelsAgain(); // It's against the other slot's, or only the slots' are in full.
             if (_isLoaded && (_zoomed || _fitSlots))
             {
                 _pair = -1;
                 ApplyTime(); // It fits the new slots.
             }
+            else if (_isLoaded) ApplyTime(); // The distance line moves, even while paused.
         }
 
         /// <remarks>Called by TV_Preferences.</remarks>
@@ -103,9 +105,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return count > 0 ? sum / count : _worldCentre;
         }
 
+        /// <summary>How many targets there can be at most now, for the array _GetTargets fills.</summary>
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal int _GetTargetRoom() => _isLoaded ? _vehicleCount + _trackCount : 0;
+
         /// <summary>
-        /// What can go in a slot now: every aircraft, then the weapons in the air at the clock's time. Fills the targets
-        /// and returns how many there are, at most its length.
+        /// What can go in a slot now: every aircraft, then the ground units and ships, then the weapons in the air at the
+        /// clock's time. Fills the targets and returns how many there are, at most its length.
         /// </summary>
         /// <remarks>Called by TV_PlaybackControls.</remarks>
         internal int _GetTargets(int[] targets)
@@ -113,7 +119,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!_isLoaded) return 0;
             int most = targets.Length;
             int count = 0;
-            for (int i = 0; i < _vehicleCount && count < most; i++) targets[count++] = i;
+            for (int i = 0; i < _vehicleCount && count < most; i++)
+                if (_labelled[i]) targets[count++] = i;
+            for (int i = 0; i < _vehicleCount && count < most; i++)
+                if (!_labelled[i]) targets[count++] = i;
             if (_groupStage != _GROUP_DONE) return count;
             float time = _time;
             for (int t = 0; t < _trackCount && count < most; t++)
@@ -142,6 +151,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int track = target - _WEAPON_TARGET;
             return _trackKinds[track] == _WEAPON_BOMB ? "Bomb" : "Missile";
         }
+
+        /// <summary>Whether a vehicle is an aircraft, or could be one, when the recording doesn't say what it is.</summary>
+        /// <remarks>Called by TV_Graph.</remarks>
+        internal bool _IsAircraft(int vehicle) => _isLoaded && vehicle >= 0 && vehicle < _vehicleCount && _labelled[vehicle];
 
         /// <summary>Who flies an aircraft now, or its callsign while nobody does.</summary>
         /// <remarks>Called by TV_Graph.</remarks>
