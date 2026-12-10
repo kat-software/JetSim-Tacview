@@ -66,10 +66,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             triangles[t + 5] = v + 3;
         }
 
-        /// <summary>Makes sure a vehicle slot's model has its lines, in its side's colour.</summary>
+        /// <summary>Makes sure a vehicle slot's model has its lines, in its side's colour. Only aircraft have them.</summary>
         private void PrepareLines(int vehicle)
         {
             if (!linesPrefab) return;
+            if (!_labelled[vehicle])
+            {
+                if (_lines[vehicle]) _lines[vehicle].gameObject.SetActive(false);
+                return;
+            }
             PrepareLineMesh();
             if (!_lines[vehicle])
             {
@@ -88,8 +93,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _lines[vehicle] = lines.transform;
                 lines.transform.SetParent(_models[vehicle], false);
                 lines.transform.localRotation = Quaternion.identity;
-                lines.SetActive(true);
             }
+            _lines[vehicle].gameObject.SetActive(true); // A ground unit's slot before may have turned them off.
             // From the recorded point.
             Vector3 prefabScale = _modelSources[vehicle].transform.localScale;
             Vector3 centre = _centres[vehicle];
