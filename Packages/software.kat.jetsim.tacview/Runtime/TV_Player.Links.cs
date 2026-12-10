@@ -5,9 +5,9 @@ using UnityEngine;
 namespace KatSoftware.JetSim.Tacview.Runtime
 {
     /// <remarks>
-    /// A line from each aircraft to the nearest living one of another side, with how far it is halfway along, in nautical
-    /// miles. Two that are each other's nearest share one. Who's nearest is worked out once per frame pair, one aircraft a
-    /// frame, like the labels; the lines follow the models, and the shaders put the distance halfway between them.
+    /// One line, from the aircraft in focus slot 1 to the one in slot 2, with how far apart they are halfway along, in
+    /// nautical miles. The distance is worked out once per frame pair; the line follows the models, and the shaders put the
+    /// distance halfway between them. It's kept by slot 1's vehicle, so the arrays are per vehicle.
     /// </remarks>
     public partial class TV_Player
     {
@@ -17,9 +17,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private Mesh _linkMesh;
         private Material _linkMaterial;
-        private int[] _bandits = new int[0]; // Each vehicle's nearest, or -1.
+        private int[] _bandits = new int[0]; // Who each vehicle's line goes to, or -1. Only slot 1's has one.
         private int[] _banditPairs = new int[0]; // The frame pair that's for.
-        private int _banditCursor;
         private Vector3[] _places = new Vector3[0]; // Where each visible vehicle is on the table.
         private Transform[] _linkLines = new Transform[0]; // By the vehicle they're from, made when they first show.
         private Transform[] _linkLabels = new Transform[0];
@@ -64,7 +63,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void ForgetBandits()
         {
             int count = _banditPairs.Length;
-            for (int i = 0; i < count; i++) _banditPairs[i] = _UNWRITTEN;
+            for (int i = 0; i < count; i++)
+            {
+                _banditPairs[i] = _UNWRITTEN;
+                _bandits[i] = -1;
+            }
         }
 
         private void HideLinks()
@@ -168,45 +171,25 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
         }
 
-        /// <summary>Finds the next vehicle's nearest that's out of date, if there is one. Returns whether there was.</summary>
+        /// <summary>Works out the slots' distance once per frame pair. Returns whether it did.</summary>
         private bool UpdateNextBandit()
         {
-            int n = _vehicleCount;
-            for (int step = 0; step < n; step++)
-            {
-                _banditCursor = _banditCursor + 1 < n ? _banditCursor + 1 : 0;
-                int i = _banditCursor;
-                if (_banditPairs[i] == _pair) continue;
-                _banditPairs[i] = _pair;
-                FindBandit(i);
-                return true;
-            }
-            return false;
+            int from = _slot0;
+            if (from < 0 || from >= _vehicleCount || _banditPairs[from] == _pair) return false; // Empty, a weapon, or done.
+            _banditPairs[from] = _pair;
+            FindBandit(from);
+            return true;
         }
 
         private void FindBandit(int vehicle)
         {
-            int n = _vehicleCount;
-            int row = _pair * n;
-            int nearest = -1;
-            float least = float.PositiveInfinity;
-            if (_present[vehicle] && _planeAlpha[vehicle] > 0f)
-            {
-                string side = _colorNames[vehicle];
-                Vector3 here = _positions[row + vehicle];
-                for (int i = 0; i < n; i++)
-                {
-                    if (_colorNames[i] == side || !_present[i] || _planeAlpha[i] <= 0f) continue;
-                    float distance = (_positions[row + i] - here).sqrMagnitude;
-                    if (distance >= least) continue;
-                    least = distance;
-                    nearest = i;
-                }
-            }
-            _bandits[vehicle] = nearest;
-            if (nearest < 0) return;
+            int other = _slot1;
+            bool both = other >= 0 && other < _vehicleCount && other != vehicle && _present[vehicle] && _planeAlpha[vehicle] > 0f && _present[other] && _planeAlpha[other] > 0f;
+            _bandits[vehicle] = both ? other : -1;
+            if (!both) return;
             if (!_linkLines[vehicle]) MakeLink(vehicle);
-            string text = (Mathf.Sqrt(least) / _NAUTICAL_MILE).ToString("0.0") + " nm";
+            int row = _pair * _vehicleCount;
+            string text = ((_positions[row + other] - _positions[row + vehicle]).magnitude / _NAUTICAL_MILE).ToString("0.0") + " nm";
             if (_linkTexts[vehicle] && _linkTexts[vehicle].text != text) _linkTexts[vehicle].text = text;
         }
 
@@ -218,7 +201,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int i = 0; i < _vehicleCount; i++)
             {
                 int bandit = _bandits[i];
-                bool shown = bandit >= 0 && _visible[i] && _banditPairs[i] >= 0 && _visible[bandit] && (bandit > i || _bandits[bandit] != i);
+                bool shown = bandit >= 0 && i == _slot0 && _visible[i] && _banditPairs[i] >= 0 && _visible[bandit];
                 if (_linkShown[i] != shown) SetLinkShown(i, shown);
                 if (!shown) continue;
                 if (_linkOthers[i] != bandit)

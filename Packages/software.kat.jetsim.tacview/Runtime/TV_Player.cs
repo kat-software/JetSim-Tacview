@@ -156,7 +156,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private GameObject labelPrefab;
         [Tooltip("The lines out of each aircraft. Needs a MeshFilter and a MeshRenderer with the Lines shader. Leave it empty for no lines.")]
         [SerializeField] private GameObject linesPrefab;
-        [Tooltip("The line from an aircraft to its nearest bandit, and the border of the distance on it.")]
+        [Tooltip("The line between the aircraft in the two focus slots, and the border of the distance on it.")]
         [SerializeField] private Color linkColor = new Color(1f, 1f, 1f, 0.6f);
         [Tooltip("The line around each aircraft. Needs a MeshFilter and a MeshRenderer with the Outline shader, and the Outline Depth shader as its second material. Leave it empty for no outlines.")]
         [SerializeField] private GameObject outlinePrefab;
@@ -808,9 +808,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             bool hasLinks = ShowsLinks();
             if (hasLinks)
             {
-                // All of them when it's paused, since it's where it'll stay.
-                bool found = UpdateNextBandit();
-                while (found && !_isPlaying) found = UpdateNextBandit();
+                UpdateNextBandit();
             }
 
             // The shaders move them, and fade and hide them at the view's edge. Links need to know that here.
