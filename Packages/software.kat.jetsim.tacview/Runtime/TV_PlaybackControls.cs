@@ -67,7 +67,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private Slider timeline;
         [SerializeField] private TextMeshProUGUI timeText;
         [SerializeField] private TextMeshProUGUI speedText;
-        [Tooltip("Zooms the table in or out from the fit, from all the way in at 0, through the fit at 0.5, to all the way out at 1. Point its On Value Changed at _OnZoomChanged.")]
+        [Tooltip("Zooms the table in or out from the fit, from all the way out at 0, through the fit at 0.5, to all the way in at 1. Point its On Value Changed at _OnZoomChanged.")]
         [SerializeField] private Slider zoomSlider;
         [SerializeField] private TextMeshProUGUI zoomText;
         [Tooltip("Says whether the zoomed in view follows the aircraft's height, such as the text of a button whose On Click is _ToggleFollowHeight.")]
@@ -1550,20 +1550,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _OnZoomChanged() => ZoomView(ZoomAt(zoomSlider.value));
 
         /// <summary>
-        /// The zoom relative to the fit at a place along the slider: the fit in the middle, zooming in to the left and out
-        /// to the right, each step further than the one before it. Half a slider from the middle is a zoom of _MAX_ZOOM, or
+        /// The zoom relative to the fit at a place along the slider: the fit in the middle, zooming out to the left and in
+        /// to the right, so less is further out, each step further than the one before it. Half a slider from the middle is a zoom of _MAX_ZOOM, or
         /// 1 / _MAX_ZOOM, to the power of the distance squared.
         /// </summary>
         private static float ZoomAt(float value)
         {
-            float from = 1f - 2f * value; // 1 all the way in, -1 all the way out.
+            float from = 2f * value - 1f; // 1 all the way in, -1 all the way out.
             return Mathf.Pow(TV_Player._MAX_ZOOM, from * Mathf.Abs(from));
         }
 
         private static float SliderAt(float zoom)
         {
             float power = Mathf.Clamp(Mathf.Log(zoom) / Mathf.Log(TV_Player._MAX_ZOOM), -1f, 1f);
-            return 0.5f - 0.5f * Mathf.Sign(power) * Mathf.Sqrt(Mathf.Abs(power));
+            return 0.5f + 0.5f * Mathf.Sign(power) * Mathf.Sqrt(Mathf.Abs(power));
         }
 
         /// <summary>The local player's own zoom, or the table's for everyone if they can change it.</summary>
