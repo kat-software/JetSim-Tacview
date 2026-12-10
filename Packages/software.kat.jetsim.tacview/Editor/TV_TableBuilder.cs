@@ -41,7 +41,6 @@ namespace KatSoftware.JetSim.Tacview.Editor
         private const int _EFFECT_QUEUE = 2998; // As the labels' panels: over the trails and lines, and before any UI, which covers what's behind it.
         private const int _TEXT_QUEUE = 2999;
         private const int _ZONE_LAYER = 2; // Ignore Raycast, so it isn't in the way of hands and lasers.
-        private const float _TRIM_HANDLE_WIDTH = 20f; // Each sits outside its place on the trim bar's track, the start's left of it and the end's right.
         private const float _HANDLE_WIDTH = 14f; // A slider's handle. Its middle slides between half of it in from each end.
         private const float _VIEW_RADIUS = 10f; // Metres, the table's. The zone and the tablet's home are built for it, and follow it at runtime.
 
@@ -202,15 +201,14 @@ namespace KatSoftware.JetSim.Tacview.Editor
             var trimHandles = Make("Trim", c, typeof(RectTransform));
             Stretch((RectTransform)trimHandles.transform);
             // One bar with two sliders on it, each only taking its own handle.
-            // Its track is as wide as the timeline's handle goes, so a time is at the same place on both, and the bar is a
-            // trim handle wider at each end, so the handles stay on it.
-            float trackLeft = 20f + _HANDLE_WIDTH * 0.5f, trackWidth = 740f - _HANDLE_WIDTH;
-            Image trimBar = MakeImage(trimHandles.transform, "Trim Bar", trackLeft - _TRIM_HANDLE_WIDTH, 104f, trackWidth + 2f * _TRIM_HANDLE_WIDTH, 34f, new Color(0.18f, 0.2f, 0.22f, 1f));
+            // Under the timeline and as wide. Its track is where the timeline's handle goes, so a trim handle's middle is
+            // right under the playback handle's at the same time.
+            Image trimBar = MakeImage(trimHandles.transform, "Trim Bar", 20f, 104f, 740f, 34f, new Color(0.18f, 0.2f, 0.22f, 1f));
             trimBar.raycastTarget = false;
             var track = (RectTransform)Make("Track", trimBar.transform, typeof(RectTransform)).transform;
             Stretch(track);
-            track.offsetMin = new Vector2(_TRIM_HANDLE_WIDTH, 0f);
-            track.offsetMax = new Vector2(-_TRIM_HANDLE_WIDTH, 0f);
+            track.offsetMin = new Vector2(_HANDLE_WIDTH * 0.5f, 0f);
+            track.offsetMax = new Vector2(-_HANDLE_WIDTH * 0.5f, 0f);
             Image kept = MakeImage(track, "Kept", 0f, 0f, 0f, 0f, new Color(0.95f, 0.72f, 0.2f, 0.55f));
             Stretch(kept.rectTransform);
             kept.raycastTarget = false;
@@ -1450,7 +1448,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             return rect;
         }
 
-        /// <summary>A slider that's only a handle, over the whole track. The start's handle is left of its place and the end's right of it, so both can always be grabbed.</summary>
+        /// <summary>A slider that's only a handle, over the whole track, with the handle's middle on its time.</summary>
         private static Slider TrimSlider(Transform bar, string name, UdonBehaviour target, bool start)
         {
             GameObject go = Make(name, bar, typeof(RectTransform), typeof(Slider));
@@ -1460,10 +1458,10 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Image handle = MakeImage(area, "Handle", 0f, 0f, 0f, 0f, new Color(1f, 0.82f, 0.35f, 1f));
             handle.rectTransform.anchorMin = new Vector2(0f, 0f);
             handle.rectTransform.anchorMax = new Vector2(0f, 1f);
-            handle.rectTransform.pivot = new Vector2(start ? 1f : 0f, 0.5f);
-            handle.rectTransform.sizeDelta = new Vector2(_TRIM_HANDLE_WIDTH, 6f);
+            handle.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            handle.rectTransform.sizeDelta = new Vector2(_HANDLE_WIDTH, 6f);
             handle.rectTransform.anchoredPosition = Vector2.zero;
-            MakeText(handle.transform, "Grip", start ? "[" : "]", 0f, 0f, _TRIM_HANDLE_WIDTH, 34f, 26f).color = Color.black;
+            MakeText(handle.transform, "Grip", start ? "[" : "]", 0f, 0f, _HANDLE_WIDTH, 34f, 26f).color = Color.black;
             var grip = handle.GetComponentInChildren<TextMeshProUGUI>();
             Stretch(grip.rectTransform);
             grip.alignment = TextAlignmentOptions.Center;
