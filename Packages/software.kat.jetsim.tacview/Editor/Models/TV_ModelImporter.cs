@@ -223,6 +223,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             var material = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(_MATERIAL_GUID));
             var discMaterial = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(_DISC_MATERIAL_GUID));
             string[] shapes = names.Values.Concat(types.Select(t => t.shape)).Distinct().OrderBy(s => s, System.StringComparer.Ordinal).ToArray();
+            Dictionary<string, string> assetNames = AssetNames(shapes, database);
 
             var models = new Dictionary<string, GameObject>();
             var made = new HashSet<string> { _DISC };
@@ -252,7 +253,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                                 Directory.CreateDirectory(prefabFolder); // Relative to the project.
                                 AssetDatabase.Refresh();
                             }
-                            string copy = Path.GetFileNameWithoutExtension(shape) + _COPY;
+                            string copy = assetNames[shape];
                             made.Add(copy);
                             asset = CopyWithMaterial(asset, copy, prefabFolder, material, force);
                         }
@@ -261,7 +262,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                     }
                     cancelled = EditorUtility.DisplayCancelableProgressBar("Table Models", Path.GetFileName(shape), (float)i / shapes.Length);
                     if (cancelled) break;
-                    string name = Path.GetFileNameWithoutExtension(shape);
+                    string name = assetNames[shape];
                     made.Add(name);
                     GameObject model = MakeModel(shape, name, meshFolder, prefabFolder, material, disc, discMaterial, force);
                     if (model) models.Add(shape, model);
@@ -299,6 +300,41 @@ namespace KatSoftware.JetSim.Tacview.Editor
             }
             Debug.Log($"[Tacview] Table models: {models.Count} models for {named.Length} names and {typed.Length} object types.");
             return named.Length;
+        }
+
+        /// <summary>
+        /// The name each shape's made assets go by: its file's name, or if another shape has that name too, as Tacview's
+        /// database and the project's may, an OBJ file's path in its Meshes folder and its source, or a project model's GUID.
+        /// </summary>
+        /// <remarks>Files on Windows don't tell case apart, so neither do the names.</remarks>
+        internal static Dictionary<string, string> AssetNames(string[] shapes, TV_ModelDatabase database)
+        {
+            string Plain(string shape) => Path.GetFileNameWithoutExtension(shape) + (TV_ModelDatabase.IsAssetPath(shape) ? _COPY : "");
+            string Clean(string name) => string.Concat(name.Split(Path.GetInvalidFileNameChars()));
+            var comparer = System.StringComparer.OrdinalIgnoreCase;
+            Dictionary<string, int> counts = shapes.GroupBy(Plain, comparer).ToDictionary(g => g.Key, g => g.Count(), comparer);
+            var meshes = database.Groups.Select(g => g.source).Distinct()
+                .Select(source => (source, root: Path.GetFullPath(Path.Combine(source.Root, "Meshes")) + Path.DirectorySeparatorChar)).ToArray();
+            var names = new Dictionary<string, string>();
+            var taken = new HashSet<string>(comparer);
+            foreach (string shape in shapes)
+            {
+                string name = Plain(shape);
+                if (counts[name] > 1)
+                {
+                    if (TV_ModelDatabase.IsAssetPath(shape)) name = Path.GetFileNameWithoutExtension(shape) + " " + AssetDatabase.AssetPathToGUID(shape).Substring(0, 8) + _COPY;
+                    else
+                    {
+                        (TV_ModelDatabase.Source source, string root) = meshes.FirstOrDefault(m => shape.StartsWith(m.root, System.StringComparison.OrdinalIgnoreCase));
+                        string inside = source != null ? Path.ChangeExtension(shape.Substring(root.Length), null) : Path.GetFileNameWithoutExtension(shape);
+                        name = Clean(inside.Replace('\\', ' ').Replace('/', ' ')) + " (" + Clean(source != null ? source.Name : "Elsewhere") + ")";
+                    }
+                }
+                string unique = name;
+                for (int i = 2; !taken.Add(unique); i++) unique = name + " " + i;
+                names.Add(shape, unique);
+            }
+            return names;
         }
 
         /// <summary>Whether a model has a renderer with Unity's default material, or none, as an FBX imported without materials has.</summary>
