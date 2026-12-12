@@ -307,7 +307,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             for (int s = 0; s < systemCount; s++)
             {
                 ParticleSystem.MainModule main = _tracerSystems[s].main;
-                main.gravityModifierMultiplier = _tracerScales[s] * ratio * _particleScale;
+                main.gravityModifierMultiplier = _tracerScales[s] * ratio * _particleScale * _heightScale; // It only pulls down, so it stretches with heights.
             }
             // As much bigger as the aircraft are, and never so thin they're lost, scaled likewise.
             _tracerWidth = Mathf.Max(_TRACER_WIDTH * _particleScale * _objectScale, _MIN_TRACER_WIDTH * _preferredScale);
@@ -430,18 +430,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 velocity = -velocity;
                 life = time - _bulletSpawnTimes[bullet];
             }
-            Vector3 place = (position - _worldCentre) * _inverseScale;
+            Vector3 place = MapPlace(position, _inverseScale);
             // Only if it could come into view, and no longer than it takes to cross it. Its shader fades it.
             Vector3 local = place - _shift;
-            float speed = Mathf.Max(velocity.magnitude * _inverseScale, 0.001f);
+            float speed = Mathf.Max(Stretched(velocity).magnitude * _inverseScale, 0.001f);
             float outside = Mathf.Sqrt(local.x * local.x + local.z * local.z);
             if (outside > _viewRadius + speed * life) return;
             life = Mathf.Min(life, (outside + _viewRadius) / speed);
 
             // At the scale the systems were laid out at, which their transforms scale to the zoom's.
             var emit = new ParticleSystem.EmitParams();
-            emit.position = (position - _worldCentre) * _particleScale;
-            emit.velocity = velocity * _particleScale;
+            emit.position = MapPlace(position, _particleScale);
+            emit.velocity = Stretched(velocity) * _particleScale;
             emit.startLifetime = life;
             emit.startSize = _tracerWidth;
             _tracerSystems[_bulletSystems[bullet]].Emit(emit, 1);

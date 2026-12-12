@@ -13,6 +13,7 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
         _Edge ("Where the light edge underneath starts", Range(0, 1)) = 0.79
         _MinHalfWidth ("Least half width, in table units", Float) = 0.0006
         [HideInInspector] _WidthScale ("How much wider than real", Float) = 1
+        [HideInInspector] _HeightScale ("How much the trails' root stretches heights", Float) = 1
         [HideInInspector] _TableView ("What the table shows; see TV_Pixels.cginc", Vector) = (0, 0, 0, 0)
         [HideInInspector] _Frames ("A ring of frames, set by TV_Player", 2D) = "black" {}
         [HideInInspector] _Vehicles ("Per vehicle, set by TV_Player", 2D) = "black" {}
@@ -35,6 +36,7 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
         float _MapScale; // Table units per metre.
         float4x4 _TrailToWorld; // The trails' root, as every instance is drawn where it is.
         float _WidthScale;
+        float _HeightScale;
         float _Now;
         float _Length; // Seconds.
         float4x4 _WorldToTable;
@@ -222,6 +224,7 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
             float4x4 toWorld = mul(UNITY_MATRIX_M, _TrailToWorld);
 
             v.normal *= _WidthScale;
+            v.normal.y /= max(_HeightScale, 1e-6); // The root stretches where it is, but not how wide it is.
             // Turning more than it flies, as when taxiing round, its wing tips would sweep a fan over itself, so it narrows to a line.
             float flown = length(v.tangent.xyz);
             if (v.tangent.w > 0) v.normal *= saturate(2 - 2 * v.tangent.w / max(flown, 1e-6));

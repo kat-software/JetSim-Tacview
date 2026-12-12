@@ -907,9 +907,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 centre0 = _focus0;
                 centre1 = _focus1;
                 centreAfter = _focusAfter;
-                _focusCurve = new Matrix4x4(centreBefore - centre, centre0 - centre, centre1 - centre, centreAfter - centre) * basis;
+                _focusCurve = new Matrix4x4(Stretched(centreBefore - centre), Stretched(centre0 - centre), Stretched(centre1 - centre), Stretched(centreAfter - centre)) * basis;
             }
             bool zoomed = _zoomed;
+            float h = _heightScale;
             for (int i = 0; i < n; i++)
             {
                 Vector3 w0 = _positions[row0 + i];
@@ -919,12 +920,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 // Relative to what's in the table's middle, so the matrices only scale. MultiplyPoint3x4 ignores their bottom row.
                 Vector3 p0 = w0 - centre0;
                 Vector3 p1 = w1 - centre1;
+                _onMap[i] = _mapBounds.Contains(p0) || _mapBounds.Contains(p1); // At their real heights.
+                p0.y *= h;
                 // Standing still at all four frames, only the place: the other columns would come out as rounding errors,
                 // which would move it a little.
                 if (!zoomed && w0.Equals(w1) && w0.Equals(wBefore) && w0.Equals(wAfter))
                     _curves[i] = new Matrix4x4(Vector4.zero, Vector4.zero, Vector4.zero, new Vector4(p0.x * k, p0.y * k, p0.z * k, 0f));
-                else _curves[i] = new Matrix4x4(wBefore - centreBefore, p0, p1, wAfter - centreAfter) * basis;
-                _onMap[i] = _mapBounds.Contains(p0) || _mapBounds.Contains(p1);
+                else
+                {
+                    p1.y *= h;
+                    Vector3 pBefore = wBefore - centreBefore;
+                    Vector3 pAfter = wAfter - centreAfter;
+                    pBefore.y *= h;
+                    pAfter.y *= h;
+                    _curves[i] = new Matrix4x4(pBefore, p0, p1, pAfter) * basis;
+                }
             }
             UploadPair(pair, next);
             ChooseRibbons();

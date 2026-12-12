@@ -55,6 +55,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _fitPair = -1; // The pair those are for.
         private bool _zoomed;
         private float _tableScale = 1f;
+        private float _mapScale = 1f; // The viewer's, which the table's own scale is divided by: 0.5 draws the map half as big.
+        private float _heightScale = 1f; // How much heights are stretched, about the world centre's.
         private Vector2 _mapHalfSize;
         private const float _FADE_SHARE = 0.2f; // Of the radius, that fades out.
         private const float _FADE_STEPS = 16f; // So what fades in Udon isn't set again every frame.
@@ -71,6 +73,34 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private float[] _focusWeights = new float[0];
         private Matrix4x4 _focusCurve;
         private Vector3 _shift; // From the world centre to what's in the middle now, in map units. Zero at a zoom of 1.
+
+        /// <summary>The map's size on the table, times the table's own, and how much heights are stretched.</summary>
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal void _SetMapScales(float mapScale, float heightScale)
+        {
+            mapScale = Mathf.Max(mapScale, 0.01f);
+            heightScale = Mathf.Max(heightScale, 0.01f);
+            if (mapScale == _mapScale && heightScale == _heightScale) return;
+            _tableScale *= _mapScale / mapScale;
+            _mapScale = mapScale;
+            _heightScale = heightScale;
+            ApplyView();
+        }
+
+        /// <summary>A world point from the world centre, in map units at a scale, with its height stretched.</summary>
+        private Vector3 MapPlace(Vector3 world, float scale)
+        {
+            Vector3 place = world - _worldCentre;
+            place.y *= _heightScale;
+            return place * scale;
+        }
+
+        /// <summary>A world offset or velocity with its height stretched.</summary>
+        private Vector3 Stretched(Vector3 offset)
+        {
+            offset.y *= _heightScale;
+            return offset;
+        }
 
         private void SetZoom_Internal(float zoom)
         {
@@ -181,7 +211,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (target < _WEAPON_TARGET) place = _curves[target].MultiplyPoint3x4(powers); // From the middle, as the shaders draw it.
             else
             {
-                place = (WeaponAt(target - _WEAPON_TARGET, _time) - _worldCentre) * _curveScale;
+                place = MapPlace(WeaponAt(target - _WEAPON_TARGET, _time), _curveScale);
                 if (_zoomed) place -= _focusCurve.MultiplyPoint3x4(powers);
             }
             return Mathf.Sqrt(place.x * place.x + place.z * place.z) / _curveScale;
@@ -382,7 +412,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!followHeight) return _worldCentre + new Vector3(focus.x, 0f, focus.z);
 
             float lowest = slots ? slotsLowest : LowestInView(frame, focus, viewRange);
-            focus.y = lowest - Mathf.Max(lowest / _tableScale, _ZOOM_LIFT * share) / _inverseScale;
+            focus.y = lowest - Mathf.Max(lowest * _heightScale / _tableScale, _ZOOM_LIFT * share) / (_inverseScale * _heightScale); // On the table, so with heights stretched.
             return _worldCentre + focus;
         }
 

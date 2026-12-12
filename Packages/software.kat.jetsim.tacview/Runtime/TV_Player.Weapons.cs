@@ -301,7 +301,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                     }
                     else if (!GuidedPose(t, time, out position, out rotation)) continue;
 
-                    Vector3 place = (position - _worldCentre) * _inverseScale - _shift;
+                    Vector3 place = MapPlace(position, _inverseScale) - _shift;
                     if (!IsOverTable(place)) continue;
                     Transform model = PooledWeapon(weaponModel);
                     model.localPosition = place;
@@ -310,7 +310,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 }
 
                 if (!explosionPrefab || time >= over || !_trackExploded[t]) continue;
-                Vector3 burstPlace = (_trackEndPositions[t] - _worldCentre) * _inverseScale - _shift;
+                Vector3 burstPlace = MapPlace(_trackEndPositions[t], _inverseScale) - _shift;
                 if (!IsOverTable(burstPlace)) continue;
                 float s = (time - end) / _WEAPON_EXPLOSION_SECONDS;
                 Transform burst = PooledBurst(bursts);

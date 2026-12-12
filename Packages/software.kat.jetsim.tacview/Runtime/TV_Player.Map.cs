@@ -29,7 +29,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _mapRoot = table.MapRoot;
             _worldCentre = table.WorldCentre;
-            _tableScale = table.Scale;
+            _tableScale = table.Scale / _mapScale;
             _mapHalfSize = table.MapHalfSize;
             _mapContent = table.MapContent;
             _viewMetres = table.ViewRadius;
@@ -147,20 +147,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Moves what's in world metres to where the view is.</summary>
         private void PlaceContent()
         {
-            Vector3 position = -_worldCentre * _inverseScale - _shift;
+            Vector3 position = -Stretched(_worldCentre) * _inverseScale - _shift;
             if (_mapContent) _mapContent.localPosition = position;
             if (_ribbonRoot) _ribbonRoot.localPosition = position;
         }
 
         private void ScaleContent()
         {
-            Vector3 scale = Vector3.one * _inverseScale;
+            Vector3 scale = new Vector3(_inverseScale, _inverseScale * _heightScale, _inverseScale);
             if (_mapContent) _mapContent.localScale = scale;
             if (_ribbonRoot)
             {
                 _ribbonRoot.localScale = scale;
                 _ribbonMaterial.SetFloat("_MapScale", _inverseScale);
                 _ribbonMaterial.SetFloat("_WidthScale", _objectScale);
+                _ribbonMaterial.SetFloat("_HeightScale", _heightScale);
             }
             ApplyRim();
         }

@@ -225,7 +225,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
         }
 
-        private Vector3 ExplosionPlace(int d) => (PositionAt(_deathVehicles[d], _deathTimes[d]) - _worldCentre) * _inverseScale - _shift;
+        private Vector3 ExplosionPlace(int d) => MapPlace(PositionAt(_deathVehicles[d], _deathTimes[d]), _inverseScale) - _shift;
 
         private void SetExplosionActive(int index, bool active)
         {

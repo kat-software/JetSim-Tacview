@@ -107,7 +107,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private void SetDecoyGravity()
         {
             float physicsGravity = Physics.gravity.magnitude;
-            float multiplier = physicsGravity > 0f ? _bulletGravity.magnitude / physicsGravity * _particleScale : 0f;
+            float multiplier = physicsGravity > 0f ? _bulletGravity.magnitude / physicsGravity * _particleScale * _heightScale : 0f; // It only pulls down, so it stretches with heights.
             if (_flareSystem) SetGravity(_flareSystem, multiplier);
             if (_chaffSystem) SetGravity(_chaffSystem, multiplier);
             // As much bigger as the aircraft are, by the viewer's Scale.
@@ -188,13 +188,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 float side = count > 1 ? _DECOY_SPREAD * (2f * i / (count - 1) - 1f) : 0f;
                 Vector3 left = velocity + rotation * (new Vector3(side, -1f, 0f).normalized * _DECOY_EJECT_SPEED) - terminal;
                 Vector3 position = start + terminal * since + left * ((1f - slowed) / _DECOY_DRAG);
-                Vector3 place = (position - _worldCentre) * _inverseScale;
+                Vector3 place = MapPlace(position, _inverseScale);
                 if (!IsNearView(place - _shift)) continue; // They drift in and out, and their shader fades them.
 
                 // At the scale the systems were laid out at, which their transforms scale to the zoom's.
                 var emit = new ParticleSystem.EmitParams();
-                emit.position = (position - _worldCentre) * _particleScale;
-                emit.velocity = (terminal + left * slowed) * _particleScale;
+                emit.position = MapPlace(position, _particleScale);
+                emit.velocity = Stretched(terminal + left * slowed) * _particleScale;
                 emit.startLifetime = _DECOY_LIFE - since;
                 if (_speed < 0f)
                 {
