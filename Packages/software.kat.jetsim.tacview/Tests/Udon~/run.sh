@@ -14,9 +14,12 @@ cp "$here/TV_UdonTestDriver.cs" "$project/Packages/software.kat.jetsim.tacview/R
 mkdir -p "$project/Assets/Editor"
 cp "$here/TV_UdonTests.cs" "$project/Assets/Editor/"
 
+# On a hidden desktop when the batch-profiling skill's wrapper is there, so Unity's windows can't take focus.
+hidden="$HOME/.claude/skills/vrchat-batch-profiling/scripts/hidden_desktop.py"
+launch=("$unity")
+if [ -f "$hidden" ]; then launch=(python -I "$hidden" -- "$unity"); fi
 status=0
-python -I C:/Users/kstor/.claude/skills/vrchat-batch-profiling/scripts/hidden_desktop.py -- \
-    "$unity" -batchmode -projectPath "$project" -executeMethod TV_UdonTests.Run -logFile "$log" || status=$?
+"${launch[@]}" -batchmode -projectPath "$project" -executeMethod TV_UdonTests.Run -logFile "$log" || status=$?
 grep "\[UT\]" "$log" | grep -v "^\[UT\] PASS" || true
 echo "$(grep -c "^\[UT\] PASS" "$log" || true) checks passed, exit $status"
 exit $status
