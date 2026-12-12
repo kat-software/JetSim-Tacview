@@ -26,9 +26,9 @@ namespace KatSoftware.JetSim.Tacview.Editor
     /// the shared recording, saved recordings and the URL loader, with a world-space UI wired to all of them.
     /// </summary>
     /// <remarks>
-    /// The prefab is made from code so it stays in step with the behaviours. It's built in a temporary scene opened
-    /// beside the open one, which is active only while it builds, so the open scene isn't touched. Build it in the
-    /// oldest Unity the package supports, so it serializes for that version.
+    /// The prefab is made from code so it stays in step with the behaviours. It's built in a preview scene, so the open
+    /// scene isn't touched, even an untitled one. Build it in the oldest Unity the package supports, so it serializes for
+    /// that version.
     /// </remarks>
     internal static class TV_TableBuilder
     {
@@ -45,14 +45,13 @@ namespace KatSoftware.JetSim.Tacview.Editor
         private const float _VIEW_RADIUS = 10f; // Metres, the table's. The zone and the tablet's home are built for it, and follow it at runtime.
 
         private static readonly List<Selectable> _locked = new List<Selectable>();
+        private static Scene _scene; // Where it builds.
 
         [MenuItem("KatSoftware/JetSim/Tacview/Rebuild Table Prefab", priority = 200)]
         public static void Build()
         {
-            // New objects go to the active scene, so a temporary one is active while it builds.
-            Scene open = SceneManager.GetActiveScene();
-            Scene temporary = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
-            SceneManager.SetActiveScene(temporary);
+            // A preview scene, since Unity won't open a scene beside an untitled one.
+            _scene = EditorSceneManager.NewPreviewScene();
             _locked.Clear();
             try
             {
@@ -64,8 +63,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
             }
             finally
             {
-                if (open.IsValid()) SceneManager.SetActiveScene(open);
-                EditorSceneManager.CloseScene(temporary, true);
+                EditorSceneManager.ClosePreviewScene(_scene);
+                _scene = default;
             }
         }
 
@@ -1823,6 +1822,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
         {
             var go = new GameObject(name, types);
             if (parent) go.transform.SetParent(parent, false);
+            else if (_scene.IsValid()) SceneManager.MoveGameObjectToScene(go, _scene);
             return go;
         }
 
