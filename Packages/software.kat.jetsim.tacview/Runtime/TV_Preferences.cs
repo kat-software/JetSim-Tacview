@@ -137,10 +137,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [Tooltip("Off, 0, or 10 to 100 percent.")]
         [SerializeField] private float defaultTrailOpacity = 20f;
         [Tooltip("In percent: 50, 75, 100, 150, 200, 300, 400, 500, 750 or 1000.")]
-        [SerializeField] private float defaultScale = 200f;
+        [SerializeField] private float defaultScale = 100f;
         [SerializeField] private bool defaultOutline = true;
         [Tooltip("In pixels: 0.5, 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8.")]
-        [SerializeField] private float defaultOutlineThickness = 2f;
+        [SerializeField] private float defaultOutlineThickness = 1f;
         [Tooltip("How see-through labels' backgrounds and outlines are, in percent: 0 to 100 in steps of 10, or 65.")]
         [SerializeField] private float defaultLabelOpacity = 10f;
         [Tooltip("In percent: 1, 5, or 10 to 100 in steps of 10.")]
