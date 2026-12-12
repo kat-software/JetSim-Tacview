@@ -236,6 +236,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 AssetDatabase.Refresh();
             }
             Mesh disc = any ? DiscMesh(meshFolder) : null;
+            bool cancelled = false;
             try
             {
                 for (int i = 0; i < shapes.Length; i++)
@@ -258,7 +259,8 @@ namespace KatSoftware.JetSim.Tacview.Editor
                         models.Add(shape, asset);
                         continue;
                     }
-                    if (EditorUtility.DisplayCancelableProgressBar("Table Models", Path.GetFileName(shape), (float)i / shapes.Length)) break;
+                    cancelled = EditorUtility.DisplayCancelableProgressBar("Table Models", Path.GetFileName(shape), (float)i / shapes.Length);
+                    if (cancelled) break;
                     string name = Path.GetFileNameWithoutExtension(shape);
                     made.Add(name);
                     GameObject model = MakeModel(shape, name, meshFolder, prefabFolder, material, disc, discMaterial, force);
@@ -266,6 +268,13 @@ namespace KatSoftware.JetSim.Tacview.Editor
                 }
             }
             finally { EditorUtility.ClearProgressBar(); }
+            // The shapes it didn't get to would look unused, so nothing is deleted, and the players keep the lists they had.
+            if (cancelled)
+            {
+                AssetDatabase.SaveAssets();
+                Debug.LogWarning("[Tacview] Table models: cancelled, so the players keep the models they had. The next build makes the rest.");
+                return 0;
+            }
 
             if (Directory.Exists(_FOLDER))
             {
