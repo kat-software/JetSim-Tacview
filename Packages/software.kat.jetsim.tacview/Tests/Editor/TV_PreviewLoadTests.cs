@@ -1,7 +1,5 @@
 
-using System;
 using System.Collections.Generic;
-using System.Reflection;
 
 using NUnit.Framework;
 using UnityEngine;
@@ -17,9 +15,6 @@ namespace KatSoftware.JetSim.Tacview.Editor.Tests
     /// </summary>
     public class TV_PreviewLoadTests
     {
-        private const string _RUNTIME = "KatSoftware.JetSim.Tacview.Runtime";
-        private const BindingFlags _ANY = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-
         private readonly List<Object> _made = new List<Object>();
         private Component _controls;
         private Component _readerA;
@@ -28,11 +23,8 @@ namespace KatSoftware.JetSim.Tacview.Editor.Tests
         [SetUp]
         public void SetUp()
         {
-            // A table out of reach, so closing the preview doesn't load the shared replay, which needs the whole table.
-            Component zone = Make("TV_TableZone");
             Component player = Make("TV_Player");
             _controls = Make("TV_PlaybackControls");
-            Set(_controls, "zone", zone);
             Set(_controls, "player", player);
             _readerA = Make("TV_CompactReader");
             _readerB = Make("TV_CompactReader");
@@ -122,14 +114,7 @@ namespace KatSoftware.JetSim.Tacview.Editor.Tests
 
         #region HELPERS
 
-        private Component Make(string type)
-        {
-            Type found = Type.GetType(_RUNTIME + "." + type + ", " + _RUNTIME);
-            Assert.IsNotNull(found, type + " wasn't found in " + _RUNTIME + ".");
-            var holder = new GameObject(type);
-            _made.Add(holder);
-            return holder.AddComponent(found);
-        }
+        private Component Make(string type) => TV_Reflected.Make(type, _made);
 
         private void PreviewFrom(Component reader)
         {
@@ -140,23 +125,11 @@ namespace KatSoftware.JetSim.Tacview.Editor.Tests
 
         private bool PrepareLoad(Component reader) => (bool)Call(_controls, "_PrepareLoad", reader);
 
-        private static FieldInfo Field(Component target, string name)
-        {
-            FieldInfo field = target.GetType().GetField(name, _ANY);
-            Assert.IsNotNull(field, target.GetType().Name + "." + name + " wasn't found.");
-            return field;
-        }
+        private static void Set(Component target, string name, object value) => TV_Reflected.Set(target, name, value);
 
-        private static void Set(Component target, string name, object value) => Field(target, name).SetValue(target, value);
+        private static T Get<T>(Component target, string name) => TV_Reflected.Get<T>(target, name);
 
-        private static T Get<T>(Component target, string name) => (T)Field(target, name).GetValue(target);
-
-        private static object Call(Component target, string name, params object[] arguments)
-        {
-            MethodInfo method = target.GetType().GetMethod(name, _ANY);
-            Assert.IsNotNull(method, target.GetType().Name + "." + name + " wasn't found.");
-            return method.Invoke(target, arguments);
-        }
+        private static object Call(Component target, string name, params object[] arguments) => TV_Reflected.Call(target, name, arguments);
 
         #endregion // HELPERS
     }
