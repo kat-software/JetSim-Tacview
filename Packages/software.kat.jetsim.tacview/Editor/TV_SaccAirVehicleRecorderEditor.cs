@@ -47,7 +47,11 @@ namespace KatSoftware.JetSim.Tacview.Editor
             }
 
             if (_unnamed.Count == 0) return;
-            if (!GUILayout.Button("Set Up " + _unnamed.Count + " More")) return;
+            // Weapon recorders record into the scene's TV_Recorder, so without one there's nothing to set up.
+            bool recorder = Object.FindObjectOfType<TV_Recorder>(true);
+            if (!recorder) EditorGUILayout.HelpBox(_unnamed.Count + " more can be set up once the scene has a TV_Recorder.", MessageType.Warning);
+            using (new EditorGUI.DisabledScope(!recorder))
+                if (!GUILayout.Button("Set Up " + _unnamed.Count + " More")) return;
             TV_SaccFlightSetup.AddWeaponRecorders();
             FindWeapons();
         }
