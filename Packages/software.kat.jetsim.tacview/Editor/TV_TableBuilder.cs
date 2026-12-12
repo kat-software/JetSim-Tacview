@@ -983,7 +983,6 @@ namespace KatSoftware.JetSim.Tacview.Editor
         public static void BuildTabletSize(RectTransform list, TV_Preferences preferences) =>
             Set(preferences, ("sizeText", StepRow(list, "Tablet Size", Udon(preferences), "_TabletSmaller", "_TabletBigger")));
 
-        /// <summary>The last row, a button that asks before it resets.</summary>
         /// <summary>A field with the preferences as JSON to copy, and buttons that fill it and read it back.</summary>
         public static void BuildShare(RectTransform list, TV_Preferences preferences)
         {
@@ -1007,6 +1006,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Set(preferences, ("shareField", field), ("shareText", status));
         }
 
+        /// <summary>The last row, a button that asks before it resets.</summary>
         public static void BuildReset(RectTransform list, TV_Preferences preferences)
         {
             GameObject go = Row(list, "Reset", new Color(0.35f, 0.16f, 0.15f, 1f), Udon(preferences), "_Reset");
