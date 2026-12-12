@@ -4,6 +4,7 @@
 # can call the runtime's internals, and the harness into Assets/Editor. Never point it at a real world project.
 #
 # Usage: run.sh <test project> [log file]
+# Set UNITY to another editor to test that version, such as Unity 6 (with the Unity 6 SDK in the test project).
 set -euo pipefail
 project="${1:?Usage: run.sh <test project> [log file]}"
 log="${2:-$project/../udon-tests.log}"
