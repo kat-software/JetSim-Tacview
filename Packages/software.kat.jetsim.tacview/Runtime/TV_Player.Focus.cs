@@ -179,6 +179,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return string.IsNullOrEmpty(pilot) ? callsign : pilot + "  " + callsign;
         }
 
+        /// <summary>The names and colours of a list of targets, as _TargetName's and _TargetColor's.</summary>
+        /// <remarks>Called by TV_PlaybackControls, which would otherwise call across twice a row.</remarks>
+        internal void _GetTargetLooks(int[] targets, int count, string[] names, Color[] colors)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                int target = targets[i];
+                names[i] = _TargetName(target);
+                colors[i] = _TargetColor(target);
+            }
+        }
+
         /// <summary>A target's side colour: an aircraft's own, or its launcher's.</summary>
         /// <remarks>Called by TV_PlaybackControls.</remarks>
         internal Color _TargetColor(int target)

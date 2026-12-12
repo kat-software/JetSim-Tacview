@@ -37,6 +37,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _shownSlot1 = -2;
         private int _pickingSlot;
         private int[] _pickerTargets = new int[0];
+        private string[] _pickerNames = new string[0]; // The targets', as the player names them.
+        private Color[] _pickerColors = new Color[0];
         private TV_ListRow[] _pickerRows = new TV_ListRow[0];
         private string _slotsShown = ""; // What the buttons say.
 
@@ -57,9 +59,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!pickerRoot || !pickerRowTemplate) return;
             _pickingSlot = slot;
             int room = player._GetTargetRoom();
-            if (_pickerTargets.Length < room) _pickerTargets = new int[room];
+            if (_pickerTargets.Length < room)
+            {
+                _pickerTargets = new int[room];
+                _pickerNames = new string[room];
+                _pickerColors = new Color[room];
+            }
             int count = player._GetTargets(_pickerTargets);
             if (_live && TableView()) count = AircraftOnly(count);
+            player._GetTargetLooks(_pickerTargets, count, _pickerNames, _pickerColors); // In one call, not two a row.
+            Color noColor = player._TargetColor(TV_Player._NO_TARGET);
             GrowPickerRows(count + 1);
             int current = player.GetSlot(slot);
             if (pickerTitle) pickerTitle.text = "Slot " + (slot + 1);
@@ -71,10 +80,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (row.gameObject.activeSelf != shown) row.gameObject.SetActive(shown);
                 if (!shown) continue;
                 int target = r == 0 ? TV_Player._NO_TARGET : _pickerTargets[r - 1];
-                string name = r == 0 ? _NO_SLOT : player._TargetName(target);
+                string name = r == 0 ? _NO_SLOT : _pickerNames[r - 1];
                 // What's in the slot now is bold. The rows' own colours are the highlight's, so they stay.
                 string text = target == current ? "<b><noparse>" + name + "</noparse></b>  <color=#FFFFFF99>(now)</color>" : "<noparse>" + name + "</noparse>";
-                row._Show(r, text, player._TargetColor(target), r > 0, false, true);
+                row._Show(r, text, r == 0 ? noColor : _pickerColors[r - 1], r > 0, false, true);
             }
             pickerRoot.SetActive(true);
         }
