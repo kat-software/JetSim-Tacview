@@ -45,6 +45,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private RectTransform spinner;
 
         private const float _SPIN_INTERVAL = 0.08f;
+        private const string _BUSY_SAVING = "Wait until the table's recording is saved, then load it again.";
         private const float _SPIN_STEP = 45f; // Degrees, the dots' distance.
         private VRCTweenHandle _spin;
         private bool _downloading;
@@ -65,6 +66,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (data == null || data.Length == 0)
             {
                 SetStatus("That URL is empty.");
+                return;
+            }
+            if (!controls._PrepareLoad(reader))
+            {
+                SetStatus(_BUSY_SAVING);
                 return;
             }
             _data = data;
@@ -109,7 +115,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 SetStatus("That isn't a recording this table can read.");
                 return;
             }
-            controls._OpenDecodedPreview(reader, _data);
+            if (!controls._OpenDecodedPreview(reader, _data))
+            {
+                SetStatus(_BUSY_SAVING);
+                return;
+            }
             SetStatus("");
         }
 

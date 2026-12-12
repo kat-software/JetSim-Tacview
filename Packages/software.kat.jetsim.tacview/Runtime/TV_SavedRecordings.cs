@@ -124,6 +124,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public const int _STORE_LIMIT = 100000;
         /// <summary>The most characters a recording's name can have.</summary>
         public const int _MAX_NAME = 32;
+        private const string _BUSY_SAVING = "Wait until the table's recording is saved, then load it again.";
         private const int _HEADER = 5; // "JSTL" and the version.
         private const byte _LIST_VERSION = 1;
         private const int _MAX_LISTED = 200; // The newest. Damage could look like thousands of empty ones.
@@ -713,6 +714,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             ListFor(owner);
             if (index < 0 || index >= _entryCount || reader.IsDecoding) return false;
+            if (!controls._PrepareLoad(reader))
+            {
+                SetStatus(_BUSY_SAVING);
+                return false;
+            }
             _loadingData = EntryData(index);
             _loadingOwn = owner.isLocal;
             _loadingOrdinal = _entryOrdinals[index];
@@ -733,9 +739,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 RefreshList();
                 return;
             }
+            // Only once it's in the preview, or Save would write the preview's recording over this one.
+            if (!controls._OpenDecodedPreview(reader, _loadingData))
+            {
+                SetStatus(_BUSY_SAVING);
+                RefreshList();
+                return;
+            }
             _loadedOrdinal = _loadingOwn ? _loadingOrdinal : -1;
             _loadedName = _loadingName;
-            controls._OpenDecodedPreview(reader, _loadingData);
             SetStatus("");
             RefreshList();
         }

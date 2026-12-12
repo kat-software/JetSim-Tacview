@@ -613,9 +613,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private bool CanExport() => !recorder_Singleton.IsExporting && !_tableEncoding && (HasTable() || HasNew());
 
         /// <summary>Puts a decoded saved recording on the table, just for the local player, paused at the start.</summary>
-        private void OpenDecodedPreview(TV_CompactReader reader, byte[] data)
+        private bool OpenDecodedPreview(TV_CompactReader reader, byte[] data)
         {
-            if (_tableEncoding || !reader.HasRecording) return;
+            if (_tableEncoding || !reader.HasRecording) return false;
             EndLive();
             _previewing = true;
             _previewSaved = true;
@@ -627,6 +627,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             UpdatePermissionUI();
             UpdateTrimUI();
             UpdateMarks();
+            return true;
         }
 
         /// <summary>Makes the table live for everyone, instead of the shared replay. From a preview, it closes it.</summary>
@@ -828,7 +829,21 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         internal byte[] _GetTableEncoded() => _tableEncoded;
 
         /// <remarks>Called by TV_SavedRecordings.</remarks>
-        internal void _OpenDecodedPreview(TV_CompactReader reader, byte[] data) => OpenDecodedPreview(reader, data);
+        /// <returns>False if it couldn't open, as the table's recording is being encoded.</returns>
+        internal bool _OpenDecodedPreview(TV_CompactReader reader, byte[] data) => OpenDecodedPreview(reader, data);
+
+        /// <summary>
+        /// Whether a reader may start on a recording to open in the preview: not while the table's recording is being encoded,
+        /// which can read from the preview's reader. A preview from that reader closes, as its recording is about to be
+        /// written over, and saving it would save whatever the reader holds by then.
+        /// </summary>
+        /// <remarks>Called by TV_SavedRecordings and TV_UrlLoader, before they start the reader.</remarks>
+        internal bool _PrepareLoad(TV_CompactReader reader)
+        {
+            if (_tableEncoding) return false;
+            if (_previewSaved && _previewReader == reader) ClosePreview_Internal();
+            return true;
+        }
 
         /// <summary>Whether the preview shows a recording this reader decoded.</summary>
         /// <remarks>Called by TV_SavedRecordings.</remarks>
