@@ -98,7 +98,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             AssetDatabase.ImportAsset(path + ".png");
             var importer = (TextureImporter)AssetImporter.GetAtPath(path + ".png");
             importer.wrapMode = TextureWrapMode.Clamp;
-            importer.maxTextureSize = Mathf.Clamp(Mathf.ClosestPowerOfTwo(pixels), 32, 8192);
+            importer.maxTextureSize = Mathf.Clamp(Mathf.NextPowerOfTwo(pixels), 32, 8192); // Up, so a size between two keeps every pixel.
             importer.anisoLevel = 4;
             importer.SaveAndReimport();
 
