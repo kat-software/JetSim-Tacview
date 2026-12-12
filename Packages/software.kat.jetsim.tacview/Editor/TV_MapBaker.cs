@@ -1,6 +1,7 @@
 
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -25,18 +26,21 @@ namespace KatSoftware.JetSim.Tacview.Editor
         private const float _FLAT = 0.25f; // Metres between the lowest and highest that count as flat.
         private const float _BIGGEST = 500000f; // Metres. Anything bigger isn't part of the ground, such as a sky.
 
-        /// <summary>Makes the terrain of tables that don't have any.</summary>
+        /// <summary>Makes the terrain of tables that don't have any, or that share theirs with another table.</summary>
         [RunOnBuild(int.MinValue + 1000)] // First: importing assets makes U# read its behaviours again, which undoes what other steps set.
         public static void BakeMissing()
         {
-            foreach (TV_Table table in Object.FindObjectsOfType<TV_Table>(true))
+            TV_Table[] tables = Object.FindObjectsOfType<TV_Table>(true);
+            // Found before any are baked: a shared terrain shows whichever table baked last, so every table sharing it is baked again.
+            var shared = new HashSet<TV_Table>(tables.Where(table => TerrainPath(Content(table)) is string path && UsedByOther(path, table)));
+            foreach (TV_Table table in tables)
             {
                 var serialized = new SerializedObject(table);
                 var content = (Transform)serialized.FindProperty("mapContent").objectReferenceValue;
                 if (!content) continue;
                 content.localScale = Vector3.one / table.Scale;
                 content.localPosition = -table.WorldCentre / table.Scale;
-                if (serialized.FindProperty("bakeTerrain").boolValue && !content.Find(_NAME)) Bake(table);
+                if (serialized.FindProperty("bakeTerrain").boolValue && (!content.Find(_NAME) || shared.Contains(table))) Bake(table);
             }
             WarnAboutStrays();
         }
@@ -87,7 +91,7 @@ namespace KatSoftware.JetSim.Tacview.Editor
             Mesh mesh = MakeMesh(area, layers, resolution);
             Texture2D picture = TakePicture(area, layers, pixels);
 
-            string path = _FOLDER + "/" + Clean(table.gameObject.scene.name + " " + table.transform.root.name);
+            string path = PathOf(table, content);
             Directory.CreateDirectory(_FOLDER);
             File.WriteAllBytes(path + ".png", picture.EncodeToPNG());
             Object.DestroyImmediate(picture);
@@ -124,6 +128,35 @@ namespace KatSoftware.JetSim.Tacview.Editor
             AssetDatabase.SaveAssets();
             Debug.Log("[Tacview] Made the table's terrain: " + path + ".asset, " + mesh.vertexCount + " vertices.", table);
         }
+
+        /// <summary>
+        /// Where a table's terrain files go, without the extension. A table keeps the ones it has, unless another table shows them
+        /// too. New ones are named after the scene and the table's root, with a number if another table has that name, as two
+        /// copies of the table prefab in one scene do.
+        /// </summary>
+        private static string PathOf(TV_Table table, Transform content)
+        {
+            string own = TerrainPath(content);
+            if (own != null && !UsedByOther(own, table)) return own;
+            string named = _FOLDER + "/" + Clean(table.gameObject.scene.name + " " + table.transform.root.name);
+            string path = named;
+            for (int i = 2; UsedByOther(path, table); i++) path = named + " " + i;
+            return path;
+        }
+
+        /// <summary>The baked terrain files a Map Content shows, without the extension, or null.</summary>
+        private static string TerrainPath(Transform content)
+        {
+            Transform terrain = content ? content.Find(_NAME) : null;
+            MeshFilter filter = terrain ? terrain.GetComponent<MeshFilter>() : null;
+            string asset = filter && filter.sharedMesh ? AssetDatabase.GetAssetPath(filter.sharedMesh) : "";
+            return asset.StartsWith(_FOLDER + "/") ? asset.Substring(0, asset.Length - Path.GetExtension(asset).Length) : null;
+        }
+
+        private static bool UsedByOther(string path, TV_Table table) =>
+            Object.FindObjectsOfType<TV_Table>(true).Any(other => other != table && TerrainPath(Content(other)) == path);
+
+        private static Transform Content(TV_Table table) => (Transform)new SerializedObject(table).FindProperty("mapContent").objectReferenceValue;
 
         private static Rect Map(TV_Table table) => new Rect(table.WorldCentre.x - table.MapHalfSize.x, table.WorldCentre.z - table.MapHalfSize.y, table.MapHalfSize.x * 2f, table.MapHalfSize.y * 2f);
 
