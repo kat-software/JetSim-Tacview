@@ -3,12 +3,17 @@ using UnityEditor;
 using UnityEditor.Build;
 using UnityEditorInternal;
 
-namespace KatSoftware.JetSim.Tacview.Editor
+namespace KatSoftware.JetSim.Tacview.Editor.Defines
 {
     /// <summary>
     /// Turns on a flight system's integration only when that flight system is in the project, so the package
-    /// compiles in any world. The integration's asmdef has the define as a constraint.
+    /// compiles in any world. The integration's code is inside #if on the define.
     /// </summary>
+    /// <remarks>
+    /// Checks again in the same import that adds or deletes an asmdef, so the compile after it already has the define right.
+    /// Otherwise taking a flight system out while its define is on breaks the integration's compile, and Unity doesn't load
+    /// new code until that's fixed. It's in an assembly of its own that references nothing, so it compiles even then.
+    /// </remarks>
     [InitializeOnLoad]
     internal static class TV_Defines
     {
@@ -23,6 +28,22 @@ namespace KatSoftware.JetSim.Tacview.Editor
 
         [MenuItem("KatSoftware/JetSim/Tacview/Refresh Flight System Integrations", priority = 100)]
         private static void Refresh() => SetDefine(_SACCFLIGHT_DEFINE, AssemblyExists(_SACCFLIGHT_ASMDEF_GUID));
+
+        private sealed class Watcher : AssetPostprocessor
+        {
+            private static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
+            {
+                foreach (string[] paths in new[] { imported, deleted })
+                {
+                    foreach (string path in paths)
+                    {
+                        if (!path.EndsWith(".asmdef")) continue;
+                        Refresh();
+                        return;
+                    }
+                }
+            }
+        }
 
         private static bool AssemblyExists(string guid)
         {
