@@ -213,7 +213,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// had at the cut goes first, at frame 0: it's only known from its change before the cut, and the next change only
         /// comes when it changes again, which may be never.
         /// </summary>
-        private void KeepChanges(int changes, int[] frames, int[] vehicles, int[] indices, float[] values, int cut)
+        /// <remarks>Internal so the Udon tests in Tests/Udon~ can call it.</remarks>
+        internal void KeepChanges(int changes, int[] frames, int[] vehicles, int[] indices, float[] values, int cut)
         {
             int per = TV_VehicleRecorder._TELEMETRY_COUNT;
             int slots = _vehicleCount * per;
