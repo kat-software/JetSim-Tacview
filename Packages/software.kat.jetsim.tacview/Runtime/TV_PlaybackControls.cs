@@ -907,6 +907,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by TV_SharedRecording when a chunk arrives.</remarks>
         internal void _OnShareProgress() => StartProgress();
 
+        /// <remarks>Called by TV_SharedRecording when sending stopped partway. The progress bar's tick hides it.</remarks>
+        internal void _OnShareFailed()
+        {
+            _status = "Couldn't send it to everyone. The controls may have been locked meanwhile.";
+            UpdateStatusUI();
+        }
+
         #endregion // PROGRESS
 
         #region MARKS

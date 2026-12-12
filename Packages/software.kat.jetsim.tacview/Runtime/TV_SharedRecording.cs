@@ -137,6 +137,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (index + 1 < _sendingTotal && !_sent[index + 1]) chunks[index + 1]._Serialize();
         }
 
+        /// <summary>
+        /// Someone else owns a chunk the local player was sending: its owner refused to hand it over, as the controls were
+        /// locked meanwhile, or another share took it. The rest won't send, so the share stops.
+        /// </summary>
+        /// <remarks>Called by TV_RecordingChunk.</remarks>
+        internal void _OnChunkTakenOver()
+        {
+            if (!IsSending) return;
+            _sendingTotal = 0;
+            controls._OnShareFailed();
+        }
+
         /// <summary>Whether a player may take the chunks over, which follows the controls' lock.</summary>
         internal bool _MayShare(VRCPlayerApi player) => controls._MayControl(player);
 

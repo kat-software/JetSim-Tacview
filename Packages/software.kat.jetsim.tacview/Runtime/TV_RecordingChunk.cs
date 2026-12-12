@@ -52,6 +52,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         public override void OnDeserialization() => share._OnChunkReceived();
 
+        // Taken back by the owner that refused it, or taken over by someone else sharing: either way it won't send this
+        // player's chunk.
+        public override void OnOwnershipTransferred(VRCPlayerApi player)
+        {
+            if (!player.isLocal) share._OnChunkTakenOver();
+        }
+
         // The owner hears when its bytes have gone out, which is what sending progress counts, and what sends the next
         // chunk. One that didn't go out tries again a second later.
         public override void OnPostSerialization(SerializationResult result)
