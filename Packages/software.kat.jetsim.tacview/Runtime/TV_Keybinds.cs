@@ -75,6 +75,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int[] _watchedActions = new int[0]; // and what they're for.
         private bool _available;
         private bool _restored;
+        private bool _unsaved; // Changed before the local player's data loaded, so it's saved then, not read over.
         private int _binding = _NONE; // The action whose key is being chosen.
         private int _asking = _NONE; // The key it asks about, which another action has.
         private bool _clicking; // Pressed the mouse since it started choosing.
@@ -101,7 +102,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (window) window.SetActive(false);
             if (askRoot) askRoot.SetActive(false);
             if (hintText) hintText.text = _HINT;
-            if (_restored) Load();
+            if (_restored && !_unsaved) Load();
             Apply();
         }
 
@@ -138,7 +139,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!restored.isLocal) return;
             _restored = true;
             Prepare();
-            Load();
+            if (_unsaved) Save();
+            else Load();
             Apply();
         }
 
@@ -263,7 +265,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         private void Save()
         {
-            if (!_restored) return;
+            if (!_restored)
+            {
+                _unsaved = true;
+                return;
+            }
+            _unsaved = false;
             int count = _bound.Length;
             var saved = new byte[count * 2];
             for (int i = 0; i < count; i++)

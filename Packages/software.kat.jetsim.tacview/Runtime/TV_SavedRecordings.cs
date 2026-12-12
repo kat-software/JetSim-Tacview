@@ -138,6 +138,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private VRCPlayerApi _localPlayer;
         private bool _stale; // Something changed while the local player was away from the table.
         private bool _restored; // The local player's data has loaded, so it's safe to write.
+        private bool _sortUnsaved; // Picked before the local player's data loaded, so it's saved then, not read over.
         private int _browsedId = -1; // The player whose recordings are shown, by player ID, or -1 for the local player.
         private int _selected = -1; // An entry, however the rows are sorted.
         private int _encodingAction; // What the table's recording is being encoded for.
@@ -232,7 +233,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (player.isLocal)
             {
                 _restored = true;
-                LoadSort();
+                if (_sortUnsaved) SaveSort();
+                else LoadSort();
             }
             OnListChanged();
         }
@@ -1120,9 +1122,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         {
             _sort = sort;
             _ascending = ascending;
-            if (_restored) PlayerData.SetInt(_SORT_KEY, _SORT_SAVED | (ascending ? _SORT_ASCENDING : 0) | sort);
+            SaveSort();
             ShowSort();
             ShowRows();
+        }
+
+        /// <summary>Only once the local player's data has loaded: writing before that would replace what they saved.</summary>
+        private void SaveSort()
+        {
+            _sortUnsaved = !_restored;
+            if (_restored) PlayerData.SetInt(_SORT_KEY, _SORT_SAVED | (_ascending ? _SORT_ASCENDING : 0) | _sort);
         }
 
         private void LoadSort()
