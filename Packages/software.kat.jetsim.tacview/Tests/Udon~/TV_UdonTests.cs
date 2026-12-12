@@ -30,11 +30,11 @@ public static class TV_UdonTests
 {
     private const string _PHASE = "ut_phase";
     private const string _FAILS = "ut_fails";
-    private const string _FRAMES = "ut_frames";
+    private const string _STARTED = "ut_started";
     private const string _SCENE = "Assets/TV_UdonTests.unity";
     private const string _PACKAGE = "Packages/software.kat.jetsim.tacview/";
     private const string _DRIVER = _PACKAGE + "Runtime/TV_UdonTestDriver";
-    private const int _FRAME_LIMIT = 30000;
+    private const float _TIME_LIMIT = 1800f; // Seconds, a fresh project's import included.
 
     private static readonly string[] _tests =
     {
@@ -43,10 +43,15 @@ public static class TV_UdonTests
         "_TestShareStopsWhenTakenOver", "_TestShareTakenOverAfterSending",
         "_TestKeepChangesCarries", "_TestKeepChangesInPlace", "_TestKeepChangesNothingBefore",
         "_TestStoreWaitsForRestore", "_TestKeybindsWaitForRestore", "_TestPreferencesWaitForRestore", "_TestSortWaitsForRestore",
+        "_TestSavedLoadRefusesWhileEncoding", "_TestSavedLoadClosesSameReader",
+        "_TestUrlLoadRefusesWhileEncoding", _DELIVER, "_CheckUrlLoadRefusesWhileEncoding",
+        "_TestUrlLoadClosesSameReader", _DELIVER, "_CheckUrlLoadClosesSameReader",
     };
+    private const string _DELIVER = "deliver"; // A download to the URL loader, as VRCStringDownloader sends it.
 
     private static int _wait;
     private static bool _testing;
+    private static bool _ran;
 
     static TV_UdonTests()
     {
@@ -59,7 +64,7 @@ public static class TV_UdonTests
     {
         SessionState.SetString(_PHASE, "setup");
         SessionState.SetInt(_FAILS, 0);
-        SessionState.SetInt(_FRAMES, 0);
+        SessionState.SetFloat(_STARTED, (float)EditorApplication.timeSinceStartup);
         EditorApplication.update += Update;
         Application.logMessageReceived += OnLog;
     }
@@ -68,9 +73,8 @@ public static class TV_UdonTests
 
     private static void Update()
     {
-        int frames = SessionState.GetInt(_FRAMES, 0) + 1;
-        SessionState.SetInt(_FRAMES, frames);
-        if (frames > _FRAME_LIMIT && SessionState.GetString(_PHASE, "") != "exit")
+        float elapsed = (float)EditorApplication.timeSinceStartup - SessionState.GetFloat(_STARTED, 0f);
+        if (elapsed > _TIME_LIMIT && SessionState.GetString(_PHASE, "") != "exit")
         {
             Check("finishes in time", false, "stuck in " + SessionState.GetString(_PHASE, ""));
             SessionState.SetString(_PHASE, "exit");
@@ -196,6 +200,7 @@ public static class TV_UdonTests
         so.FindProperty("saved").objectReferenceValue = saved;
         so.FindProperty("savedReader").objectReferenceValue = savedReader;
         so.FindProperty("urlReader").objectReferenceValue = urlReader;
+        so.FindProperty("urlLoader").objectReferenceValue = url;
         so.FindProperty("share").objectReferenceValue = Object.FindObjectOfType<TV_SharedRecording>(true);
         so.FindProperty("recorder").objectReferenceValue = Object.FindObjectOfType<TV_Recorder>(true);
         so.FindProperty("keybinds").objectReferenceValue = Object.FindObjectOfType<TV_Keybinds>(true);
@@ -227,18 +232,56 @@ public static class TV_UdonTests
         // Let ClientSim and Udon settle.
         if (++_wait < 30) return;
 
-        driver.SetProgramVariable("store", store);
-        _testing = true;
-        foreach (string test in _tests) driver.SendCustomEvent(test);
+        if (!_ran)
+        {
+            driver.SetProgramVariable("store", store);
+            _testing = true;
+            foreach (string test in _tests)
+            {
+                if (test == _DELIVER) Deliver(Find("TV_UrlLoader").First());
+                else driver.SendCustomEvent(test);
+            }
+            _ran = true;
+            _wait = 0;
+        }
+        // The loads decode over the next frames: errors from them are the tests' too.
+        bool decoding = Find("TV_CompactReader").Any(r => (bool)r.GetProgramVariable("_decoding"));
+        if (decoding && ++_wait < 3000) return;
         _testing = false;
+        Check("the loads finish decoding", !decoding);
 
         string log = (string)driver.GetProgramVariable("_log");
         foreach (string line in log.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries)) Log(line);
         int failures = (int)driver.GetProgramVariable("_failures");
         int tests = log.Split('\n').Count(l => l.StartsWith("TEST "));
-        Check("all " + _tests.Length + " tests ran", tests == _tests.Length, tests + " ran");
+        int expected = _tests.Count(t => t.StartsWith("_Test"));
+        Check("all " + expected + " tests ran", tests == expected, tests + " ran");
         if (failures > 0) SessionState.SetInt(_FAILS, SessionState.GetInt(_FAILS, 0) + failures);
         SessionState.SetString(_PHASE, "exit");
+    }
+
+    /// <summary>Runs the loader's OnStringLoadSuccess with a junk download.</summary>
+    private static void Deliver(UdonBehaviour loader)
+    {
+        var program = loader.programSource.SerializedProgramAsset.RetrieveProgram();
+        string parameter = program.SymbolTable.GetSymbols().FirstOrDefault(s => s.StartsWith("onStringLoadSuccess"));
+        Check("found OnStringLoadSuccess's parameter", parameter != null, string.Join(", ", program.SymbolTable.GetSymbols()));
+        if (parameter == null) return;
+        // Unmangled, as it's the program's own name for it.
+        loader.RunEventAdvanced("_onStringLoadSuccess", false, false, (parameter, (object)new JunkDownload(loader)));
+    }
+
+    private class JunkDownload : VRC.SDK3.StringLoading.IVRCStringDownload
+    {
+        public JunkDownload(UdonBehaviour receiver) => UdonBehaviour = receiver;
+        public string Result => "";
+        public byte[] ResultBytes => new byte[] { 1, 2, 3, 4 };
+        public string Error => null;
+        public int ErrorCode => 200;
+        public VRC.SDKBase.VRCUrl Url => new VRC.SDKBase.VRCUrl("https://example.invalid/test.tvc");
+        public VRC.Udon.Common.Interfaces.IUdonEventReceiver UdonBehaviour { get; }
+        public void StartDownload() { }
+        public void CancelDownload() { }
     }
 
     private static UdonBehaviour[] Find(string program) => Object.FindObjectsOfType<UdonBehaviour>()

@@ -21,6 +21,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField, HideInInspector] private TV_SavedRecordings saved;
         [SerializeField, HideInInspector] private TV_CompactReader savedReader; // The saved recordings' own.
         [SerializeField, HideInInspector] private TV_CompactReader urlReader; // Another reader: the URL loader's.
+        [SerializeField, HideInInspector] private TV_UrlLoader urlLoader;
         [SerializeField, HideInInspector] private TV_SharedRecording share;
         [SerializeField, HideInInspector] private TV_Recorder recorder;
         [SerializeField, HideInInspector] private TV_Keybinds keybinds;
@@ -42,6 +43,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const string _PREFERENCES_KEY = "JetSimTacview-Preferences";
         private const string _SORT_KEY = "JetSimTacview-Sort";
         private const int _SENTINEL = -123456;
+        private const string _BUSY_SAVING = "Wait until the table's recording is saved, then load it again.";
+        private const string _TEST_RECORDING = "Udon test";
 
         #endregion // PRIVATE FIELDS
 
@@ -117,6 +120,93 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         #endregion // PREPARING A LOAD
+
+        #region LOADERS
+
+        // Through the loaders, to show each asks _PrepareLoad first. The recording is junk: it only has to reach the reader,
+        // which says it isn't one.
+
+        public void _TestSavedLoadRefusesWhileEncoding()
+        {
+            Begin("Loading a saved recording waits while the table is encoding");
+            int index = SavedTestRecording();
+            if (index < 0) return;
+            PreviewFrom(savedReader);
+            controls.SetProgramVariable("_tableEncoding", true);
+            Check("refuses", !saved.Load(Networking.LocalPlayer, index));
+            Check("says why", (string)saved.GetProgramVariable("_status") == _BUSY_SAVING, (string)saved.GetProgramVariable("_status"));
+            Check("doesn't decode", !savedReader.IsDecoding);
+            Check("keeps the preview", GetBool(controls, "_previewing"));
+            ClearPreview();
+        }
+
+        public void _TestSavedLoadClosesSameReader()
+        {
+            Begin("Loading a saved recording closes the preview from its reader");
+            int index = SavedTestRecording();
+            if (index < 0) return;
+            PreviewFrom(savedReader);
+            Check("loads", saved.Load(Networking.LocalPlayer, index));
+            Check("closes the preview", !GetBool(controls, "_previewing"));
+            string status = (string)saved.GetProgramVariable("_status");
+            // The junk fails the reader's header check at once, so it says it couldn't read it, not that it's busy.
+            Check("goes on to load", status != _BUSY_SAVING, status);
+            ClearPreview();
+        }
+
+        /// <summary>Where the test recording is in the local player's list, saving it first if it isn't there.</summary>
+        private int SavedTestRecording()
+        {
+            int index = TestRecordingIndex();
+            if (index < 0) saved.SaveRecording(_TEST_RECORDING, new byte[] { 1, 2, 3, 4 });
+            index = TestRecordingIndex();
+            Check("has a saved recording to load", index >= 0, (string)saved.GetProgramVariable("_status"));
+            return index;
+        }
+
+        private int TestRecordingIndex()
+        {
+            string[] names = (string[])saved.GetProgramVariable("_entryNames");
+            int count = (int)saved.GetProgramVariable("_entryCount");
+            for (int i = 0; i < count; i++)
+                if (names[i] == _TEST_RECORDING) return i;
+            return -1;
+        }
+
+        // TV_UdonTests delivers a download to the URL loader between each pair.
+
+        public void _TestUrlLoadRefusesWhileEncoding()
+        {
+            Begin("Loading from a URL waits while the table is encoding");
+            urlLoader.SetProgramVariable("_status", "");
+            PreviewFrom(urlReader);
+            controls.SetProgramVariable("_tableEncoding", true);
+        }
+
+        public void _CheckUrlLoadRefusesWhileEncoding()
+        {
+            Check("says why", (string)urlLoader.GetProgramVariable("_status") == _BUSY_SAVING, (string)urlLoader.GetProgramVariable("_status"));
+            Check("doesn't decode", !urlReader.IsDecoding);
+            Check("keeps the preview", GetBool(controls, "_previewing"));
+            ClearPreview();
+        }
+
+        public void _TestUrlLoadClosesSameReader()
+        {
+            Begin("Loading from a URL closes the preview from its reader");
+            PreviewFrom(urlReader);
+        }
+
+        public void _CheckUrlLoadClosesSameReader()
+        {
+            Check("closes the preview", !GetBool(controls, "_previewing"));
+            string status = (string)urlLoader.GetProgramVariable("_status");
+            // The junk fails the reader's header check at once, so it says it couldn't read it, not that it's busy.
+            Check("goes on to load", status != _BUSY_SAVING, status);
+            ClearPreview();
+        }
+
+        #endregion // LOADERS
 
         #region SHARING
 
