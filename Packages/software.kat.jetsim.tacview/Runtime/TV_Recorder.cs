@@ -462,10 +462,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
         }
 
-        private void AddChange(int vehicle, int index, float value)
+        private void AddChange(int vehicle, int index, float value) => AddChangeAt(_frameCount, vehicle, index, value);
+
+        private void AddChangeAt(int frame, int vehicle, int index, float value)
         {
             if (_changeCount == _changeFrames.Length) GrowChanges();
-            _changeFrames[_changeCount] = _frameCount;
+            _changeFrames[_changeCount] = frame;
             _changeVehicles[_changeCount] = vehicle;
             _changeIndices[_changeCount] = index;
             _changeValues[_changeCount] = value;

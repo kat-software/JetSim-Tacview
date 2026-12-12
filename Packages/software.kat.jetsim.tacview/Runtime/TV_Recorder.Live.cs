@@ -124,22 +124,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             System.Array.Copy((float[])recording[14], _lastTelemetry, _lastTelemetry.Length);
             System.Array.Copy((bool[])recording[30], _vehicleActive, n);
 
-            int changes = (int)recording[9];
-            int[] changeFrames = (int[])recording[10];
-            int[] changeVehicles = (int[])recording[11];
-            int[] changeIndices = (int[])recording[12];
-            float[] changeValues = (float[])recording[13];
-            _changeCount = 0;
-            for (int i = 0; i < changes; i++)
-            {
-                if (changeFrames[i] < cut) continue;
-                if (_changeCount == _changeFrames.Length) GrowChanges();
-                _changeFrames[_changeCount] = changeFrames[i] - cut;
-                _changeVehicles[_changeCount] = changeVehicles[i];
-                _changeIndices[_changeCount] = changeIndices[i];
-                _changeValues[_changeCount] = changeValues[i];
-                _changeCount++;
-            }
+            KeepChanges((int)recording[9], (int[])recording[10], (int[])recording[11], (int[])recording[12], (float[])recording[13], cut);
 
             // All of them, then the old ones go.
             int events = (int)recording[33];
@@ -215,23 +200,48 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             System.Array.Copy(_fuels, from, _fuels, 0, slots);
             _frameCount = keep;
 
-            int kept = 0;
-            for (int i = 0; i < _changeCount; i++)
-            {
-                int frame = _changeFrames[i];
-                if (frame < cut) continue;
-                _changeFrames[kept] = frame - cut;
-                _changeVehicles[kept] = _changeVehicles[i];
-                _changeIndices[kept] = _changeIndices[i];
-                _changeValues[kept] = _changeValues[i];
-                kept++;
-            }
-            _changeCount = kept;
+            KeepChanges(_changeCount, _changeFrames, _changeVehicles, _changeIndices, _changeValues, cut);
 
             DropOldEvents(cutTime);
             DropOldWeapons(cutTime);
             foreach (TV_BulletSource source in bulletSources) source._DropBefore(cutTime - _BULLET_LIFE);
             _capture++;
+        }
+
+        /// <summary>
+        /// The telemetry changes from a cut frame on, into the change arrays, moved to start at frame 0. Each value a vehicle
+        /// had at the cut goes first, at frame 0: it's only known from its change before the cut, and the next change only
+        /// comes when it changes again, which may be never.
+        /// </summary>
+        private void KeepChanges(int changes, int[] frames, int[] vehicles, int[] indices, float[] values, int cut)
+        {
+            int per = TV_VehicleRecorder._TELEMETRY_COUNT;
+            int slots = _vehicleCount * per;
+            var lastBefore = new int[slots];
+            for (int s = 0; s < slots; s++) lastBefore[s] = -1;
+            int first = 0;
+            while (first < changes && frames[first] < cut)
+            {
+                int slot = vehicles[first] * per + indices[first];
+                if (slot >= 0 && slot < slots) lastBefore[slot] = first;
+                first++;
+            }
+            if (frames == _changeFrames)
+            {
+                // Written over as it's read, from the start.
+                frames = (int[])frames.Clone();
+                vehicles = (int[])vehicles.Clone();
+                indices = (int[])indices.Clone();
+                values = (float[])values.Clone();
+            }
+
+            _changeCount = 0;
+            for (int s = 0; s < slots; s++)
+            {
+                int i = lastBefore[s];
+                if (i >= 0) AddChangeAt(0, vehicles[i], indices[i], values[i]);
+            }
+            for (int i = first; i < changes; i++) AddChangeAt(frames[i] - cut, vehicles[i], indices[i], values[i]);
         }
 
         private void DropOldEvents(float cutTime)
