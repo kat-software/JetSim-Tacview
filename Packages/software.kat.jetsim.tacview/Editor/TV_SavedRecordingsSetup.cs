@@ -69,13 +69,14 @@ namespace KatSoftware.JetSim.Tacview.Editor
             }
         }
 
-        /// <summary>Recording panels save to the scene's TV_SavedRecordings. Without one, they have no Save button.</summary>
+        /// <summary>Recording panels save to their table's TV_SavedRecordings. Without one, they have no Save button.</summary>
         [RunOnBuild(1005)]
         public static void SetUpRecordingPanels()
         {
-            TV_SavedRecordings saver = Object.FindObjectsOfType<TV_SavedRecordings>(true).FirstOrDefault();
+            TV_SavedRecordings[] savers = Object.FindObjectsOfType<TV_SavedRecordings>(true);
             foreach (TV_RecordingPanel panel in Object.FindObjectsOfType<TV_RecordingPanel>(true))
             {
+                TV_SavedRecordings saver = Closest(panel, savers);
                 var serialized = new SerializedObject(panel);
                 SerializedProperty saved = serialized.FindProperty("savedRecordings");
                 if (saved.objectReferenceValue == saver) continue;
@@ -89,23 +90,42 @@ namespace KatSoftware.JetSim.Tacview.Editor
         [RunOnBuild(1006)]
         public static void SetUpInterfaceDefaults()
         {
-            TV_Preferences preferences = Object.FindObjectsOfType<TV_Preferences>(true).FirstOrDefault();
-            if (!preferences) return;
-            var from = new SerializedObject(preferences);
-            float Strength(string name) => Mathf.Clamp(Mathf.Round(from.FindProperty(name).floatValue / 25f) * 0.25f, 0f, 2f);
+            TV_Preferences[] all = Object.FindObjectsOfType<TV_Preferences>(true);
+            if (all.Length == 0) return;
+            float Strength(SerializedObject from, string name) => Mathf.Clamp(Mathf.Round(from.FindProperty(name).floatValue / 25f) * 0.25f, 0f, 2f);
             foreach (TV_UIFeedback feedback in Object.FindObjectsOfType<TV_UIFeedback>(true))
             {
+                var from = new SerializedObject(Closest(feedback, all));
                 var serialized = new SerializedObject(feedback);
-                serialized.FindProperty("defaultSounds").floatValue = Strength("defaultSounds");
-                serialized.FindProperty("defaultHaptics").floatValue = Strength("defaultHaptics");
+                serialized.FindProperty("defaultSounds").floatValue = Strength(from, "defaultSounds");
+                serialized.FindProperty("defaultHaptics").floatValue = Strength(from, "defaultHaptics");
                 if (serialized.ApplyModifiedProperties()) UdonSharpEditorUtility.CopyProxyToUdon(feedback);
             }
             foreach (TV_UIIcons icons in Object.FindObjectsOfType<TV_UIIcons>(true))
             {
+                var from = new SerializedObject(Closest(icons, all));
                 var serialized = new SerializedObject(icons);
                 serialized.FindProperty("defaultPack").intValue = from.FindProperty("defaultIcons").enumValueIndex;
                 if (serialized.ApplyModifiedProperties()) UdonSharpEditorUtility.CopyProxyToUdon(icons);
             }
+        }
+
+        /// <summary>
+        /// The one of these a UI goes with: the one in the same table, or else the nearest, as a runway panel goes with the
+        /// table beside it. Null if there are none.
+        /// </summary>
+        internal static T Closest<T>(Component ui, T[] all) where T : Component =>
+            all.OrderByDescending(one => SharedDepth(one.transform, ui.transform))
+                .ThenBy(one => (one.transform.position - ui.transform.position).sqrMagnitude).FirstOrDefault();
+
+        /// <summary>How deep in the hierarchy two objects' lowest shared parent is, from 1 at the top, or 0 if they share none.</summary>
+        private static int SharedDepth(Transform a, Transform b)
+        {
+            Transform shared = a;
+            while (shared && !b.IsChildOf(shared)) shared = shared.parent;
+            int depth = 0;
+            for (; shared; shared = shared.parent) depth++;
+            return depth;
         }
 
         /// <summary>A store persists only in a player object, with persistence turned on for its own object.</summary>
