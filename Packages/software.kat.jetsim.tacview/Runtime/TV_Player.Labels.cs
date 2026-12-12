@@ -133,12 +133,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <summary>Rebuilds the text of the next label that's out of date, if there is one.</summary>
         private void UpdateNextLabel()
         {
+            if (!ShowsLabels()) return; // None has one, and the cursor would come round to where it is.
             int n = _vehicleCount;
+            // ShowsOwnLabel and LabelStamp, with what's the same for every vehicle worked out once, as this runs every frame.
+            bool everything = _labelEverything;
+            int dataStamp = (_shown & _ANY_DATA) != 0 ? _pair : 0;
+            bool namesOnly = _namesOutsideFocus && HasSlots();
+            int slot0 = _slot0;
+            int slot1 = _slot1;
             for (int step = 0; step < n; step++)
             {
                 _labelCursor = _labelCursor + 1 < n ? _labelCursor + 1 : 0;
                 int i = _labelCursor;
-                if (!_visible[i] || !ShowsOwnLabel(i) || _labelPairs[i] == LabelStamp(i)) continue;
+                if (!_visible[i] || !(everything || _labelled[i])) continue;
+                int lead = _groupOf[i];
+                if (lead != _NO_GROUP && lead != i) continue;
+                if (_labelPairs[i] == (namesOnly && i != slot0 && i != slot1 ? 0 : dataStamp)) continue;
                 SetLabelText(i);
                 _labelWait = _LABEL_INTERVAL;
                 return;
