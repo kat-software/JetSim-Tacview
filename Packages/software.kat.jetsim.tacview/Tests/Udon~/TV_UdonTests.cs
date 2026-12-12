@@ -46,6 +46,7 @@ public static class TV_UdonTests
         "_TestSavedLoadRefusesWhileEncoding", "_TestSavedLoadClosesSameReader",
         "_TestUrlLoadRefusesWhileEncoding", _DELIVER, "_CheckUrlLoadRefusesWhileEncoding",
         "_TestUrlLoadClosesSameReader", _DELIVER, "_CheckUrlLoadClosesSameReader",
+        "_TestMapScaleIsTheTables", "_TestMapScaleArrives",
     };
     private const string _DELIVER = "deliver"; // A download to the URL loader, as VRCStringDownloader sends it.
 

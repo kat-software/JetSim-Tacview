@@ -390,6 +390,95 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #endregion // PERSISTENCE
 
+        #region MAP SCALE
+
+        public void _TestMapScaleIsTheTables()
+        {
+            Begin("Map Scale and Height Scale go to the table in the shared replay and live, and are the player's otherwise");
+            ClearPreview();
+            bool ownView = !preferences._WantsTableView();
+            if (ownView) preferences._ToggleTableView();
+            bool live = GetBool(controls, "_live");
+            int own = (int)preferences.GetProgramVariable("_map");
+            int table = (int)controls.GetProgramVariable("_syncedMap");
+            UdonSharpBehaviour player = (UdonSharpBehaviour)preferences.GetProgramVariable("player");
+
+            controls.SetProgramVariable("_live", false);
+            preferences._MapBigger();
+            int shared = (int)controls.GetProgramVariable("_syncedMap");
+            Check("the shared replay's goes to the table", shared != table, shared + " from " + table); // It may not have had one yet.
+            Check("and isn't the player's own", (int)preferences.GetProgramVariable("_map") == own);
+            Check("the player draws it", Mathf.Approximately((float)player.GetProgramVariable("_mapScale"), 1.5f), player.GetProgramVariable("_mapScale").ToString());
+
+            controls.SetProgramVariable("_live", true);
+            preferences._HeightHigher();
+            int lived = (int)controls.GetProgramVariable("_syncedMap");
+            Check("live's goes to the table too", (lived >> 4 & 15) == (shared >> 4 & 15) + 1, lived + " from " + shared);
+            Check("and isn't the player's own either", (int)preferences.GetProgramVariable("_map") == own);
+            Check("the player stretches heights", Mathf.Approximately((float)player.GetProgramVariable("_heightScale"), 1.5f), player.GetProgramVariable("_heightScale").ToString());
+
+            preferences._ToggleTableView(); // Their own view.
+            preferences._MapSmaller();
+            Check("their own view's is theirs", ((int)preferences.GetProgramVariable("_map") & 15) == (own & 15) - 1);
+            Check("and leaves the table's", (int)controls.GetProgramVariable("_syncedMap") == lived);
+            Check("the player draws theirs", Mathf.Approximately((float)player.GetProgramVariable("_mapScale"), 0.75f), player.GetProgramVariable("_mapScale").ToString());
+
+            // Back as it was.
+            preferences.SetProgramVariable("_map", own);
+            preferences._SaveNow();
+            controls.SetProgramVariable("_syncedMap", table);
+            controls.SetProgramVariable("_live", live);
+            if (!ownView) preferences._ToggleTableView();
+            preferences._OnTableView();
+        }
+
+        public void _TestMapScaleArrives()
+        {
+            Begin("A synced Map Scale and Height Scale show in the shared replay and live, and not in the player's own view");
+            ClearPreview();
+            bool ownView = !preferences._WantsTableView();
+            if (ownView) preferences._ToggleTableView();
+            bool live = GetBool(controls, "_live");
+            bool set = GetBool(controls, "_syncedViewSet");
+            int table = (int)controls.GetProgramVariable("_syncedMap");
+            UdonSharpBehaviour player = (UdonSharpBehaviour)preferences.GetProgramVariable("player");
+            float scale = (float)player.GetProgramVariable("_mapScale");
+            float inverse = (float)player.GetProgramVariable("_inverseScale");
+
+            // As another player's change arrives: 2x the map and 2x the heights.
+            controls.SetProgramVariable("_live", false);
+            controls.SetProgramVariable("_syncedViewSet", true);
+            controls.SetProgramVariable("_syncedMap", 6 | 3 << 4);
+            controls.OnDeserialization();
+            Check("the shared replay's map scale shows", Mathf.Approximately((float)player.GetProgramVariable("_mapScale"), 2f), player.GetProgramVariable("_mapScale").ToString());
+            Check("and its heights", Mathf.Approximately((float)player.GetProgramVariable("_heightScale"), 2f), player.GetProgramVariable("_heightScale").ToString());
+            float ratio = (float)player.GetProgramVariable("_inverseScale") / inverse;
+            Check("the map draws that much bigger", Mathf.Abs(ratio - 2f / scale) < 0.001f, ratio + " for " + scale + " to 2");
+
+            controls.SetProgramVariable("_live", true);
+            controls.SetProgramVariable("_syncedMap", 4 | 4 << 4); // 1x and 3x.
+            controls.OnDeserialization();
+            Check("live's shows too", Mathf.Approximately((float)player.GetProgramVariable("_mapScale"), 1f) && Mathf.Approximately((float)player.GetProgramVariable("_heightScale"), 3f),
+                player.GetProgramVariable("_mapScale") + ", " + player.GetProgramVariable("_heightScale"));
+
+            preferences._ToggleTableView(); // Their own view.
+            int own = (int)preferences.GetProgramVariable("_map");
+            float ownScale = (float)player.GetProgramVariable("_mapScale");
+            controls.SetProgramVariable("_syncedMap", 8 | 6 << 4);
+            controls.OnDeserialization();
+            Check("their own view keeps theirs", Mathf.Approximately((float)player.GetProgramVariable("_mapScale"), ownScale) && (int)preferences.GetProgramVariable("_map") == own,
+                player.GetProgramVariable("_mapScale").ToString());
+
+            // Back as it was.
+            controls.SetProgramVariable("_syncedMap", table);
+            controls.SetProgramVariable("_syncedViewSet", set);
+            controls.SetProgramVariable("_live", live);
+            if (!ownView) preferences._ToggleTableView();
+            controls.OnDeserialization();
+        }
+
+        #endregion // MAP SCALE
+
         #region INTERNAL
 
         private void Begin(string test)
