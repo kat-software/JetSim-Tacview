@@ -33,7 +33,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _mapHalfSize = table.MapHalfSize;
             _mapContent = table.MapContent;
             _viewMetres = table.ViewRadius;
-            if (_cutMaterials == null)
+            bool first = _cutMaterials == null;
+            if (first)
             {
                 _worldToTableId = VRCShader.PropertyToID("_WorldToTable");
                 _tableViewId = VRCShader.PropertyToID("_TableView");
@@ -41,6 +42,12 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 PrepareRibbonObjects();
             }
             ApplyZoom();
+            if (!first) return;
+            // Made now rather than by the first recording, which would wait on them. The IDs first, since waking shows the
+            // texture once there is one.
+            PreparePlacement();
+            MakeTexture();
+            PrepareDecoySystems();
         }
 
         private const int _FIT_FRAMES = 32; // Frames looked at.

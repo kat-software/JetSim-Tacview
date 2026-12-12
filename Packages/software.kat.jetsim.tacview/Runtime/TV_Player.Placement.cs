@@ -50,8 +50,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _viewId = VRCShader.PropertyToID("_Udon_TV_View");
         }
 
-        /// <summary>A texture with room for the recording's vehicles. Kept while it's big enough.</summary>
+        /// <summary>A texture with room for the recording's vehicles, which the shaders read once it's on view.</summary>
         private void PrepareTexture()
+        {
+            MakeTexture();
+            _turnsPair = -1;
+            if (_awake) ShowPlacement();
+        }
+
+        /// <summary>The texture, with room for the recording's vehicles. Kept while it's big enough.</summary>
+        private void MakeTexture()
         {
             int rows = Mathf.Max((_vehicleCount + _PLACED_ROW - 1) / _PLACED_ROW, 1);
             if (!_placements || _placements.height < rows)
@@ -63,8 +71,6 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _placements.wrapMode = TextureWrapMode.Clamp;
                 _placementTexels = new Color[_PLACED_ROW * _PLACED_TEXELS * rows];
             }
-            _turnsPair = -1;
-            if (_awake) ShowPlacement();
         }
 
         /// <summary>Makes this table's texture the one the shaders read. Called when it comes on view.</summary>
@@ -74,16 +80,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         }
 
         /// <summary>
-        /// Parks a vehicle's model and label where the shaders expect them: the model with its recorded point at the map root,
-        /// unturned, and the label at the map root. Their renderers' bounds cover the table, wherever it's drawn.
+        /// Parks a vehicle's model where the shaders expect it: with its recorded point at the map root, unturned. Its
+        /// renderers' bounds cover the table, wherever it's drawn. ParkLabel does the same for a label, at the map root.
         /// </summary>
-        private void Park(int vehicle)
+        private void ParkModel(int vehicle)
         {
             _models[vehicle].SetLocalPositionAndRotation(-_centreOffsets[vehicle], Quaternion.identity);
             Bounds parked = new Bounds(Vector3.zero, Vector3.one * _PARKED_BOUNDS);
             foreach (Renderer modelRenderer in _models[vehicle].GetComponentsInChildren<Renderer>(true))
                 modelRenderer.localBounds = parked;
-            if (_labels[vehicle]) ParkLabel(_labels[vehicle]);
         }
 
         private void ParkLabel(Transform label)

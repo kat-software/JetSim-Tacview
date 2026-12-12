@@ -553,7 +553,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 PrepareLines(i);
                 SetModelAlpha(i, 1f);
                 SetLinesBlock(i);
-                Park(i);
+                ParkModel(i);
 
                 if (!labelPrefab) continue;
                 if (!_labels[i])
@@ -575,7 +575,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 _labelBars[i] = _NO_BARS;
                 _labelAdvantageBars[i] = _NO_ADVANTAGE_BAR;
                 PlaceLabel(i);
-                Park(i);
+                ParkLabel(_labels[i]);
             }
             ScaleLines();
         }
@@ -650,7 +650,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (_models.Length <= i || !_models[i]) continue;
                 _models[i].localScale = _modelSources[i].transform.localScale * scale;
                 _centreOffsets[i] = _centres[i] * scale;
-                Park(i);
+                // Its renderers are parked already; only where the recorded point is moves.
+                _models[i].localPosition = -_centreOffsets[i];
                 if (_labels[i]) PlaceLabel(i);
             }
             for (int i = 0; i < _weaponPoolCount; i++) _weaponPool[i].localScale = WeaponPrefab(_weaponPoolModels[i]).transform.localScale * scale;

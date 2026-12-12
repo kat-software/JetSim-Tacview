@@ -53,18 +53,26 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 int vehicle = _eventVehicles[e];
                 if (vehicle < 0 || vehicle >= _vehicleCount) continue;
                 _decoyEvents[_decoyCount++] = e;
-                if (kind == _EVENT_FLARES && flarePrefab && !_flareSystem)
-                {
-                    _flareColor = StartColor(flarePrefab);
-                    _flareSystem = DecoySystem(flarePrefab, "Replay Flares");
-                }
-                if (kind == _EVENT_CHAFF && chaffPrefab && !_chaffSystem)
-                {
-                    _chaffColor = StartColor(chaffPrefab);
-                    _chaffSystem = DecoySystem(chaffPrefab, "Replay Chaff");
-                }
             }
             SetDecoyGravity();
+        }
+
+        /// <summary>
+        /// The particle systems, made when the table starts rather than by the first recording with flares or chaff, as
+        /// making them the first time takes a while.
+        /// </summary>
+        private void PrepareDecoySystems()
+        {
+            if (flarePrefab && !_flareSystem)
+            {
+                _flareColor = StartColor(flarePrefab);
+                _flareSystem = DecoySystem(flarePrefab, "Replay Flares");
+            }
+            if (chaffPrefab && !_chaffSystem)
+            {
+                _chaffColor = StartColor(chaffPrefab);
+                _chaffSystem = DecoySystem(chaffPrefab, "Replay Chaff");
+            }
         }
 
         private static Color StartColor(ParticleSystem prefab)
