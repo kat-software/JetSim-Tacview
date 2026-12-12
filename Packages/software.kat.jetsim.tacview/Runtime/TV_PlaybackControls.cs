@@ -244,6 +244,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [UdonSynced] private int _syncedDisplay;
         /// <remarks>UdonSynced. TV_Preferences' looks bits, likewise.</remarks>
         [UdonSynced] private int _syncedLooks;
+        /// <remarks>UdonSynced. TV_Preferences' map scale and height, which live shares too, as they decide where things are.</remarks>
+        [UdonSynced] private int _syncedMap;
         /// <remarks>UdonSynced</remarks>
         [UdonSynced] private float _syncedZoom = 1f; // Relative to the fit, which each client works out.
         /// <remarks>UdonSynced</remarks>
@@ -1311,6 +1313,19 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by TV_Preferences.</remarks>
         internal int _GetTableLooks() => _syncedLooks;
 
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal int _GetTableMap() => _syncedMap;
+
+        /// <summary>Changes the table's map scale and height for everyone, in the shared replay and live, for someone who can use the controls.</summary>
+        /// <remarks>Called by TV_Preferences.</remarks>
+        internal void _SetTableMap(int map)
+        {
+            if (!CanControl()) return;
+            StartView();
+            _syncedMap = map;
+            CommitView();
+        }
+
         /// <summary>Changes the table's labels and looks for everyone, for someone who can use the controls.</summary>
         /// <remarks>Called by TV_Preferences.</remarks>
         internal void _SetTableView(int labels, int display, int looks, bool reset)
@@ -1322,6 +1337,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _syncedLooks = looks;
             if (reset)
             {
+                if (preferences) _syncedMap = preferences._DefaultMap();
                 _syncedZoom = 1f;
                 _syncedFollow = _defaultFollow;
                 _syncedSlot0 = TV_Player._NO_TARGET;
@@ -1350,6 +1366,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _syncedLabels = preferences._DefaultLabels();
             _syncedDisplay = preferences._DefaultDisplay();
             _syncedLooks = preferences._DefaultLooks();
+            _syncedMap = preferences._DefaultMap();
         }
 
         private void CommitView()

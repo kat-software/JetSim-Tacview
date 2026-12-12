@@ -113,6 +113,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private readonly float[] _sizes = { 1f, 0.5f, 0.6f, 0.8f, 1f, 1.25f, 1.5f, 1.75f, 2f }; // The first is what's saved from before there was one.
         private readonly float[] _speedSteps = { 0.25f, 0.05f, 0.1f, 0.2f, 0.25f, 0.5f, 1f }; // Likewise.
 
+        // Where things are on the table, in a number of their own: 4 bits for each step. All of it is the table's view, in live too.
+        private const int _MAP_SCALE_SHIFT = 0;
+        private const int _HEIGHT_SHIFT = 4;
+        private const int _USUAL_MAP_SCALE = 4;
+        private const int _USUAL_HEIGHT = 1;
+        private const int _MAP_VIEW = _STEP_MASK << _MAP_SCALE_SHIFT | _STEP_MASK << _HEIGHT_SHIFT;
+        private readonly float[] _mapScales = { 1f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f }; // The first is what's saved from before there was one.
+        private readonly float[] _heightScales = { 1f, 1f, 1.5f, 2f, 3f, 4f, 5f }; // Likewise.
+
         private readonly float[] _textSizes = { 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4f };
         private readonly float[] _scales = { 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f, 5f, 7.5f, 10f };
         private readonly float[] _thicknesses = { 0.5f, 1f, 1.5f, 2f, 2.5f, 3f, 4f, 5f, 6f, 8f };
@@ -163,6 +172,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private float defaultLineThickness = 100f;
         [Tooltip("In percent: 50, 60, 80, 100, 125, 150, 175 or 200.")]
         [SerializeField] private float defaultTabletSize = 100f;
+        [Tooltip("How big the map is drawn, times the table's own scale: 0.25, 0.5, 0.75, 1, 1.5, 2, 3 or 4. The view radius stays the table's, so a smaller map shows more of it.")]
+        [SerializeField] private float defaultMapScale = 1f;
+        [Tooltip("Height exaggeration: how much heights are stretched, so terrain and altitude differences stand out: 1, 1.5, 2, 3, 4 or 5 times. Models keep their shapes.")]
+        [SerializeField] private float defaultHeightScale = 1f;
         [Tooltip("How much the speed buttons change the playback speed, in percent: 5, 10, 20, 25, 50 or 100.")]
         [SerializeField] private float defaultSpeedStep = 25f;
         [SerializeField] private TV_IconPack defaultIcons;
@@ -204,6 +217,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         [SerializeField] private TextMeshProUGUI lineText;
         [SerializeField] private TextMeshProUGUI sizeText;
         [SerializeField] private TextMeshProUGUI speedStepText;
+        [SerializeField] private TextMeshProUGUI mapScaleText;
+        [SerializeField] private TextMeshProUGUI heightScaleText;
         [SerializeField] private GameObject textMatchesCheck;
         [SerializeField] private GameObject fitSlotsCheck;
         [SerializeField] private GameObject labelsRightCheck;
@@ -240,6 +255,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private const string _LOOKS_KEY = "JetSimTacview-Looks";
         private const string _KEY = "JetSimTacview-Preferences";
         public const string _DISPLAY_KEY = "JetSimTacview-Display";
+        private const string _MAP_KEY = "JetSimTacview-Map";
         private const int _VERSION_SHIFT = 28;
         private const int _VERSION = 1;
         private const int _LEVEL_SHIFT = 24;
@@ -254,15 +270,18 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _display;
         private int _looks;
         private int _icons;
+        private int _map;
         private int _defaultSettings; // The world's, which the table's view is until someone changes it.
         private int _defaultLevel;
         private int _defaultDisplay;
         private int _defaultLooks;
+        private int _defaultMap;
         // What the player was last given, so the table's view being synced again changes nothing that's the same.
         private int _appliedSettings = -1;
         private int _appliedLevel = -1;
         private int _appliedDisplay = -1;
         private int _appliedLooks = -1;
+        private int _appliedMap = -1;
         private bool _unsaved;
         private VRCTweenHandle _save;
         private bool _resetting; // Asking.
@@ -311,6 +330,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             LoadLevel(from);
             LoadIcons(from);
             LoadLooks(from);
+            LoadMap(from);
             if (!PlayerData.TryGetInt(from, _DISPLAY_KEY, out int display)) return;
             if (display >> _VERSION_SHIFT != _VERSION) return;
             display = DisplayOf(display);
@@ -330,6 +350,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _looks = looks;
             ApplyLooks();
             if (_WantsTableView() != wanted && controls) controls._OnViewModeChanged();
+        }
+
+        private void LoadMap(VRCPlayerApi from)
+        {
+            if (!PlayerData.TryGetInt(from, _MAP_KEY, out int map)) return;
+            if (map >> _VERSION_SHIFT != _VERSION) return;
+            map = MapOf(map);
+            if (map == _map) return;
+            _map = map;
+            ApplyMap();
         }
 
         private void LoadIcons(VRCPlayerApi from)
@@ -374,6 +404,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return looks;
         }
 
+        /// <summary>Saved map bits as they are now, likewise.</summary>
+        private int MapOf(int map)
+        {
+            map &= _MAP_VIEW;
+            if (((map >> _MAP_SCALE_SHIFT) & _STEP_MASK) == 0) map |= _USUAL_MAP_SCALE << _MAP_SCALE_SHIFT;
+            if (((map >> _HEIGHT_SHIFT) & _STEP_MASK) == 0) map |= _USUAL_HEIGHT << _HEIGHT_SHIFT;
+            return map;
+        }
+
         private void SaveSoon()
         {
             _unsaved = true;
@@ -391,6 +430,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             PlayerData.SetInt(_DISPLAY_KEY, _VERSION << _VERSION_SHIFT | _display);
             PlayerData.SetInt(_LOOKS_KEY, _VERSION << _VERSION_SHIFT | _looks);
             PlayerData.SetInt(_ICONS_KEY, _icons);
+            PlayerData.SetInt(_MAP_KEY, _VERSION << _VERSION_SHIFT | _map);
         }
 
         #endregion // SAVING
@@ -417,6 +457,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             data["display"] = _display;
             data["looks"] = _looks & ~_OWN_VIEW; // Whether they see the table's view is theirs to choose.
             data["icons"] = _icons;
+            data["map"] = _map;
             if (keybinds) data["keys"] = keybinds._ExportKeys();
             if (!VRCJson.TrySerializeToJson(data, JsonExportType.Minify, out DataToken json))
             {
@@ -451,11 +492,13 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _looks = (LooksOf(ReadShared(data, "looks", _looks)) & ~_OWN_VIEW) | (_looks & _OWN_VIEW);
             int icons = ReadShared(data, "icons", _icons);
             if (icons >= 0 && icons < iconNames.Length) _icons = icons;
+            _map = MapOf(ReadShared(data, "map", _map));
             if (keybinds && data.TryGetValue("keys", TokenType.DataDictionary, out DataToken keys)) keybinds._ImportKeys(keys.DataDictionary);
             Apply();
             ApplyDisplay();
             ApplyLooks();
             ApplyIcons();
+            ApplyMap();
             SaveSoon();
             ShowShare("Imported, and saved as yours.");
         }
@@ -498,11 +541,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _level = _defaultLevel;
             _settings = _defaultSettings;
             _display = _defaultDisplay;
+            _defaultMap = Nearest(_mapScales, 1, defaultMapScale) << _MAP_SCALE_SHIFT | Nearest(_heightScales, 1, defaultHeightScale) << _HEIGHT_SHIFT;
             _looks = _defaultLooks;
+            _map = _defaultMap;
             _icons = (int)defaultIcons;
             Apply();
             ApplyDisplay();
             ApplyLooks();
+            ApplyMap();
             ApplyIcons();
             ShowTableView();
         }
@@ -522,6 +568,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int TableLabels() => controls._HasTableView() ? controls._GetTableLabels() : _defaultLevel << _LEVEL_SHIFT | _defaultSettings;
         private int TableDisplay() => controls._HasTableView() ? controls._GetTableDisplay() : _defaultDisplay & _DISPLAY_VIEW;
         private int TableLooks() => controls._HasTableView() ? controls._GetTableLooks() : _defaultLooks & _LOOKS_VIEW;
+        private int TableMap() => controls._HasTableView() ? MapOf(controls._GetTableMap()) : _defaultMap;
+
+        /// <summary>Whether the map scale and height are the table's now: in the shared replay, and in live, as they decide where things are.</summary>
+        private bool MapView() => controls && (controls._IsTableView() || controls._IsLiveTableView());
 
         // What shows: the table's view, with the player's own for what's theirs.
         private int Settings() => TableView() ? TableLabels() & _ALL : _settings;
@@ -531,6 +581,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int view = DisplayView();
             return view != 0 ? (_display & ~view) | (TableDisplay() & view) : _display;
         }
+
+        private int Map() => MapView() ? TableMap() : _map;
 
         private int Looks()
         {
@@ -550,6 +602,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         /// <remarks>Called by TV_PlaybackControls.</remarks>
         internal int _DefaultLooks() => _defaultLooks & _LOOKS_VIEW;
 
+        /// <remarks>Called by TV_PlaybackControls.</remarks>
+        internal int _DefaultMap() => _defaultMap;
+
         /// <summary>The table's view, or the player's own, changed: shows what's different.</summary>
         /// <remarks>Called by TV_PlaybackControls.</remarks>
         internal void _OnTableView()
@@ -557,6 +612,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (Settings() != _appliedSettings || Level() != _appliedLevel) Apply();
             if (Display() != _appliedDisplay) ApplyDisplay();
             if (Looks() != _appliedLooks) ApplyLooks();
+            if (Map() != _appliedMap) ApplyMap();
             ShowTableView();
         }
 
@@ -566,7 +622,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (tableViewCheck) tableViewCheck.SetActive(wants);
             if (!tableViewText) return;
             if (!wants) tableViewText.text = "These are only yours, and so are the zoom and Follow Height.";
-            else if (controls && controls._IsLocalView()) tableViewText.text = "In the preview and live these are yours, but for fitting the slots in live, which is the table's.";
+            else if (controls && controls._IsLocalView()) tableViewText.text = "In the preview and live these are yours, but for fitting the slots, the map scale and the height in live, which are the table's.";
             else if (!controls || controls._MayChangeView()) tableViewText.text = "Everyone at the table sees what these show, with the same zoom. Changing them changes them for everyone.";
             else tableViewText.text = "Everyone at the table sees what these show. It's locked, so you can't change them. Turn this off to use your own.";
         }
@@ -626,6 +682,20 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 SaveSoon();
             }
             ApplyLooks();
+        }
+
+        /// <summary>All of it is the table's while it's shared, so it goes to the table then, and to the player otherwise.</summary>
+        private void WriteMap(int map)
+        {
+            if (MapView())
+            {
+                if (controls._MayChangeView()) controls._SetTableMap(map);
+                else _OnTableView();
+                return;
+            }
+            _map = map;
+            SaveSoon();
+            ApplyMap();
         }
 
         #endregion // TABLE VIEW
@@ -837,6 +907,28 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 
         #endregion // CHANGING
 
+        private void StepMap(int shift, float[] values, int by)
+        {
+            int highest = values.Length - 1;
+            int now = Mathf.Min((Map() >> shift) & _STEP_MASK, highest);
+            int step = Mathf.Clamp(now + by, 1, highest);
+            if (feedback) feedback._Stepped(by > 0, (step - 1f) / (highest - 1));
+            if (step == now) return;
+            WriteMap(Map() & ~(_STEP_MASK << shift) | step << shift);
+        }
+
+        private float MapValue(int shift, float[] values) => values[Mathf.Min((Map() >> shift) & _STEP_MASK, values.Length - 1)];
+
+        private void ApplyMap()
+        {
+            _appliedMap = Map();
+            float mapScale = MapValue(_MAP_SCALE_SHIFT, _mapScales);
+            float heightScale = MapValue(_HEIGHT_SHIFT, _heightScales);
+            player._SetMapScales(mapScale, heightScale);
+            if (mapScaleText) mapScaleText.text = mapScale.ToString("0.##") + "x";
+            if (heightScaleText) heightScaleText.text = heightScale.ToString("0.#") + "x";
+        }
+
         #region UI EVENTS
 
         // All public for UI buttons. Don't call them.
@@ -873,6 +965,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             SaveSoon();
             // The table's view too, for someone who can change it.
             if (TableView() && controls._MayChangeView()) controls._SetTableView(_DefaultLabels(), _DefaultDisplay(), _DefaultLooks(), true);
+            else if (MapView() && controls._MayChangeView()) controls._SetTableMap(_defaultMap); // Live only shares the map's part.
             if (controls) controls._OnViewModeChanged();
         }
 
@@ -958,6 +1051,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         public void _ToggleTextMatches() => ToggleLook(_TEXT_MATCHES);
 
         public void _ToggleFitSlots() => ToggleDisplay(_FIT_SLOTS);
+        public void _MapSmaller() => StepMap(_MAP_SCALE_SHIFT, _mapScales, -1);
+        public void _MapBigger() => StepMap(_MAP_SCALE_SHIFT, _mapScales, 1);
+        public void _HeightLower() => StepMap(_HEIGHT_SHIFT, _heightScales, -1);
+        public void _HeightHigher() => StepMap(_HEIGHT_SHIFT, _heightScales, 1);
         public void _ToggleLabelsRight() => ToggleDisplay(_LABELS_RIGHT);
         public void _ToggleTextLeft() => ToggleLook(_TEXT_LEFT);
         public void _ToggleLabelEverything() => ToggleLook(_LABEL_EVERYTHING);
