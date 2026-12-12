@@ -758,6 +758,15 @@ namespace KatSoftware.JetSim.Tacview.Editor
             BuildTabletSize(list, preferences);
             BuildSpeedStep(list, preferences);
             BuildFitSlots(list, preferences);
+            BuildMapScales(list, preferences);
+        }
+
+        /// <summary>The map's size on the table and how much heights are stretched, which are the table's view in live too.</summary>
+        public static void BuildMapScales(RectTransform list, TV_Preferences preferences)
+        {
+            UdonBehaviour udon = Udon(preferences);
+            Set(preferences, ("mapScaleText", StepRow(list, "Map Scale", udon, "_MapSmaller", "_MapBigger")),
+                ("heightScaleText", StepRow(list, "Height Exaggeration", udon, "_HeightLower", "_HeightHigher")));
         }
 
         public static void BuildFitSlots(RectTransform list, TV_Preferences preferences)

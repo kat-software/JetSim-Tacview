@@ -132,7 +132,7 @@ The rest has nothing to do with the declutter level:
 
 * **Text Size:** the labels', 50% to 400% of the prefab's, 200% at first. Labels also grow with **Scale**, below, as the aircraft do.
 * **Trail Opacity:** next to the aircraft, from where trails fade with age. Off, or 10% to 100%, 20% at first. Missiles and bombs have a thin line behind them, as in Tacview, which is always as strong. Off turns it off too.
-* **Scale:** how much bigger than real the aircraft and weapons are, 50% to 1,000%, 200% at first, with their explosions, trails, lines, labels, tracers, flares and chaff. It's on top of the player's **Model Scale**.
+* **Scale:** how much bigger than real the aircraft and weapons are, 50% to 1,000%, 100% at first, with their explosions, trails, lines, labels, tracers, flares and chaff. It's on top of the player's **Model Scale**.
 * Zoomed out, aircraft and weapons stay at least 1:600 times the **Scale**, so a 15 m jet is at least 25 mm on the table. Zoomed in past that, they grow with the map.
 * **White Outline:** around each aircraft, as Tacview's selected objects, and around missiles and bombs, where it's always as thick, so they show however small they are.
 * **Label Opacity** and **Label Text Opacity:** how see-through labels' backgrounds and outlines are, from off to 100%, and their text, from 1 to 100%. The background is 10% at first. **Text in the Outline's Color** gives the text its side's color, and is on at first.
@@ -144,7 +144,9 @@ The rest has nothing to do with the declutter level:
 * **Altitude (ALT):** above sea level, in feet. Off at first.
 * **Line Thickness:** the lift vector's, 3-9 line's and waterline's, from 25 to 800%.
 * **Playback Speed Step:** how much the speed buttons change the playback speed, 5, 10, 20, 25, 50 or 100%. 25% at first. The speed goes from -800%, backwards, through 0% to 800%. At 0% the replay stands still, and Play sets it to 100%.
-* **Outline Thickness:** in pixels of a picture 1,440 pixels high, 0.5 to 8, 2 at first. A thicker one shows on smaller aircraft too.
+* **Outline Thickness:** in pixels of a picture 1,440 pixels high, 0.5 to 8, 1 at first. A thicker one shows on smaller aircraft too.
+* **Map Scale:** how big the map is drawn on the table, 0.25 to 4 times the size the world gives it, 1x at first. The view radius stays the world's, so a smaller map shows more of it around the middle. It's the table's in the shared replay and in live, as it changes where things are, and yours in your own view and the preview.
+* **Height Exaggeration:** stretches heights 1 to 5 times, so terrain and altitude differences stand out, 1x at first. Only where things are stretches: aircraft, weapons and labels keep their shapes. It's shared like **Map Scale**.
 * **Icons:** which pack the buttons' icons are from: Lucide, Tabler, Phosphor, Material or Font Awesome.
 * **UI Sounds:** how loud the buttons' sounds are, from off to 200%.
 * **Haptics Strength:** how strong the pulse is when a VR hand points at a button, from off to 200%.

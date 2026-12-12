@@ -80,7 +80,7 @@ The headless tests run everything in ClientSim, which has one player and doesn't
 - In VR, in both eyes, from across the room: lines and trails stay whole and steady as you move your head, and get fainter with distance rather than broken. A trail seen edge on fades away.
 - In VR, in both eyes: the lift vector is solid red, the waterline dashed, and the lines stay on the aircraft while zooming and fade out at the edge of the view.
 - The white outline in VR, in both eyes, moving your head and zooming: it doesn't shimmer, and it's the same width on every side. Turn it off and on in the preferences. A plane that's destroyed fades without turning white. A near plane keeps its line in front of a far one, and labels behind a plane are hidden by it. Lines and trails show over planes behind them, and a plane, also a taxiing one, isn't covered by its own trail.
-- Judge the defaults: 200% text, 200% scale, a 2 px outline, 20% trails, callsign and type, fuel in percent, and the distance lines.
+- Judge the defaults: 200% text, 100% scale, a 1 px outline, 20% trails, callsign and type, fuel in percent, and the distance lines.
 - **Fuel** on the label matches the cockpit gauge, in percent, in pounds with **Full Fuel Kilograms** set, or both. In a shared and a saved recording it changes in steps of about 10 seconds.
 - **HP** on the label is 100%, drops as the plane is hit in the replay, and is the same in a shared and a saved recording.
 - Labels, lines and effects behind the menu don't show through it, and ones in front of it do show.
