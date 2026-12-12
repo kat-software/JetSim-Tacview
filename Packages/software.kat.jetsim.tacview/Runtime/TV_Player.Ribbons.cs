@@ -12,7 +12,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
     /// frames around it, which are rows of a texture: a ring of the frames the trails reach over, each copied in once as the
     /// trails reach it. So while playing, a new frame pair copies in one row and moves which gaps the trails reach over. After
     /// a seek, the rows are copied in about a millisecond a frame, the newest first, and the trails reach as far back as they
-    /// have.
+    /// have. Uploading the texture is what costs, so it's only as tall as the ring, and while playing, the next frame's row
+    /// goes in on a frame of its own, ahead of the pair that needs it.
     /// </remarks>
     public partial class TV_Player
     {
@@ -23,9 +24,10 @@ namespace KatSoftware.JetSim.Tacview.Runtime
 #else
         private const int _RIBBON_STEPS = 8; // Steps a frame gap, as the shader's _Steps, so one that rolls hard is smooth.
 #endif
-        private const int _RIBBON_RING = 128; // Rows the texture has at most, as TV_Ribbon.shader's _Times.
-        private const int _RIBBON_MOST_GAPS = _RIBBON_RING - 3; // Frame gaps a trail reaches over at most, with a frame before and two after.
+        private const int _RIBBON_RING = 129; // Rows the texture has at most, as TV_Ribbon.shader's _Times.
+        private const int _RIBBON_MOST_GAPS = _RIBBON_RING - 4; // Frame gaps a trail reaches over at most, with a frame before, two after and one ahead.
         private const float _RIBBON_MILLISECONDS = 1f; // Copying rows in, a frame.
+        private const float _RIBBON_PAIR_MILLISECONDS = 0.25f; // The same on the frame a pair is chosen, which costs enough already.
         private const int _INSTANCES = 1023; // A DrawMeshInstanced call's most.
 
         private Transform _ribbonRoot; // Null without trails.
@@ -52,7 +54,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _ribbonRing; // Rows the texture has: frame f is in row f % this.
         private int _ribbonVehicles = -1;
         private Texture2D _ribbonVehicleTexture; // Per vehicle: its half span and bottom colour, then its top colour.
-        private Texture2D _ribbonFrameTexture; // A row a frame: each vehicle's place, then its rotation.
+        private Texture2D _ribbonFrameTexture; // A row a frame: each vehicle's place, then its rotation. As tall as the ring.
         private Color[] _ribbonRow; // One row, as it's copied in.
         private float[] _ribbonTimeRows = new float[_RIBBON_RING];
 
@@ -62,6 +64,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
         private int _ribbonNeedFrom; // The frames the trails reach over now.
         private int _ribbonNeedTo;
         private bool _ribbonFilling; // Not all of them are in yet.
+        private int _ribbonAhead = -1; // A frame next to those, in its row already, that the trails don't reach yet, or -1.
 
         private void PrepareRibbonObjects()
         {
@@ -99,6 +102,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (!_ribbonRoot) return;
             HideRibbons();
             _ribbonTo = -1;
+            _ribbonAhead = -1;
             _ribbonFilling = false;
 
             int n = _vehicleCount;
@@ -109,19 +113,22 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (gapSeconds <= 0f) gapSeconds = 0.25f;
             _ribbonGapSlots = Mathf.Clamp(Mathf.CeilToInt(ribbonSeconds / gapSeconds) + 1, 2, _RIBBON_MOST_GAPS);
             if (_ribbonMeshGaps != _ribbonGapSlots) MakeRibbonMesh(_ribbonGapSlots);
-            _ribbonRing = _ribbonGapSlots + 3;
+            _ribbonRing = _ribbonGapSlots + 4;
             _ribbonMaterial.SetFloat("_Ring", _ribbonRing);
 
+            if (_ribbonVehicles != n || !_ribbonFrameTexture || _ribbonFrameTexture.height != _ribbonRing)
+            {
+                // Floats, linear, or the client would make them sRGB.
+                if (_ribbonFrameTexture) Destroy(_ribbonFrameTexture);
+                _ribbonFrameTexture = RibbonTexture(n * 2, _ribbonRing);
+                _ribbonMaterial.SetTexture("_Frames", _ribbonFrameTexture);
+            }
             if (_ribbonVehicles != n)
             {
                 _ribbonVehicles = n;
                 _ribbonRow = new Color[n * 2];
-                if (_ribbonFrameTexture) Destroy(_ribbonFrameTexture);
                 if (_ribbonVehicleTexture) Destroy(_ribbonVehicleTexture);
-                // Floats, linear, or the client would make them sRGB.
-                _ribbonFrameTexture = RibbonTexture(n * 2, _RIBBON_RING);
                 _ribbonVehicleTexture = RibbonTexture(n * 2, 1);
-                _ribbonMaterial.SetTexture("_Frames", _ribbonFrameTexture);
                 _ribbonMaterial.SetTexture("_Vehicles", _ribbonVehicleTexture);
                 int calls = (n + _INSTANCES - 1) / _INSTANCES;
                 _ribbonBlocks = new MaterialPropertyBlock[calls];
@@ -210,14 +217,14 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             }
             _ribbonFilling = true;
             _ribbonWatch.Restart();
-            FillRibbons();
+            FillRibbons(_RIBBON_PAIR_MILLISECONDS);
         }
 
         /// <summary>Copies in the missing frames, the newest first, until they're all in or the frame's time is up.</summary>
-        private void FillRibbons()
+        private void FillRibbons(float milliseconds)
         {
             bool copied = false;
-            while (_ribbonWatch.Elapsed.TotalMilliseconds < _RIBBON_MILLISECONDS || !copied)
+            while (_ribbonWatch.Elapsed.TotalMilliseconds < milliseconds || !copied)
             {
                 int frame;
                 if (_ribbonTo < _ribbonNeedTo) frame = ++_ribbonTo;
@@ -226,6 +233,11 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 {
                     _ribbonFilling = false;
                     break;
+                }
+                if (frame == _ribbonAhead && _ribbonTimeRows[frame % _ribbonRing] == _frameTimes[frame])
+                {
+                    _ribbonAhead = -1; // It's in already.
+                    continue;
                 }
                 CopyRibbonRow(frame);
                 copied = true;
@@ -254,6 +266,23 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             int ringRow = frame % _ribbonRing;
             _ribbonFrameTexture.SetPixels(0, ringRow, n * 2, 1, row);
             _ribbonTimeRows[ringRow] = _frameTimes[frame];
+            if (_ribbonAhead >= 0 && _ribbonAhead % _ribbonRing == ringRow && _ribbonAhead != frame) _ribbonAhead = -1;
+        }
+
+        /// <summary>
+        /// While a replay plays with every frame in, the row the next pair will need, in the ring's spare row, so the frame the pair
+        /// changes on doesn't upload the texture as well. Forwards it's the frame after the newest, backwards the one before the
+        /// oldest, which both go in the same row.
+        /// </summary>
+        private void CopyRibbonAhead()
+        {
+            if (_ribbonTo < _ribbonFrom || _ribbonTo != _ribbonNeedTo || _ribbonFrom != _ribbonNeedFrom) return;
+            int frame = _speed < 0f ? _ribbonFrom - 1 : _ribbonTo + 1;
+            if (frame < 0 || frame >= _frameCount || frame == _ribbonAhead) return;
+            CopyRibbonRow(frame);
+            _ribbonAhead = frame;
+            _ribbonFrameTexture.Apply(false);
+            _ribbonMaterial.SetFloatArray(_ribbonTimesId, _ribbonTimeRows);
         }
 
         /// <summary>The gaps whose frames are in, from as far back as the trails reach through the pair's.</summary>
@@ -287,8 +316,9 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             if (_ribbonFilling)
             {
                 _ribbonWatch.Restart();
-                FillRibbons();
+                FillRibbons(_RIBBON_MILLISECONDS);
             }
+            else if (_ribbonShown && _isPlaying && !_live) CopyRibbonAhead(); // Live's newest frames come in as it goes.
             if (!_ribbonShown) return;
             _ribbonMaterial.SetMatrix(_ribbonToWorldId, _ribbonRoot.localToWorldMatrix);
             int frame = Time.frameCount;
@@ -316,6 +346,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             HideRibbons();
             _ribbonFilling = false;
             _ribbonTo = -1; // Frames may come in live meanwhile.
+            _ribbonAhead = -1;
         }
 
         private void HideRibbons()

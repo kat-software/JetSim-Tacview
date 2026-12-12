@@ -46,7 +46,7 @@ Shader "KatSoftware/JetSim/Tacview/Ribbon"
         // A ring of frames, frame f in row f % _Ring, with their times: each vehicle's place, then its rotation. It has
         // the frames from _FrameFrom through _FrameTo.
         Texture2D<float4> _Frames;
-        float _Times[128]; // TV_Player._RIBBON_RING.
+        float _Times[129]; // TV_Player._RIBBON_RING.
         float _Ring;
         float _FrameFrom;
         float _FrameTo;
