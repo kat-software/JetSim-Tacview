@@ -432,7 +432,7 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 return;
             }
             int oldest = _newest - (_SAMPLES - 1);
-            for (int point = oldest; point <= _newest; point++) Work(_next, point);
+            for (int point = oldest; point <= _newest; point++) Work(_next, point, PointFrame(point));
             _next++;
         }
 
@@ -455,7 +455,8 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 if (moved > 0) _newest++;
                 else _newest--;
                 int point = moved > 0 ? _newest : _newest - (_SAMPLES - 1);
-                for (int l = 0; l < _lineCount; l++) Work(l, point);
+                int frame = PointFrame(point); // Once for all the lines.
+                for (int l = 0; l < _lineCount; l++) Work(l, point, frame);
             }
             _changed = true;
         }
@@ -467,10 +468,16 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             return column < 0 ? column + _SAMPLES : column;
         }
 
-        private void Work(int line, int point)
+        /// <summary>The frame a point is at, or -1 outside the recording.</summary>
+        private int PointFrame(int point)
         {
             float time = point * _step;
-            float value = time < _first || time > _last ? float.NaN : player._GraphValue(_value, _lines[line], player._FrameAt(time));
+            return time < _first || time > _last ? -1 : player._FrameAt(time);
+        }
+
+        private void Work(int line, int point, int frame)
+        {
+            float value = frame < 0 ? float.NaN : player._GraphValue(_value, _lines[line], frame);
             int column = Column(point);
             _values[line * _SAMPLES + column] = value;
             int index = (line / 4) * _SAMPLES + column;
@@ -523,26 +530,32 @@ namespace KatSoftware.JetSim.Tacview.Runtime
             _rangeWait = _RANGE_INTERVAL;
             float low = float.PositiveInfinity;
             float high = float.NegativeInfinity;
-            for (int l = 0; l < _lineCount; l++)
-            {
-                int row = l * _SAMPLES;
-                for (int k = 0; k < _SAMPLES; k++)
-                {
-                    float value = _values[row + k];
-                    if (value < low) low = value; // NaN isn't less or more than anything.
-                    if (value > high) high = value;
-                }
-            }
-            bool any = low <= high && !float.IsInfinity(low) && !float.IsInfinity(high);
+            bool any;
             if (_value == TV_Player._GRAPH_ADVANTAGE)
             {
+                // Its range is set, so all that counts is whether there's a value, and an advantage is never infinite.
+                any = AnyValue();
                 low = -100f;
                 high = 100f;
             }
-            else if (!any)
+            else
             {
-                low = 0f;
-                high = 1f;
+                for (int l = 0; l < _lineCount; l++)
+                {
+                    int row = l * _SAMPLES;
+                    for (int k = 0; k < _SAMPLES; k++)
+                    {
+                        float value = _values[row + k];
+                        if (value < low) low = value; // NaN isn't less or more than anything.
+                        if (value > high) high = value;
+                    }
+                }
+                any = low <= high && !float.IsInfinity(low) && !float.IsInfinity(high);
+                if (!any)
+                {
+                    low = 0f;
+                    high = 1f;
+                }
             }
             float room = Mathf.Max((high - low) * _MARGIN, 1e-3f);
             low -= room;
@@ -557,6 +570,15 @@ namespace KatSoftware.JetSim.Tacview.Runtime
                 PlaceZero(any);
             }
             UpdateNames();
+        }
+
+        /// <summary>Whether any line has a value, rather than only NaN.</summary>
+        private bool AnyValue()
+        {
+            int count = _lineCount * _SAMPLES;
+            for (int k = 0; k < count; k++)
+                if (!float.IsNaN(_values[k])) return true;
+            return false;
         }
 
         /// <summary>A 0 on the left where the grid's line at 0 is, when it's in view and clear of the top and bottom numbers.</summary>
